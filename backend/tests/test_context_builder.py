@@ -6,7 +6,7 @@ import pytest
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.schemas.character import Character
-from app.schemas.scene import Scene
+from app.schemas.scene import Scene, SceneEvent
 from app.schemas.world import World
 
 
@@ -327,18 +327,53 @@ def test_other_private_thought_in_memory_is_blocked(
         context_builder.build_character_messages(world, poisoned, scene)
 
 
-def test_public_history_never_contains_private_thoughts(
+def test_referee_history_never_contains_private_thoughts(
     context_builder: ContextBuilder,
     scene: Scene,
 ) -> None:
-    text = context_builder.format_public_history(scene)
+    nobody_event = SceneEvent(
+        turn=5,
+        type="DIVINE_INJECT",
+        referee_result="NOBODY-SECRET-EVENT",
+        visible_to=[],
+    )
+    extended_scene = scene.model_copy(
+        update={"events": [*scene.events, nobody_event]}
+    )
+    text = context_builder.format_referee_history(extended_scene)
 
     assert "赵无极修为碾压我" not in text
     assert "赵无极的秘密心里话" not in text
     assert "苏晚只对空气说的秘密" not in text
     assert "赵师兄先请" in text
     assert "石室顶部突然落下巨石" in text
+    # 裁判全知：仅苏晚可见与无人可见的客观事件也应看到。
     assert "小女子只求活命" in text
+    assert "NOBODY-SECRET-EVENT" in text
+
+
+def test_pick_history_only_contains_broadcast_events(
+    context_builder: ContextBuilder,
+    scene: Scene,
+) -> None:
+    nobody_event = SceneEvent(
+        turn=5,
+        type="DIVINE_INJECT",
+        referee_result="NOBODY-SECRET-EVENT",
+        visible_to=[],
+    )
+    extended_scene = scene.model_copy(
+        update={"events": [*scene.events, nobody_event]}
+    )
+    text = context_builder.format_pick_history(extended_scene)
+
+    assert "赵师兄先请" in text
+    assert "石室顶部突然落下巨石" in text
+    assert "小女子只求活命" not in text
+    assert "NOBODY-SECRET-EVENT" not in text
+    assert "赵无极修为碾压我" not in text
+    assert "赵无极的秘密心里话" not in text
+    assert "苏晚只对空气说的秘密" not in text
 
 
 def test_relationship_falls_back_to_id_without_known_names(
@@ -371,3 +406,79 @@ def test_pick_actor_participants_only_expose_id_and_name(
     assert {participant.id for participant in participants} == set(characters)
     for participant in participants:
         assert set(participant.model_dump()) == {"id", "name"}
+
+
+def _alias_scene() -> Scene:
+    return Scene(
+        scene_id="scene_alias",
+        mode="NORMAL",
+        location="秘境石室",
+        participants=["char_lin", "char_su"],
+        initial_conflict="两人在石室相遇。",
+        events=[
+            SceneEvent(
+                turn=1,
+                type="CHARACTER_TURN",
+                actor_id="char_su",
+                actor_name="毒娘子",
+                private_thought="不能让他知道我是毒娘子。",
+                action_intent="低头整理袖口",
+                speech="公子小心脚下。",
+                referee_result="苏晚低头退到一旁。",
+                visible_to=["char_su"],
+            )
+        ],
+    )
+
+
+def test_private_event_alias_is_not_leaked_to_other_character(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+) -> None:
+    alias_scene = _alias_scene()
+
+    lin_messages = context_builder.build_character_messages(
+        world, characters["char_lin"], alias_scene
+    )
+    lin_context = _joined(lin_messages)
+    assert "毒娘子" not in lin_context
+    assert "公子小心脚下" not in lin_context
+
+    su_messages = context_builder.build_character_messages(
+        world, characters["char_su"], alias_scene
+    )
+    assert "毒娘子（char_su）" in _joined(su_messages)
+
+
+def test_private_event_alias_uses_authoritative_known_names(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+) -> None:
+    lin_messages = context_builder.build_character_messages(
+        world,
+        characters["char_lin"],
+        _alias_scene(),
+        known_names={"char_su": "苏晚"},
+    )
+    lin_context = _joined(lin_messages)
+
+    assert "毒娘子" not in lin_context
+    assert "苏晚（char_su）" in lin_context
+
+
+def test_hidden_opportunity_in_scene_intro_is_blocked(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    leaky_scene = scene.model_copy(
+        update={"initial_conflict": "角落里的残缺剑意石碑似乎有古怪。"}
+    )
+
+    with pytest.raises(ContextIsolationError, match="场景设定"):
+        context_builder.build_character_messages(
+            world, characters["char_lin"], leaky_scene
+        )

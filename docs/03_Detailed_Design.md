@@ -140,6 +140,8 @@ dao-sandbox/
 ```
 
 > `visible_to` 语义：字段省略（`null`）表示对全场参与者广播；显式 `[]` 表示“无人可见”，二者不可混同。角色自己的 `CHARACTER_TURN` 必须对本人可见。
+>
+> 隐藏机缘的名称 / 触发条件 / 奖励按“仅裁判可见”处理：角色 Prompt 的 System 与 `scene_intro` 都会拦截这些字符串。作者需要在场景设定中暗示机缘时，应使用可见的物象描述，而不是直接写出隐藏机缘名。
 
 ## 3. REST / SSE API 接口契约
 
@@ -209,7 +211,7 @@ def build_character_messages(
     ]
 ```
 
-> **Agent 过滤契约**：角色演戏 / 复盘 / 蜕变使用 `format_visible_history(character, scene)`（含自己的内心，不含他人内心）；物理裁判 / 自动选角使用 `format_public_history(scene)`（只含公开言行与客观结果，绝不含任何 `private_thought`）。`pick_actor.j2` 只接收 `PickActorParticipant(id, name)` 最小投影，禁止传入完整角色档案。
+> **Agent 过滤契约**：角色演戏 / 复盘 / 蜕变使用 `format_visible_history(character, scene)`（含自己的内心，不含他人内心）；物理裁判使用 `format_referee_history(scene)`（裁判全知，含所有客观事件，绝不含任何 `private_thought`）；自动选角使用 `format_pick_history(scene)`（只含对全场广播的客观事件）。`pick_actor.j2` 只接收 `PickActorParticipant(id, name)` 最小投影，禁止传入完整角色档案。
 
 ### 4.2 `SettleService.settle_scene()` 软着陆与蜕变逻辑
 ```python

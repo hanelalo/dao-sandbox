@@ -13,7 +13,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from app.schemas.agent_io import PickActorParticipant
 from app.schemas.character import Character
 from app.schemas.common import ChatMessage
-from app.schemas.scene import Scene
+from app.schemas.scene import Scene, SceneEvent
 from app.schemas.world import World
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
@@ -33,8 +33,10 @@ class ContextBuilder:
     Agent 过滤契约：
     - 角色演戏 / 复盘 / 蜕变：`format_visible_history(character, scene)`
       （包含自己的内心，不含他人内心）。
-    - 物理裁判 / 自动选角：`format_public_history(scene)`
-      （只含公开言行与客观结果，绝不含任何 private_thought）。
+    - 物理裁判：`format_referee_history(scene)`（裁判全知，含所有客观事件，
+      绝不含任何 private_thought）。
+    - 自动选角：`format_pick_history(scene)`（只含对全场广播的客观事件，
+      排除无人可见与仅部分角色可见的事件）。
     """
 
     def __init__(self, prompts_dir: Path | None = None) -> None:
@@ -129,16 +131,13 @@ class ContextBuilder:
 
         return "\n".join(lines) if lines else "本场尚无公开事件。"
 
-    def format_public_history(self, scene: Scene) -> str:
-        """裁判/选角视角历史：只含公开言行与客观结果，绝不含任何内心。"""
-        lines: list[str] = []
-        for event in scene.events:
-            if event.type == "DIVINE_INJECT":
-                lines.append(f"【天道事件】{event.referee_result}")
-            else:
-                actor_name = event.actor_name or event.actor_id or "未知角色"
-                lines.append(f"【{actor_name}】{event.speech}（{event.referee_result}）")
-        return "\n".join(lines) if lines else "本场尚无公开事件。"
+    def format_referee_history(self, scene: Scene) -> str:
+        """裁判视角：所有客观事件（含无人可见/私密子集），绝不含任何内心。"""
+        return self._format_objective_history(scene, broadcast_only=False)
+
+    def format_pick_history(self, scene: Scene) -> str:
+        """选角视角：只含对全场广播的客观事件，避免把秘密事件发给快模型。"""
+        return self._format_objective_history(scene, broadcast_only=True)
 
     @staticmethod
     def pick_actor_participants(
@@ -162,6 +161,9 @@ class ContextBuilder:
     ) -> dict[str, str]:
         names: dict[str, str] = {}
         for event in scene.events:
+            # 只用当前角色可见事件里的称呼，防止私有事件中的化名泄漏。
+            if event.visible_to is not None and character.id not in event.visible_to:
+                continue
             if event.actor_id and event.actor_name:
                 names[event.actor_id] = event.actor_name.strip()
         if known_names:
@@ -171,6 +173,32 @@ class ContextBuilder:
                     names[character_id] = cleaned
         names.setdefault(character.id, character.immutable_core.name)
         return names
+
+    @staticmethod
+    def _format_objective_history(
+        scene: Scene,
+        *,
+        broadcast_only: bool,
+    ) -> str:
+        lines: list[str] = []
+        participant_set = set(scene.participants)
+        for event in scene.events:
+            if broadcast_only and not ContextBuilder._is_broadcast(
+                event, participant_set
+            ):
+                continue
+            if event.type == "DIVINE_INJECT":
+                lines.append(f"【天道事件】{event.referee_result}")
+            else:
+                actor_name = event.actor_name or event.actor_id or "未知角色"
+                lines.append(f"【{actor_name}】{event.speech}（{event.referee_result}）")
+        return "\n".join(lines) if lines else "本场尚无公开事件。"
+
+    @staticmethod
+    def _is_broadcast(event: SceneEvent, participants: set[str]) -> bool:
+        if event.visible_to is None:
+            return True
+        return set(event.visible_to) == participants
 
     @staticmethod
     def _format_scene_intro(
@@ -213,17 +241,15 @@ class ContextBuilder:
         system_prompt: str,
         scene_intro: str,
     ) -> None:
-        """系统人设与场景设定是代码拼装的静态层，不应含任何秘密。"""
-        cls._raise_if_contains(
-            system_prompt,
-            cls._hard_secret_phrases(world, scene),
-            "系统人设",
-        )
-        cls._raise_if_contains(
-            scene_intro,
-            cls._hidden_truth_phrases(world),
-            "场景设定",
-        )
+        """系统人设与场景设定是角色可见的静态层，不应含任何秘密。
+
+        隐藏机缘的名称/触发条件/奖励按“仅裁判可见”处理，因此 scene_intro
+        与 System 一样使用完整 hard secret 集合；作者应使用可见的物象描述，
+        而不是直接写出隐藏机缘名。
+        """
+        hard_secrets = cls._hard_secret_phrases(world, scene)
+        cls._raise_if_contains(system_prompt, hard_secrets, "系统人设")
+        cls._raise_if_contains(scene_intro, hard_secrets, "场景设定")
 
     @classmethod
     def _assert_no_leak(

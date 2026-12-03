@@ -17,7 +17,7 @@
 - [x] 实现 `LLMGateway`（Structured Outputs 校验 + 最多 2 次带报错重试）与全部 `.j2` Prompt 模板
 - **验收标准（DoD）**：`pytest` 全部通过；初始 4 个示例 JSON 校验通过；隔离单元测试明确证明角色上下文中不含秘密与他人的内心戏。
 - **完成记录（2026-12-02）**：`backend/.venv`（Python 3.13）下 `pytest -v` 共 54 项全部通过；`world.json` 与 3 个角色 JSON 均校验通过。
-- **审计修复（2026-12-03）**：已修复 `docs/review-Milestone-1.md` 的 B-1、M-1 ~ M-3 及全部 Minor；`pytest -v` 85 项通过，`ruff check` 与 `mypy` 均无报错。
+- **审计修复（2026-12-03）**：已修复 `docs/review-Milestone-1.md` 的 B-1、M-1 ~ M-3 及全部 Minor，并关闭 `docs/review-2-Milestone-1.md` 的 R-1 ~ R-3；`pytest -v` 89 项通过，`ruff check` 与 `mypy` 均无报错。
 
 ### Milestone 2：后端完整业务流（Phase 2）
 - [ ] 实现 `StageService`：单步推演 `next_turn`（SSE 流式推送 `actor_picked` / `char_acted` / `turn_done`）与天道干预 `inject`
@@ -25,7 +25,8 @@
 - [ ] 实现 `DailyService`：宏观日常快进 `timeskip`（并发生成简报、小升级经验累加与瓶颈锁定）
 - [ ] 实现 `WriterService`：离线成文（按指定 POV 将多场 JSON 日志渲染为 Markdown）
 - [ ] 实现服务层硬性校验：`state_diff` 只能改本场参与者且不得复活死者；`pick_actor` 只能选在场且存活角色；`relationship_updates` 不得包含自己/非在场角色；`triggered_opportunity_id` 必须属于本场隐藏机缘
-- [ ] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_public_history` 并传入本场参与者 `character_status`；复盘/蜕变复用 `format_visible_history`
+- [ ] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_referee_history` 并传入本场参与者 `character_status`；选角使用 `format_pick_history`；复盘/蜕变复用 `format_visible_history`
+- [ ] 用 FastAPI lifespan 管理 `LLMGateway` 的 `AsyncOpenAI` 生命周期并在关闭时 `aclose()`（Review 2 R-4）
 - [ ] 挂载全部 REST / SSE 路由
 - **验收标准（DoD）**：通过脚本或 `curl` 完整跑通“落日残碑”秘境 3 轮演戏 + 1 次天道注入 + 1 次喊卡结算 + 1 次 30 天快进，本地 JSON 状态变更准确无损坏。
 
