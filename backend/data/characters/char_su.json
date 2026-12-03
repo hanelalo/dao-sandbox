@@ -1,0 +1,51 @@
+{
+  "id": "char_su",
+  "location": "秘境石室",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "immutable_core": {
+    "name": "苏晚",
+    "origin": "药商苏家庶女，家族产业被青云宗吞并，亲人死于清算，独自流落江湖",
+    "core_obsession": "活下去，并让吞并苏家的青云宗付出代价"
+  },
+  "evolving_profile": {
+    "identity": "游方采药女（实为用毒散修）",
+    "temperament": "外表温顺柔弱、内里冷静狠绝，惯于示弱，借刀杀人",
+    "abilities": [
+      "辨药识毒",
+      "袖中蚀骨粉",
+      "敛息伪装",
+      "粗浅医术"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "炼气八层",
+    "exp_progress": 60,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "积累灵力冲击炼气九层"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "强者制定规则，弱者只能借毒、借势、借人心。青云宗的人尤其该死，但活下去永远排在报仇前面。",
+    "current_goal": "挑拨林渊与赵无极相争，趁乱取丹并全身而退。"
+  },
+  "relationships": {
+    "char_zhao": {
+      "trust": -60,
+      "impression": "青云宗走狗，实力强横，正面动手毫无胜算，必须借刀"
+    },
+    "char_lin": {
+      "trust": 5,
+      "impression": "同样是散修，看着老实，眼神却不像善类，也许能当一把好刀"
+    }
+  },
+  "private_memory": [
+    "【第1天】我循着药香摸进落日秘境，袖中蚀骨粉只剩最后一撮。",
+    "【第1天】石室里，赵无极腰间的护身玉佩很扎眼；林渊在装傻，我看得出来。"
+  ]
+}

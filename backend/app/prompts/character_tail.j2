@@ -1,0 +1,20 @@
+【你此刻的主观认知】
+- 世界观：{{ cognitive.subjective_worldview }}
+- 当前目标：{{ cognitive.current_goal }}
+
+【你的身体状态】
+- 生命：{{ status.hp }}
+- 负面状态：{% if status.debuffs %}{{ status.debuffs | join('、') }}{% else %}无{% endif %}
+
+【你对他人的判断】
+{% for other_id, rel in rels.items() %}
+- {% set other_name = known_names.get(other_id) %}{% if other_name %}{{ other_name }}（{{ other_id }}）{% else %}{{ other_id }}{% endif %}：信任度 {{ rel.trust }}（范围 -100 至 100）；印象：{{ rel.impression }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【你的修为与瓶颈】
+- 境界：{{ prog.tier }}（经验进度 {{ prog.exp_progress }}/100）
+- 瓶颈：{% if prog.bottleneck.locked %}已锁定——{{ prog.bottleneck.requirement }}{% else %}尚未锁定{% endif %}
+
+请只输出本轮行动的合法 JSON（字段：thought / action_intent / speech）。

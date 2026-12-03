@@ -1,0 +1,83 @@
+# 天道沙盒（DaoSandbox）开发路线图（ROADMAP）
+
+> **文档用途**：定义项目从 V1.0 MVP 到后续版本的演进路径、里程碑验收标准（DoD）以及**严格的范围边界**。  
+> **给 AI Coding Agent 的指令**：当前唯一开发目标为 **V1.0**。严禁提前实现 V1.5 及以后版本的任何特性。每完成一个子任务，请更新对应复选框状态。
+
+---
+
+## V1.0：MVP — 核心“天道沙盒”闭环（当前焦点）
+
+**核心目标**：跑通“宏观日常快进 ↔ 微观舞台演戏 → 软着陆结算与质变蜕变 → 离线成文”的完整单机游玩闭环，验证多 Agent 在严格信息隔离下的涌现乐趣。
+
+### Milestone 1：后端核心骨架与信息隔离（Phase 1）
+- [x] 初始化 FastAPI 工程、依赖配置与 `.env.example`（支持 OpenAI 兼容协议 + 强/快模型双路由）
+- [x] 完成 `world`、`character`（含 `immutable_core` 与 `evolving_profile`）、`scene` 及 Agent I/O 的 Pydantic v2 Schema
+- [x] 实现 `StateManager`（本地 JSON 原子落盘 `.tmp` + `os.replace`、场景前自动快照）
+- [x] 实现 `ContextBuilder`（物理级信息隔离：严禁泄露 `hidden_truth` 与他人 `private_thought`；按 Prompt Caching 友好顺序拼装）
+- [x] 实现 `LLMGateway`（Structured Outputs 校验 + 最多 2 次带报错重试）与全部 `.j2` Prompt 模板
+- **验收标准（DoD）**：`pytest` 全部通过；初始 4 个示例 JSON 校验通过；隔离单元测试明确证明角色上下文中不含秘密与他人的内心戏。
+- **完成记录（2026-12-02）**：`backend/.venv`（Python 3.13）下 `pytest -v` 共 54 项全部通过；`world.json` 与 3 个角色 JSON 均校验通过。
+- **审计修复（2026-12-03）**：已修复 `docs/review-Milestone-1.md` 的 B-1、M-1 ~ M-3 及全部 Minor；`pytest -v` 85 项通过，`ruff check` 与 `mypy` 均无报错。
+
+### Milestone 2：后端完整业务流（Phase 2）
+- [ ] 实现 `StageService`：单步推演 `next_turn`（SSE 流式推送 `actor_picked` / `char_acted` / `turn_done`）与天道干预 `inject`
+- [ ] 实现 `SettleService`：喊卡软着陆（卸载副本规则、并发调用快模型 `reflect`、破境/手动触发强模型生成 `evolution_proposals` 蜕变建议单、生成战后余波单）
+- [ ] 实现 `DailyService`：宏观日常快进 `timeskip`（并发生成简报、小升级经验累加与瓶颈锁定）
+- [ ] 实现 `WriterService`：离线成文（按指定 POV 将多场 JSON 日志渲染为 Markdown）
+- [ ] 实现服务层硬性校验：`state_diff` 只能改本场参与者且不得复活死者；`pick_actor` 只能选在场且存活角色；`relationship_updates` 不得包含自己/非在场角色；`triggered_opportunity_id` 必须属于本场隐藏机缘
+- [ ] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_public_history` 并传入本场参与者 `character_status`；复盘/蜕变复用 `format_visible_history`
+- [ ] 挂载全部 REST / SSE 路由
+- **验收标准（DoD）**：通过脚本或 `curl` 完整跑通“落日残碑”秘境 3 轮演戏 + 1 次天道注入 + 1 次喊卡结算 + 1 次 30 天快进，本地 JSON 状态变更准确无损坏。
+
+### Milestone 3：前端三栏天道控制台（Phase 3）
+- [ ] 初始化 TanStack Start + React + TypeScript strict + Tailwind + Zustand 工程（UI 基于 shadcn/ui）
+- [ ] 实现顶部全局栏（时钟、倒计时、宏观/微观切换、作家室入口）
+- [ ] 实现左侧世界与角色池 + 右侧 X 光透视抽屉（支持实时偷看与即时编辑保存）
+- [ ] 实现中间双视图：宏观日常时间轴 & 微观实时舞台（区分内心独白折叠灰框、台词、裁判结果、金色天道横幅）
+- [ ] 实现底部天道操作台（单步、自动播放/安全暂停、指定发言人、天道事件注入、喊卡）
+- [ ] 实现三大核心弹窗：创建场景/副本、软着陆结算与蜕变 Diff 审批、离线作家室
+- **验收标准（DoD）**：`npm run build` 零报错；无 TypeScript 类型警告。
+
+### Milestone 4：端到端联调与首次试玩（Phase 4）
+- [ ] 联调前后端 SSE 流式渲染与自动播放防并发锁（中途暂停/注入不破坏落盘状态）
+- [ ] 编写根目录 `README.md`（环境配置与一键启动指南）
+- [ ] 使用“落日残碑”初始剧本完成一次完整试玩，根据实际表现微调 Prompt（破除 AI 礼貌陷阱、校准裁判尺度）
+- **验收标准（DoD）**：能在浏览器里流畅玩完“日常快进 → 秘境摊牌 → 破境蜕变 → 导出第一章小说”全流程。
+
+### 🚫 V1.0 明确不做（Out of Scope）
+- ❌ 任何数据库（SQLite / Postgres / Redis / Vector DB）
+- ❌ 多房间/多地点并行推演与场外高精度模拟
+- ❌ 硬核 RPG 数值战斗引擎与复杂背包系统
+- ❌ 用户登录、多租户、云端部署
+
+---
+
+## V1.5：游玩体验与叙事质感打磨（MVP 跑通后）
+
+**核心目标**：解决高频游玩时的顺手度、成本透明度和长程设定管理问题。
+
+- [ ] **可视化时光机（Git Branching UI）**：将 `data/` 的 Git 提交封装成前端按钮，支持一键回滚到任意场景或开平行分支重演。
+- [ ] **Token 与成本仪表盘**：实时统计单轮推演、单场戏的 Token 消耗、Prompt Caching 命中率与预估费用。
+- [ ] **轻量级 Lorebook（关键词触发世界观）**：当设定词条增多时，按对话关键词按需注入背景设定，防止 System Prompt 膨胀。
+- [ ] **剧本/世界观模板管理**：支持在前端新建、切换、导入/导出不同的世界存档（如一键切换修仙、密室悬疑、末日地堡）。
+- [ ] **Prompt 热更新面板**：允许在前端直接微调裁判尺度、基调权重，无需重启后端。
+
+---
+
+## V2.0：长程记忆与多线大世界（突破短篇上限）
+
+**核心目标**：当单个存档跑超过 30 个场景、角色超过 10 人时，按需引入进阶能力，支撑真正的中长篇推演。
+
+- [ ] **长期记忆检索（RAG）**：当角色 `private_memory` 超过摘要窗口上限时，引入轻量本地向量检索（如 Chroma / SQLite-vec）按需召回早期伏笔。
+- [ ] **动态关系网图谱**：在前端以力导向图可视化展示全员信任度、阵营与秘密同盟的演变。
+- [ ] **多线并行与场外粗粒度结算**：支持同一时间点开启多个场景，镜头外角色按世界时钟自动结算粗粒度行动。
+- [ ] **混合裁判（轻量代码规则层）**：为关键道具消耗、致命伤判定引入可选的确定性代码校验/掷骰机制，进一步杜绝吃设定。
+
+---
+
+## V3.0：生态与深度创作工作流（远期探索）
+
+- [ ] **伏笔与线索追踪器（Foreshadowing Tracker）**：离线作家室自动扫描历史场景，提示“哪些未回收的伏笔适合在当前章节回收”。
+- [ ] **多章节连贯成书**：支持按大纲/卷宗管理已渲染章节，保持跨章节的文风统一与节奏连贯。
+- [ ] **本地模型深度适配**：针对 Ollama / vLLM 等本地部署模型优化并发与 JSON 约束，实现零 API 成本推演。
+- [ ] **本地模型深度适配**：针对 Ollama / vLLM 等本地部署模型优化并发与 JSON 约束，实现零 API 成本推演。

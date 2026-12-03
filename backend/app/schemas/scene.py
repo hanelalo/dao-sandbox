@@ -1,0 +1,124 @@
+"""微观舞台场景与事件日志 Schema。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from app.schemas.agent_io import RefereeStateDiff
+from app.schemas.common import (
+    CharacterId,
+    NonEmptyStr,
+    OpportunityId,
+    SceneId,
+    StrictModel,
+    TrimmedStr,
+)
+
+SceneMode = Literal["NORMAL", "DUNGEON"]
+SceneStatus = Literal["ACTIVE", "SETTLED"]
+SceneEventType = Literal["CHARACTER_TURN", "DIVINE_INJECT"]
+
+
+class HiddenOpportunity(StrictModel):
+    id: OpportunityId
+    name: NonEmptyStr
+    trigger_condition: NonEmptyStr
+    reward: NonEmptyStr
+
+
+class SceneEvent(StrictModel):
+    """一条已落盘的场景事件。
+
+    - CHARACTER_TURN：角色行动 + 裁判结果，`private_thought` 仅本人可见。
+    - DIVINE_INJECT：天道最高客观事实，正文写入 `referee_result`。
+
+    `visible_to` 语义：
+    - `None`：字段省略，默认对全场在场角色广播；
+    - `[]`：显式声明“无人可见”，绝不 fail-open；
+    - `[char_id, ...]`：仅列出的角色可见。
+    """
+
+    turn: int = Field(ge=1)
+    type: SceneEventType
+    actor_id: CharacterId | None = None
+    actor_name: TrimmedStr | None = None
+    private_thought: NonEmptyStr | None = None
+    action_intent: NonEmptyStr | None = None
+    speech: TrimmedStr | None = None
+    referee_result: NonEmptyStr | None = None
+    visible_to: list[CharacterId] | None = None
+    state_diff: RefereeStateDiff = Field(default_factory=RefereeStateDiff)
+
+    @model_validator(mode="after")
+    def _validate_event_shape(self) -> SceneEvent:
+        if self.type == "CHARACTER_TURN":
+            if self.actor_id is None:
+                raise ValueError("CHARACTER_TURN 必须提供 actor_id")
+            if self.private_thought is None:
+                raise ValueError("CHARACTER_TURN 必须提供 private_thought")
+            if self.action_intent is None:
+                raise ValueError("CHARACTER_TURN 必须提供 action_intent")
+            if self.speech is None:
+                raise ValueError("CHARACTER_TURN 必须提供 speech（允许空字符串）")
+        else:
+            if self.actor_id is not None:
+                raise ValueError("DIVINE_INJECT 不能携带 actor_id")
+            if any(
+                value is not None
+                for value in (
+                    self.private_thought,
+                    self.action_intent,
+                    self.speech,
+                )
+            ):
+                raise ValueError("DIVINE_INJECT 只能使用 referee_result 承载事件正文")
+        if self.referee_result is None:
+            raise ValueError("场景事件必须包含非空的 referee_result")
+        return self
+
+
+class Scene(StrictModel):
+    scene_id: SceneId
+    mode: SceneMode
+    status: SceneStatus = "ACTIVE"
+    location: NonEmptyStr
+    participants: list[CharacterId] = Field(min_length=1)
+    initial_conflict: NonEmptyStr
+    override_rules: TrimmedStr | None = None
+    hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
+    events: list[SceneEvent] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_scene_consistency(self) -> Scene:
+        if len(self.participants) != len(set(self.participants)):
+            raise ValueError("participants 中存在重复角色")
+
+        opportunity_ids = [item.id for item in self.hidden_opportunities]
+        if len(opportunity_ids) != len(set(opportunity_ids)):
+            raise ValueError("hidden_opportunities 中存在重复 id")
+
+        participant_set = set(self.participants)
+        for event in self.events:
+            if event.actor_id is not None and event.actor_id not in participant_set:
+                raise ValueError(f"事件行动者 {event.actor_id} 不在 participants 中")
+
+            if event.visible_to is not None:
+                unknown_viewers = set(event.visible_to) - participant_set
+                if unknown_viewers:
+                    raise ValueError(
+                        f"事件可见范围包含非在场角色：{sorted(unknown_viewers)}"
+                    )
+                if (
+                    event.type == "CHARACTER_TURN"
+                    and event.actor_id not in event.visible_to
+                ):
+                    raise ValueError("角色自己的行动必须对其本人可见")
+        return self
+
+    def opportunity(self, opportunity_id: str) -> HiddenOpportunity | None:
+        for item in self.hidden_opportunities:
+            if item.id == opportunity_id:
+                return item
+        return None

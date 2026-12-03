@@ -1,0 +1,300 @@
+# 天道沙盒（DaoSandbox）V1.0 详细设计方案
+
+## 1. 工程目录结构
+
+```text
+dao-sandbox/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                 # FastAPI 入口、CORS、路由挂载
+│   │   ├── config.py               # 环境变量、API Key、模型路由配置
+│   │   ├── schemas/                # Pydantic v2 数据模型
+│   │   │   ├── world.py
+│   │   │   ├── character.py
+│   │   │   ├── scene.py
+│   │   │   └── agent_io.py         # LLM 强制结构化输出 Schema
+│   │   ├── core/
+│   │   │   ├── state_manager.py    # 本地 JSON 原子读写与快照
+│   │   │   ├── context_builder.py  # 信息隔离过滤与 Prompt 拼装
+│   │   │   └── llm_gateway.py      # 统一 LLM 调用、JSON 校验与重试
+│   │   ├── services/
+│   │   │   ├── stage_service.py    # 微观舞台单步推演与天道干预
+│   │   │   ├── settle_service.py   # 软着陆结算、并发复盘与蜕变审批
+│   │   │   ├── daily_service.py    # 宏观日常快进
+│   │   │   └── writer_service.py   # 离线成文渲染
+│   │   ├── prompts/                # Jinja2 Prompt 模板目录
+│   │   │   ├── character_system.j2
+│   │   │   ├── character_tail.j2
+│   │   │   ├── referee_resolve.j2
+│   │   │   ├── reflection.j2
+│   │   │   └── evolution.j2
+│   │   └── api/                    # FastAPI 路由控制器
+│   └── data/                       # 运行时存档目录（建议独立 git init）
+│       ├── world.json
+│       ├── timeline.json
+│       ├── characters/             # char_{id}.json
+│       ├── scenes/                 # scene_{id}.json
+│       └── chapters/               # chapter_{id}.md
+└── frontend/                       # TanStack Start + TypeScript strict + shadcn/ui + Tailwind
+```
+
+## 2. 核心数据模型（JSON Schema）
+
+### 2.1 世界状态 (`data/world.json`)
+```json
+{
+  "meta": {
+    "title": "落日山庄",
+    "tone": "冷峻写实、悬疑压抑、无机械降神",
+    "theme": "资源稀缺下的信任崩塌"
+  },
+  "objective_world": {
+    "static_rules": "低魔修仙界，筑基期为一方豪强，通讯依赖传音符。",
+    "hidden_truth": "落日秘境实为上古剑修的养蛊场，出口仅容两人通过。"
+  },
+  "clock": {
+    "current_day": 1,
+    "time_desc": "第1天 戌时",
+    "ticking_clocks": [
+      {"id": "clk_1", "name": "秘境彻底崩塌", "remaining_hours": 72}
+    ]
+  },
+  "dynamic_state": {
+    "locations": {"落日谷": "瘴气弥漫，秘境入口已开启"},
+    "key_items": {"残缺剑意玉简": "埋在秘境石室角落"},
+    "public_rumors": ["三日前，落日山脉异象频发，疑有古修遗府现世"]
+  }
+}
+```
+
+### 2.2 角色档案 (`data/characters/char_{id}.json`)
+*核心改造：拆分 `immutable_core` 与 `evolving_profile`，支持长期质变成长。*
+```json
+{
+  "id": "char_lin",
+  "location": "落日谷",
+  "status": {"hp": "健康", "alive": true, "debuffs": []},
+  "immutable_core": {
+    "name": "林渊",
+    "origin": "凡人村落出身，幼年经历过灭门",
+    "core_obsession": "绝不再像凡人时期那样任人宰割"
+  },
+  "evolving_profile": {
+    "identity": "散修",
+    "temperament": "谨慎多疑、惜命、睚眦必报",
+    "abilities": ["基础剑术", "阵法皮毛"],
+    "traits": []
+  },
+  "progression": {
+    "tier": "炼气后期",
+    "exp_progress": 100,
+    "bottleneck": {
+      "locked": true,
+      "requirement": "获得筑基丹或经历一次生死剑意顿悟"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门弟子都是伪君子，秘境里只能靠自己",
+    "current_goal": "趁乱摸进秘境，寻找突破筑基的机缘"
+  },
+  "relationships": {
+    "char_zhao": {"trust": -30, "impression": "青云宗内门弟子，傲慢且危险"}
+  },
+  "private_memory": [
+    "【第1天】我在坊市听闻落日秘境开启，决定冒险一搏。"
+  ]
+}
+```
+
+### 2.3 场景日志 (`data/scenes/scene_{id}.json`)
+```json
+{
+  "scene_id": "scene_001",
+  "mode": "DUNGEON",
+  "status": "ACTIVE",
+  "location": "秘境石室",
+  "participants": ["char_lin", "char_zhao"],
+  "initial_conflict": "石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴",
+  "override_rules": "秘境内传音符失效；灵力消耗加倍",
+  "hidden_opportunities": [
+    {
+      "id": "opp_1",
+      "name": "残缺剑意石碑",
+      "trigger_condition": "放弃争夺丹药并观察角落焦黑石碑",
+      "reward": "领悟剑意，直接解锁筑基瓶颈"
+    }
+  ],
+  "events": [
+    {
+      "turn": 1,
+      "type": "CHARACTER_TURN",
+      "actor_id": "char_lin",
+      "private_thought": "赵无极修为比我高，硬抢丹药必死，我得先示弱拖延。",
+      "action_intent": "后退半步，手按剑柄但微微低头，余光扫视石室四周退路",
+      "speech": "赵师兄先请，这丹药我无福消受。",
+      "referee_result": "林渊后退半步，赵无极冷笑一声并未立刻动手，林渊余光瞥见角落有一块焦黑的石碑。",
+      "visible_to": ["char_lin", "char_zhao"]
+    }
+  ]
+}
+```
+
+> `visible_to` 语义：字段省略（`null`）表示对全场参与者广播；显式 `[]` 表示“无人可见”，二者不可混同。角色自己的 `CHARACTER_TURN` 必须对本人可见。
+
+## 3. REST / SSE API 接口契约
+
+| 方法 | 路径 | 功能说明 | 关键入参 / 出参 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/world` | 获取全局世界与角色列表 | 出参：`world.json` + 所有角色完整数据 |
+| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变 | 入参：局部字段 JSON（如确认后的 `evolving_profile`） |
+| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报与新时钟 |
+| `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘 |
+| `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；出参：本轮 Event + 状态 Diff（支持 SSE） |
+| `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[]}`；写入客观事件 |
+| `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` |
+| `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；出参：Markdown 正文 |
+
+> `PATCH /api/characters/{id}` 若修改 `immutable_core`，属于天道手动编辑例外，服务层必须调用 `StateManager.save_character(..., allow_immutable_core_change=True)`；普通结算 / Agent 路径不得使用该参数，否则 StateManager 直接拒绝落盘。
+
+## 4. 核心模块实现规范
+
+### 4.1 `ContextBuilder` 隔离装配实现
+```python
+def build_character_messages(
+    world: World,
+    char: Character,
+    scene: Scene,
+    known_names: dict[str, str] | None = None,
+) -> list[dict]:
+    # 1. System 层（静态内核 + 当前演化表层，高缓存命中）
+    system_prompt = render_template(
+        "character_system.j2",
+        tone=world.meta.tone,
+        core=char.immutable_core,
+        profile=char.evolving_profile
+    )
+    
+    # 2. 场景与历史记忆层（严禁传入 world.objective_world.hidden_truth）
+    memory_block = "\n".join(char.private_memory[-15:])
+    scene_intro = f"当前地点：{scene.location}\n初始局势：{scene.initial_conflict}\n特殊规则：{scene.override_rules or '无'}"
+    
+    # 3. 过滤本场景事件流（物理级信息隔离）
+    filtered_history = []
+    for ev in scene.events:
+        # None = 全场广播；[] = 无人可见；子集 = 显式可见名单
+        if ev.visible_to is not None and char.id not in ev.visible_to:
+            continue
+        if ev.type == "DIVINE_INJECT":
+            filtered_history.append(f"【突发事件】{ev.referee_result}")
+        elif ev.actor_id == char.id:
+            filtered_history.append(f"【你的内心】{ev.private_thought}\n【你的言行】{ev.speech}（{ev.referee_result}）")
+        else:
+            # 彻底剔除他人的 private_thought
+            filtered_history.append(f"【{ev.actor_name}】{ev.speech}（{ev.referee_result}）")
+            
+    # 4. 动态认知层（置底）
+    dynamic_tail = render_template(
+        "character_tail.j2",
+        cognitive=char.cognitive_card,
+        rels=char.relationships,
+        prog=char.progression,
+        status=char.status,
+        known_names=known_names or {}
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"过往记忆：\n{memory_block}\n\n{scene_intro}"},
+        {"role": "user", "content": "本场已发生：\n" + "\n".join(filtered_history)},
+        {"role": "user", "content": dynamic_tail}
+    ]
+```
+
+> **Agent 过滤契约**：角色演戏 / 复盘 / 蜕变使用 `format_visible_history(character, scene)`（含自己的内心，不含他人内心）；物理裁判 / 自动选角使用 `format_public_history(scene)`（只含公开言行与客观结果，绝不含任何 `private_thought`）。`pick_actor.j2` 只接收 `PickActorParticipant(id, name)` 最小投影，禁止传入完整角色档案。
+
+### 4.2 `SettleService.settle_scene()` 软着陆与蜕变逻辑
+```python
+async def settle_scene(scene_id: str, trigger_evolution_ids: list[str] = []):
+    scene = state_manager.load_scene(scene_id)
+    world = state_manager.load_world()
+    
+    # 1. 并发执行所有在场角色的常规消化复盘（FAST_MODEL）
+    reflect_tasks = [run_reflection(char_id, scene) for char_id in scene.participants]
+    reflect_results = await asyncio.gather(*reflect_tasks)
+    
+    # 2. 落盘常规更新（记忆、认知、目标、关系），不动 evolving_profile
+    evolution_proposals = {}
+    for char_id, res in zip(scene.participants, reflect_results):
+        char = state_manager.load_character(char_id)
+        char.private_memory.append(res.memory_summary)
+        char.cognitive_card = res.updated_cognitive_card
+        char.relationships = res.updated_relationships
+        state_manager.save_character(char)
+        
+        # 3. 检查是否触发质变蜕变（手动指定 或 本场解锁了硬瓶颈）
+        if char_id in trigger_evolution_ids or res.bottleneck_unlocked:
+            # 调用 STRONG_MODEL 生成蜕变建议单，等待前端用户审批
+            evolution_proposals[char_id] = await run_evolution_proposal(char, scene)
+            
+    # 4. 卸载副本规则、标记场景结束、生成战后余波单
+    scene.status = "SETTLED"
+    state_manager.save_scene(scene)
+    aftermath = await generate_aftermath(world, scene)
+    return {"aftermath": aftermath, "evolution_proposals": evolution_proposals}
+```
+
+### 4.3 `StateManager` 原子落盘
+```python
+def atomic_save_json(filepath: Path, data: dict):
+    tmp_path = filepath.with_suffix(".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, filepath)
+```
+
+## 5. 核心 Jinja2 Prompt 模板
+
+### 5.1 角色演戏 (`character_system.j2`)
+> 你正在扮演角色【{{ core.name }}】。
+> - 出身背景：{{ core.origin }}
+> - 底层执念：{{ core.core_obsession }}
+> - 当前身份与气场：{{ profile.identity }} | {{ profile.temperament }}
+> - 掌握能力：{{ profile.abilities | join('、') }}
+> - 身上特质/伤疤：{{ profile.traits | join('、') or '无' }}
+> - 故事基调：{{ tone }}
+>
+> **铁律**：
+> 1. 严格基于你的【当前身份气场】、【主观世界观】与【过往记忆】行事，绝不知道未曾亲眼见过的事情。
+> 2. 拒绝无意义的礼貌客套，一切言行服务于你的执念与当前目标。
+> 3. `action_intent` 只能表达“试图做什么”，严禁自行宣布攻击命中或成功，成败由裁判决定。
+> 4. 必须严格输出合法 JSON：`{"thought": "内心真实算计", "action_intent": "动作意图", "speech": "说出口的话"}`。
+
+### 5.2 物理裁判 (`referee_resolve.j2`)
+> 你是绝对中立的物理与规则裁判。
+> 当前客观状态：{{ dynamic_state }}；隐藏机缘：{{ hidden_opportunities }}。
+> 角色【{{ actor_name }}】试图执行：`{{ action_intent }}`。
+> **裁决原则**：
+> 1. 校验物理与战力合理性，严禁角色嘴炮开挂。
+> 2. 遵循“是的，但是……”或“不，而且……”原则，让结果自带代价或新悬念。
+> 3. 若行动满足某条隐藏机缘的 `trigger_condition`，在结果中自然引出线索。
+> 4. 输出 JSON：`{"referee_result": "第三人称客观描述", "state_diff": {"key_items": {}, "character_status": {}}, "triggered_opportunity_id": null}`。
+
+### 5.3 常规消化复盘 (`reflection.j2`)
+> 本场戏已结束。以下是你（{{ core.name }}）亲身经历的事件：{{ visible_log }}。
+> 请基于你的底层执念，完成复盘并输出 JSON：
+> 1. `memory_summary`：将本场经历压缩为 2 句话（带主观偏见）。
+> 2. `updated_worldview`：本场经历是否打破了你原来的认知？更新主观世界观。
+> 3. `updated_goal`：基于新认知与修为瓶颈，更新下一步阶段目标。
+> 4. `relationship_updates`：更新对在场他人的信任值增减与新印象。
+> 5. `bottleneck_unlocked`：布尔值，本场是否满足了突破瓶颈的条件。
+
+### 5.4 质变蜕变评估 (`evolution.j2`)
+> 角色【{{ core.name }}】刚刚经历了重大转折（破境/背叛/剧变）。
+> 原有表层人设：{{ profile }}；本场核心经历：{{ visible_log }}。
+> 请评估该角色是否发生了不可逆的身份、气场或格局质变，输出建议更新后的 `evolving_profile` JSON（包含 `identity`、`temperament`、`abilities`、`traits` 及变更理由 `reason`），供作者审批。
+
+## 6. MVP 研发排期（6 个工作日）
+- **Day 1**：搭建 FastAPI 脚手架、完成 Pydantic Schema、`StateManager`（原子读写）与 `LLMGateway`（路由 + 重试）。
+- **Day 2**：实现 `ContextBuilder` 隔离装配、`StageService`（单步推演 + 天道干预）及 CLI 联调脚本，跑通 1 个 3 人秘境 Demo。
+- **Day 3**：实现 `SettleService`（并发复盘 + 蜕变建议单 + 余波单）、`DailyService`（宏观快进）与 `WriterService`（离线成文）。
+- **Day 4~5**：搭建 TanStack Start + shadcn/ui 前端三栏控制台（上帝面板 + 实时演戏舞台 + 天道干预栏 + 蜕变审批弹窗），联调 SSE 实时流。
+- **Day 6**：Prompt 精调（破除 AI 礼貌陷阱、校准裁判尺度）与边界异常兜底测试。

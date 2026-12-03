@@ -1,0 +1,104 @@
+"""共享测试夹具：初始存档、角色与一个符合设计文档的秘境场景。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app.core.context_builder import ContextBuilder
+from app.schemas.character import Character
+from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
+from app.schemas.world import World
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = BACKEND_DIR / "data"
+
+
+@pytest.fixture(scope="session")
+def data_dir() -> Path:
+    return DATA_DIR
+
+
+@pytest.fixture(scope="session")
+def world(data_dir: Path) -> World:
+    return World.model_validate_json(
+        (data_dir / "world.json").read_text(encoding="utf-8")
+    )
+
+
+@pytest.fixture(scope="session")
+def characters(data_dir: Path) -> dict[str, Character]:
+    result: dict[str, Character] = {}
+    for path in sorted((data_dir / "characters").glob("char_*.json")):
+        character = Character.model_validate_json(path.read_text(encoding="utf-8"))
+        result[character.id] = character
+    return result
+
+
+@pytest.fixture
+def context_builder() -> ContextBuilder:
+    return ContextBuilder()
+
+
+@pytest.fixture
+def scene() -> Scene:
+    return Scene(
+        scene_id="scene_001",
+        mode="DUNGEON",
+        location="秘境石室",
+        participants=["char_lin", "char_zhao", "char_su"],
+        initial_conflict=(
+            "石室中央石台上放着一只玉瓶，三人同时抵达，门口正在缓慢渗入毒瘴。"
+        ),
+        override_rules="秘境内传音符失效；灵力消耗加倍。",
+        hidden_opportunities=[
+            HiddenOpportunity(
+                id="opp_1",
+                name="残缺剑意石碑",
+                trigger_condition="放弃争夺丹药并观察角落焦黑石碑",
+                reward="领悟剑意，解锁筑基瓶颈",
+            )
+        ],
+        events=[
+            SceneEvent(
+                turn=1,
+                type="CHARACTER_TURN",
+                actor_id="char_lin",
+                actor_name="林渊",
+                private_thought="赵无极修为碾压我，硬抢必死，先示弱拖延。",
+                action_intent="后退半步，手按剑柄但微微低头",
+                speech="赵师兄先请，这丹药我无福消受。",
+                referee_result="林渊退后半步，赵无极冷笑，没有立刻动手。",
+                visible_to=["char_lin", "char_zhao", "char_su"],
+            ),
+            SceneEvent(
+                turn=2,
+                type="CHARACTER_TURN",
+                actor_id="char_zhao",
+                actor_name="赵无极",
+                private_thought="赵无极的秘密心里话：先稳住二人，再逐个除掉。",
+                action_intent="用左手暗暗掐诀试探石室禁制",
+                speech="算你识相。苏姑娘，你也想要这丹药？",
+                referee_result="赵无极按住剑柄，石室西北角传来一声轻响。",
+                visible_to=["char_lin", "char_zhao", "char_su"],
+            ),
+            SceneEvent(
+                turn=3,
+                type="DIVINE_INJECT",
+                referee_result="石室顶部突然落下巨石，封死了北侧通道。",
+                visible_to=["char_lin", "char_zhao", "char_su"],
+            ),
+            SceneEvent(
+                turn=4,
+                type="CHARACTER_TURN",
+                actor_id="char_su",
+                actor_name="苏晚",
+                private_thought="苏晚只对空气说的秘密：袖中蚀骨粉只剩最后一撮。",
+                action_intent="低头整理袖口",
+                speech="小女子只求活命，不敢与二位争。",
+                referee_result="苏晚退到角落，指尖无声地捻了捻袖口。",
+                visible_to=["char_su"],
+            ),
+        ],
+    )

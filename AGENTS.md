@@ -1,0 +1,49 @@
+# 天道沙盒（DaoSandbox）研发规范与架构宪法
+
+## 1. 项目定位与当前范围
+- **项目名称**：天道沙盒（DaoSandbox）V1.0 — 本地部署的交互式多 Agent 故事推演沙盒。
+- **核心模式**：人（作者境/天道）控宏观节奏与变量投放，AI 角色在严格信息隔离下自主演戏，按需离线成文。
+- **唯一事实来源（冲突时以本文件技术栈为准）**：
+  1. `ROADMAP.md`（当前开发里程碑、验收标准 DoD 及 Out of Scope 禁令）
+  2. `docs/01_PRD.md`（业务闭环与角色三层成长体系）
+  3. `docs/02_Architecture.md` & `docs/03_Detailed_Design.md`（目录结构、JSON Schema、核心算法与 Jinja2 Prompt 模板）
+  4. `docs/04_Frontend_and_Interaction_Design.md`（三栏工作台布局与 SSE 时序交互）
+  5. `backend/data/`（初始测试剧本：`world.json` 与 `characters/*.json`）
+- **严格范围边界**：当前仅开发 **V1.0**。严禁提前实现 `ROADMAP.md` 中列出的 V1.5+ 特性（如数据库、RAG 向量检索、多线并行、登录系统等）。
+
+## 2. 技术栈与工程约定（最高优先级）
+- **Backend**：`Python 3.11+`、`FastAPI`、`Pydantic v2`、`Jinja2`、`openai`（AsyncOpenAI 客户端）。
+- **Storage**：**纯本地 JSON / Markdown 文件存储**（位于 `backend/data/`），严禁引入 SQLite、PostgreSQL、Redis 或任何向量库。仅 `StateManager` 允许读写 `data/` 文件。
+- **Frontend**：**`TanStack Start` + `shadcn/ui` + `Tailwind CSS`**（TypeScript strict）。
+  - **架构边界**：TanStack Start 仅作为前端应用层使用（文件路由 + 客户端状态管理 + UI 渲染），**严禁**在 TanStack Server Functions 中编写文件读写或 LLM 调用；所有数据交互统一请求 FastAPI（`http://localhost:8000/api/...`）。
+  - UI 组件优先基于 `shadcn/ui` 构建（Drawer、Dialog、Tabs、Badge、Toast 等），保持三栏工作台克制质感。
+
+## 3. 不可违背的工程红线
+1. **原子落盘防损坏**：
+   - 所有 JSON 写入必须先写 `.tmp` 文件再执行 `os.replace()` 原子替换，防止中途异常损坏存档。
+2. **绝对信息隔离（防上帝视角穿帮）**：
+   - `ContextBuilder` 组装角色上下文时，**绝对禁止**注入 `world.objective_world.hidden_truth`、该角色未参与的事件，以及其他角色的 `private_thought`。
+   - 此隔离逻辑必须有独立的 `pytest` 单元测试覆盖。
+3. **三层成长与防漂移机制**：
+   - 角色数据严格区分 `immutable_core`（不可变内核）与 `evolving_profile`（可演化表层）。
+   - 普通场景结算（`reflect`）只更新记忆、认知卡与关系网，**严禁直接修改 `evolving_profile`**；仅在破境或用户手动触发蜕变时生成 `evolution_proposals` 建议单，经前端用户审批后方可通过 `PATCH` 落盘。
+4. **LLM 网关与 Prompt Caching 优化**：
+   - 通过 `.env` 读取 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`STRONG_MODEL`、`FAST_MODEL`，按 `docs/02_Architecture.md` 执行强/快模型分级路由。
+   - 强制使用 Structured Outputs / JSON Mode 解析返回结果，Pydantic 校验失败时附带报错信息自动重试最多 2 次。
+   - 组装 Messages 严格遵循“静态/低频在前，动态/高频在后”，最大化命中模型前缀缓存。
+5. **无阻塞单步推演与并发安全**：
+   - 后端不跑长循环，每次 `POST /api/scenes/{id}/next_turn` 仅推进 1 轮，并通过 SSE 依次推送 `actor_picked` -> `char_acted` -> `turn_done`。
+   - 前端自动播放期间点击“暂停”或“投放天道事件”，必须等待当前轮 `turn_done` 落盘后再执行后续操作，避免状态写冲突。
+
+## 4. 常用开发与验证命令
+- **后端**（在 `backend/` 下执行）：
+  - 运行测试：`pytest -v`（测试必须使用 `tmp_path` 临时目录，不污染 `backend/data/` 存档）
+  - 静态检查：`ruff check app tests`；`mypy`
+  - 启动服务：`uvicorn app.main:app --reload --port 8000`
+- **前端**（在 `frontend/` 下执行）：
+  - 类型检查与构建：`npm run build`
+  - 启动开发服务器：`npm run dev`
+
+## 5. 工作流与跨会话纪律
+- **按 Milestone 推进**：严格按照 `ROADMAP.md` 的 Milestone 1 -> 2 -> 3 -> 4 顺序交付，每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
+- **代码质量**：保持类型注解完备，禁止留 `TODO` 占位符或假数据逻辑。

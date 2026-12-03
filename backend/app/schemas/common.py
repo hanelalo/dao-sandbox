@@ -1,0 +1,45 @@
+"""所有 Schema 共用的基础类型与 ID 约束。"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, TypedDict
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+# 存档中的实体 ID 只允许 ASCII 字母、数字与下划线，天然阻断路径穿越。
+CHARACTER_ID_RE = re.compile(r"^char_[A-Za-z0-9_]+$")
+SCENE_ID_RE = re.compile(r"^scene_[A-Za-z0-9_]+$")
+CLOCK_ID_RE = re.compile(r"^clk_[A-Za-z0-9_]+$")
+OPPORTUNITY_ID_RE = re.compile(r"^opp_[A-Za-z0-9_]+$")
+
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True)]
+
+CharacterId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=CHARACTER_ID_RE.pattern),
+]
+SceneId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=SCENE_ID_RE.pattern),
+]
+ClockId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=CLOCK_ID_RE.pattern),
+]
+OpportunityId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=OPPORTUNITY_ID_RE.pattern),
+]
+
+
+class StrictModel(BaseModel):
+    """存档与 Agent I/O 的统一基类：拒绝未知字段，赋值时也重新校验。"""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class ChatMessage(TypedDict):
+    role: str
+    content: str
