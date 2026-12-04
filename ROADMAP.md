@@ -44,7 +44,7 @@
 - [x] 实现世界设定编辑器（基调/主题/规则/隐藏真相/时钟/地点/物品/传闻，`PUT /api/world` 整体覆写）
 - **M3 API 基线**：前端严格以 `docs/03_Detailed_Design.md` 的 REST/SSE 契约为准；`next_turn` 的 `turn_done.data` 为 `{event, scene, characters}`（Diff 在 `event.state_diff`）；`inject` 支持 `reveal_phrases`，未声明的秘密返回 422；结算审批需同时处理蜕变与破境建议单，余波传闻在用户确认后通过 `PATCH /api/world` 写入；世界设定编辑器使用 `PUT /api/world` 整体覆写。
 - **验收标准（DoD）**：`npm run build` 零报错；无 TypeScript 类型警告。
-- **完成记录（2026-12-04）**：新增 `frontend/`（TanStack Start 1.130 + React 19 + TypeScript strict + Tailwind 3.4 + Zustand 5 + shadcn/ui 风格组件）。`npm run build`（`vite build && tsc --noEmit`）退出码 0、无类型错误；后端 `pytest -v` 182 项通过。使用临时数据目录 + 本地 Mock OpenAI 服务跑通「建场 → 单步/自动播放与安全暂停 → 排队 inject → 喊卡结算 → 蜕变/破境 Diff 审批 → 7 天快进 → 作家室渲染」全链路，浏览器控制台无报错；X 光编辑经 `PATCH /api/characters/{id}` 落盘，422 揭示提示与 `reveal_phrases` 均验证通过。测试未污染 `backend/data/` 存档。
+- **完成记录（2026-12-04）**：新增 `frontend/`（TanStack Start 1.130 + React 19 + TypeScript strict + Tailwind 3.4 + Zustand 5 + shadcn/ui 风格组件）。`npm run build`（`vite build && tsc --noEmit`）退出码 0、无类型错误；后端 `pytest -v` 182 项通过（后续复核补充测试后，当前为 184 项）。使用临时数据目录 + 本地 Mock OpenAI 服务跑通「建场 → 单步/自动播放与安全暂停 → 排队 inject → 喊卡结算 → 蜕变/破境 Diff 审批 → 7 天快进 → 作家室渲染」全链路，浏览器控制台无报错；X 光编辑经 `PATCH /api/characters/{id}` 落盘，422 揭示提示与 `reveal_phrases` 均验证通过。测试未污染 `backend/data/` 存档。
 - **复核修复（2026-12-04）**：已修复 `docs/review-phase-3.md` 的 **R3-M1 ~ R3-M6** 与 **R3-m1、m2、m4 ~ m8**（m3 改为前端稳定的「进行中优先 / 日志数 / scene_id」排序）。关键变更：排队 inject 绑定提交场景并在切场景/推演失败时清理；喊卡确认前停表且生成中禁用确认；点名仅生效下一轮；结算审批弹窗禁止 Esc/遮罩误关并提供“放弃建议”二次确认；作家室仅列出已结算场景并按参与者过滤 POV；支持 `visible_to=[]` 的“无人可见”；审批 PATCH 改用 `allSettled` 汇总失败项；微观舞台补充副本倒计时；建场至少 2 人。`npm run build` 与 `pytest -v` 均通过。文档冲突项（PRD 与 docs/04 的 X 光可编辑字段、世界配置编辑入口、角色创建 API、可复现 E2E 脚本）保留待产品/M4 决策。
 - **追加修复（2026-12-04）**：`discardQueuedInject` 增加 `sceneId` 校验，旧场景失败不会清掉新场景排队事件；`selectScene` 清理排队事件时给出 toast 提示，且重复点击当前场景不再清队列；`updateScene` 在 `ACTIVE → SETTLED` 时立即重排左侧舞台列表；`applyTurn` 仅在 `turn_done` 属于当前场景时才清除 `stageError`。浏览器验证：场景甲失败后场景乙的排队事件保留，切换场景后提示并清理；结算后舞台顺序无需刷新即归位。
 - **二次复核修复（2026-12-04）**：关闭 `docs/review-phase-3-recheck.md` 的 R3-M7 ~ R3-M9 与 Minor。关键变更：X 光支持编辑 `immutable_core` / `private_memory`，保存改为字段级合并并在推演/结算/快进期间暂缓；底部操作台与 hook 增加统一 `busy` 守卫；新增世界设定编辑器与 `PUT /api/world`（整体覆写 + 传闻去重/秘密安检 + 测试）；余韵小剧场按 PRD 4.4 限制 1~2 人；新增 `backend/scripts/demo_http_flow.py` 可复现 HTTP/SSE E2E。验证：`npm run build` 通过；`pytest -q` **184 passed**；`ruff check app tests scripts` 与 `mypy` 通过；`python -m scripts.demo_http_flow` 全流程通过。角色新建按 V1 范围采用初始剧本角色，不提供创建 API（见 `docs/04`）。
@@ -91,5 +91,4 @@
 
 - [ ] **伏笔与线索追踪器（Foreshadowing Tracker）**：离线作家室自动扫描历史场景，提示“哪些未回收的伏笔适合在当前章节回收”。
 - [ ] **多章节连贯成书**：支持按大纲/卷宗管理已渲染章节，保持跨章节的文风统一与节奏连贯。
-- [ ] **本地模型深度适配**：针对 Ollama / vLLM 等本地部署模型优化并发与 JSON 约束，实现零 API 成本推演。
 - [ ] **本地模型深度适配**：针对 Ollama / vLLM 等本地部署模型优化并发与 JSON 约束，实现零 API 成本推演。
