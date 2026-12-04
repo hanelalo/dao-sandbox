@@ -1,0 +1,173 @@
+"""服务层硬性校验：参与者、死者、关系网、隐藏机缘与裁判状态 Diff。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+from app.core.state_manager import StateManager
+from app.schemas.agent_io import RefereeStateDiff, RelationshipUpdate
+from app.schemas.character import Character
+from app.schemas.scene import Scene
+from app.schemas.world import World
+from app.services.errors import (
+    InvalidOperationError,
+    OperationConflictError,
+    ResourceNotFoundError,
+)
+
+
+def load_scene_or_404(state: StateManager, scene_id: str) -> Scene:
+    try:
+        return state.load_scene(scene_id)
+    except FileNotFoundError as exc:
+        raise ResourceNotFoundError(f"场景不存在：{scene_id}") from exc
+    except ValueError as exc:
+        raise InvalidOperationError(str(exc)) from exc
+
+
+def load_character_or_404(state: StateManager, character_id: str) -> Character:
+    try:
+        return state.load_character(character_id)
+    except FileNotFoundError as exc:
+        raise ResourceNotFoundError(f"角色不存在：{character_id}") from exc
+    except ValueError as exc:
+        raise InvalidOperationError(str(exc)) from exc
+
+
+def ensure_scene_active(scene: Scene) -> None:
+    if scene.status != "ACTIVE":
+        raise OperationConflictError(f"场景 {scene.scene_id} 已结算，无法继续推演")
+
+
+def ensure_participant(scene: Scene, character_id: str, *, label: str) -> None:
+    if character_id not in scene.participants:
+        raise InvalidOperationError(
+            f"{label} {character_id} 不在场景 {scene.scene_id} 的参与者中"
+        )
+
+
+def ensure_alive(character: Character, *, label: str) -> None:
+    if not character.status.alive:
+        raise InvalidOperationError(f"{label} {character.id} 已死亡，不能参与行动")
+
+
+def select_actor(
+    scene: Scene,
+    characters: Mapping[str, Character],
+    *,
+    character_id: str,
+    label: str,
+) -> Character:
+    """校验被指定/被选中的角色在场且存活。"""
+    ensure_participant(scene, character_id, label=label)
+    character = characters[character_id]
+    ensure_alive(character, label=label)
+    return character
+
+
+def validate_relationship_updates(
+    actor_id: str,
+    scene: Scene,
+    updates: Mapping[str, RelationshipUpdate],
+) -> None:
+    """复盘关系更新只能指向本场其他在场角色。"""
+    for other_id in updates:
+        if other_id == actor_id:
+            raise InvalidOperationError("relationship_updates 不允许包含角色自身")
+        if other_id not in scene.participants:
+            raise InvalidOperationError(
+                f"relationship_updates 包含非在场角色：{other_id}"
+            )
+
+
+def validate_triggered_opportunity(
+    scene: Scene,
+    opportunity_id: str | None,
+) -> None:
+    if opportunity_id is None:
+        return
+    if scene.opportunity(opportunity_id) is None:
+        raise InvalidOperationError(
+            f"triggered_opportunity_id {opportunity_id} 不属于本场隐藏机缘"
+        )
+    if any(
+        event.triggered_opportunity_id == opportunity_id
+        for event in scene.events
+    ):
+        raise InvalidOperationError(
+            f"隐藏机缘 {opportunity_id} 已在场景中触发过，不能重复触发"
+        )
+
+
+def validate_visible_to(scene: Scene, visible_to: Sequence[str] | None) -> None:
+    if visible_to is None:
+        return
+    if len(visible_to) != len(set(visible_to)):
+        raise InvalidOperationError("visible_to 中存在重复角色")
+    unknown = set(visible_to) - set(scene.participants)
+    if unknown:
+        raise InvalidOperationError(
+            f"visible_to 包含非在场角色：{sorted(unknown)}"
+        )
+
+
+def validate_evolution_targets(
+    scene: Scene,
+    characters: Mapping[str, Character],
+    character_ids: Sequence[str],
+) -> list[str]:
+    """去重并校验手动触发蜕变的角色：必须在场且存活。"""
+    result: list[str] = []
+    for character_id in character_ids:
+        if character_id in result:
+            continue
+        select_actor(
+            scene,
+            characters,
+            character_id=character_id,
+            label="蜕变目标",
+        )
+        result.append(character_id)
+    return result
+
+
+def apply_referee_state_diff(
+    world: World,
+    characters: Mapping[str, Character],
+    scene: Scene,
+    diff: RefereeStateDiff,
+) -> tuple[World, dict[str, Character]]:
+    """在深拷贝上校验并应用裁判 Diff，任何非法字段都会中止整轮。
+
+    - `character_status` 只能修改本场参与者；
+    - 已死亡角色不得通过 `alive=True` 复活；
+    - `key_items` 合并进世界动态状态。
+    """
+    participant_set = set(scene.participants)
+    updated_world = world.model_copy(deep=True)
+    updated_characters = {
+        character_id: character.model_copy(deep=True)
+        for character_id, character in characters.items()
+    }
+
+    for character_id, change in diff.character_status.items():
+        if character_id not in participant_set:
+            raise InvalidOperationError(
+                f"state_diff.character_status 包含非在场角色：{character_id}"
+            )
+        character = updated_characters[character_id]
+        if change.alive is True and not character.status.alive:
+            raise InvalidOperationError(
+                f"state_diff 试图复活已死亡角色：{character_id}"
+            )
+        if change.hp is not None:
+            character.status.hp = change.hp
+        if change.alive is not None:
+            character.status.alive = change.alive
+        if change.debuffs is not None:
+            character.status.debuffs = change.debuffs
+
+    for item_name, item_state in diff.key_items.items():
+        updated_world.dynamic_state.key_items[item_name] = item_state
+
+    return updated_world, updated_characters

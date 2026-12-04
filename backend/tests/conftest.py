@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from app.core.context_builder import ContextBuilder
+from app.core.state_manager import StateManager
 from app.schemas.character import Character
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
 from app.schemas.world import World
@@ -39,6 +41,23 @@ def characters(data_dir: Path) -> dict[str, Character]:
 @pytest.fixture
 def context_builder() -> ContextBuilder:
     return ContextBuilder()
+
+
+@pytest.fixture
+def temp_state(tmp_path: Path, data_dir: Path) -> StateManager:
+    """把初始存档复制到 tmp_path，测试绝不触碰 backend/data。"""
+    target = tmp_path / "data"
+    shutil.copytree(
+        data_dir,
+        target,
+        ignore=shutil.ignore_patterns(
+            "snapshots",
+            "scenes",
+            "chapters",
+            "timeline.json",
+        ),
+    )
+    return StateManager(target)
 
 
 @pytest.fixture

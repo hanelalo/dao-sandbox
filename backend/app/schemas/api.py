@@ -1,0 +1,198 @@
+"""REST / SSE 请求与响应模型。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import Field
+
+from app.schemas.agent_io import (
+    AftermathOutput,
+    EvolutionProposal,
+    ProgressionProposal,
+)
+from app.schemas.character import (
+    Character,
+    CharacterStatus,
+    CognitiveCard,
+    EvolvingProfile,
+    ImmutableCore,
+    Progression,
+    Relationship,
+)
+from app.schemas.common import (
+    ChapterId,
+    CharacterId,
+    NonEmptyStr,
+    PovId,
+    SceneId,
+    StrictModel,
+    TrimmedStr,
+)
+from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
+from app.schemas.timeline import Timeline, TimelineEntry
+from app.schemas.world import (
+    DynamicState,
+    ObjectiveWorld,
+    World,
+    WorldClock,
+    WorldMeta,
+)
+
+
+def _deep_merge(base: Any, patch: Any) -> Any:
+    """递归合并 dict；列表与标量按 patch 整体替换。
+
+    Pydantic 的 `exclude_unset=True` 会递归剔除未提交的嵌套字段，
+    因此顶层展开 `{**base, **updates}` 会让未提交的嵌套字段回落到默认值。
+    这里逐层合并，保证「只改传闻」不会清空地点、物品或倒计时。
+    """
+    if isinstance(base, dict) and isinstance(patch, dict):
+        if not patch:
+            # 显式提交 {} 表示清空该嵌套字典（如 key_items / relationships）。
+            return {}
+        merged = dict(base)
+        for key, value in patch.items():
+            if key in merged:
+                merged[key] = _deep_merge(merged[key], value)
+            else:
+                merged[key] = value
+        return merged
+    return patch
+
+
+class WorldOverview(StrictModel):
+    world: World
+    characters: list[Character]
+    scenes: list[Scene] = Field(default_factory=list)
+    timeline: Timeline = Field(default_factory=Timeline)
+
+
+class WorldPatch(StrictModel):
+    """天道手动微调世界；仅覆盖显式提供的字段。"""
+
+    meta: WorldMeta | None = None
+    objective_world: ObjectiveWorld | None = None
+    clock: WorldClock | None = None
+    dynamic_state: DynamicState | None = None
+
+    def apply(self, world: World) -> World:
+        updates = self.model_dump(exclude_unset=True, exclude_none=True)
+        return World.model_validate(
+            _deep_merge(world.model_dump(mode="python"), updates)
+        )
+
+
+class CharacterPatch(StrictModel):
+    """天道手动微调角色 / 审批蜕变；仅覆盖显式提供的字段。"""
+
+    location: NonEmptyStr | None = None
+    status: CharacterStatus | None = None
+    immutable_core: ImmutableCore | None = None
+    evolving_profile: EvolvingProfile | None = None
+    progression: Progression | None = None
+    cognitive_card: CognitiveCard | None = None
+    relationships: dict[str, Relationship] | None = None
+    private_memory: list[NonEmptyStr] | None = None
+    revealed_phrases: list[NonEmptyStr] | None = None
+
+    def apply(self, character: Character) -> Character:
+        updates = self.model_dump(exclude_unset=True, exclude_none=True)
+        return Character.model_validate(
+            _deep_merge(character.model_dump(mode="python"), updates)
+        )
+
+
+class CreateSceneRequest(StrictModel):
+    scene_id: SceneId | None = None
+    mode: SceneMode = "DUNGEON"
+    location: NonEmptyStr
+    participants: list[CharacterId] = Field(min_length=1)
+    initial_conflict: NonEmptyStr
+    override_rules: TrimmedStr | None = None
+    hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
+
+    def to_scene(self, scene_id: str) -> Scene:
+        return Scene(
+            scene_id=scene_id,
+            mode=self.mode,
+            location=self.location,
+            participants=self.participants,
+            initial_conflict=self.initial_conflict,
+            override_rules=self.override_rules,
+            hidden_opportunities=self.hidden_opportunities,
+        )
+
+
+class NextTurnRequest(StrictModel):
+    forced_actor_id: CharacterId | None = None
+
+
+class InjectRequest(StrictModel):
+    event_text: NonEmptyStr
+    visible_to: list[CharacterId] | None = None
+    # 作者显式声明本事件合法公开的秘密短语；未声明的秘密会被 422 拒绝。
+    reveal_phrases: list[NonEmptyStr] = Field(default_factory=list)
+
+
+class SettleRequest(StrictModel):
+    trigger_evolution_ids: list[CharacterId] = Field(default_factory=list)
+
+
+class TimeskipRequest(StrictModel):
+    days: int = Field(default=30, ge=1, le=365)
+
+
+class WriterRenderRequest(StrictModel):
+    scene_ids: list[SceneId] = Field(min_length=1)
+    pov_char_id: PovId
+    word_count: int = Field(default=1500, ge=200, le=20000)
+
+
+class NextTurnPayload(StrictModel):
+    event: SceneEvent
+    scene: Scene
+    characters: list[Character]
+
+
+class SettlePayload(StrictModel):
+    scene: Scene
+    updated_characters: list[Character]
+    aftermath: AftermathOutput
+    evolution_proposals: dict[CharacterId, EvolutionProposal] = Field(
+        default_factory=dict
+    )
+    progression_proposals: dict[CharacterId, ProgressionProposal] = Field(
+        default_factory=dict
+    )
+
+
+class TimeskipPayload(StrictModel):
+    timeline_entry: TimelineEntry
+    world: World
+    characters: list[Character]
+
+
+class WriterPayload(StrictModel):
+    chapter_id: ChapterId
+    title: NonEmptyStr
+    markdown: NonEmptyStr
+    path: str
+
+
+__all__ = [
+    "AftermathOutput",
+    "CharacterPatch",
+    "CreateSceneRequest",
+    "InjectRequest",
+    "NextTurnPayload",
+    "NextTurnRequest",
+    "SettlePayload",
+    "SettleRequest",
+    "TimeskipPayload",
+    "TimeskipRequest",
+    "WorldOverview",
+    "WorldPatch",
+    "WriterPayload",
+    "WriterRenderRequest",
+]

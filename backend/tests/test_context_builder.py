@@ -6,7 +6,7 @@ import pytest
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.schemas.character import Character
-from app.schemas.scene import Scene, SceneEvent
+from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
 from app.schemas.world import World
 
 
@@ -466,6 +466,161 @@ def test_private_event_alias_uses_authoritative_known_names(
 
     assert "毒娘子" not in lin_context
     assert "苏晚（char_su）" in lin_context
+
+
+def test_public_rumor_secret_keyword_is_not_implicitly_allowed(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    poisoned_world = world.model_copy(deep=True)
+    poisoned_world.dynamic_state.public_rumors.append("石室其实是养蛊场。")
+
+    with pytest.raises(ContextIsolationError, match="场景设定"):
+        context_builder.build_character_messages(
+            poisoned_world,
+            characters["char_lin"],
+            scene,
+        )
+
+
+def test_public_rumor_opportunity_name_is_allowed(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    public_world = world.model_copy(deep=True)
+    public_world.dynamic_state.public_rumors.append("有人看见残缺剑意石碑。")
+
+    messages = context_builder.build_character_messages(
+        public_world,
+        characters["char_lin"],
+        scene,
+    )
+    assert "有人看见残缺剑意石碑" in _joined(messages)
+
+
+def test_unrevealed_opportunity_name_in_history_is_blocked(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    leaky_scene = scene.model_copy(deep=True)
+    leaky_scene.events.append(
+        SceneEvent(
+            turn=5,
+            type="DIVINE_INJECT",
+            referee_result="林渊看见了残缺剑意石碑。",
+        )
+    )
+
+    with pytest.raises(ContextIsolationError, match="隐藏机缘"):
+        context_builder.build_character_messages(
+            world,
+            characters["char_lin"],
+            leaky_scene,
+        )
+
+
+def test_trigger_condition_in_system_prompt_is_allowed(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    trigger = scene.hidden_opportunities[0].trigger_condition
+    custom = characters["char_lin"].model_copy(deep=True)
+    custom.evolving_profile.temperament = trigger
+
+    messages = context_builder.build_character_messages(world, custom, scene)
+
+    assert trigger in messages[0]["content"]
+
+
+def test_opportunity_name_in_private_memory_requires_revealed_phrases(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    custom = characters["char_lin"].model_copy(deep=True)
+    custom.private_memory.append("我总觉得残缺剑意石碑很关键。")
+
+    with pytest.raises(ContextIsolationError, match="隐藏机缘"):
+        context_builder.build_character_messages(world, custom, scene)
+
+    custom.revealed_phrases.append("残缺剑意石碑")
+    messages = context_builder.build_character_messages(world, custom, scene)
+    assert "残缺剑意石碑" in _joined(messages)
+
+
+def test_opportunity_name_in_own_progression_is_allowed(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    custom = characters["char_lin"].model_copy(deep=True)
+    custom.progression.bottleneck.requirement = "观察残缺剑意石碑"
+
+    messages = context_builder.build_character_messages(world, custom, scene)
+
+    assert "观察残缺剑意石碑" in messages[-1]["content"]
+
+
+def test_allowlist_does_not_globally_allow_secret_keyword_substrings(
+    context_builder: ContextBuilder,
+    world: World,
+) -> None:
+    custom_world = world.model_copy(deep=True)
+    custom_world.objective_world.secret_keywords = ["传送阵"]
+    custom_scene = Scene(
+        scene_id="scene_secret",
+        mode="NORMAL",
+        location="秘境石室",
+        participants=["char_lin"],
+        initial_conflict="角落有一座古怪的阵法。",
+        hidden_opportunities=[
+            HiddenOpportunity(
+                id="opp_1",
+                name="秘境传送阵",
+                trigger_condition="找到阵眼",
+                reward="开启传送阵离开",
+            )
+        ],
+        events=[
+            SceneEvent(
+                turn=1,
+                type="CHARACTER_TURN",
+                actor_id="char_lin",
+                actor_name="林渊",
+                private_thought="这阵眼不简单。",
+                action_intent="检查阵眼",
+                speech="",
+                referee_result="林渊发现了秘境传送阵。",
+                triggered_opportunity_id="opp_1",
+            )
+        ],
+    )
+    allowed = ["开启传送阵离开"]
+
+    with pytest.raises(ContextIsolationError, match="传送阵"):
+        context_builder.assert_text_safe(
+            "传送阵",
+            custom_world,
+            custom_scene,
+            allowed_phrases=allowed,
+        )
+
+    context_builder.assert_text_safe(
+        "开启传送阵离开",
+        custom_world,
+        custom_scene,
+        allowed_phrases=allowed,
+    )
 
 
 def test_hidden_opportunity_in_scene_intro_is_blocked(

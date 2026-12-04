@@ -1,0 +1,522 @@
+"""软着陆结算：并发复盘、破境/手动蜕变建议单与战后余波。"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping, Sequence
+
+from app.core.context_builder import ContextBuilder, ContextIsolationError
+from app.core.llm_gateway import LLMGateway
+from app.core.state_manager import StateManager
+from app.schemas.agent_io import (
+    AftermathOutput,
+    AftermathSummaryOutput,
+    EvolutionProposal,
+    ProgressionProposal,
+    PublicRumorsOutput,
+    ReflectionOutput,
+    RelationshipUpdate,
+)
+from app.schemas.api import SettlePayload
+from app.schemas.character import Character, CognitiveCard, Relationship
+from app.schemas.scene import Scene
+from app.schemas.world import World
+from app.services.errors import InvalidOperationError
+from app.services.guards import (
+    ensure_scene_active,
+    load_character_or_404,
+    load_scene_or_404,
+    validate_evolution_targets,
+    validate_relationship_updates,
+)
+from app.services.scene_locks import SceneLocks
+
+
+class SettleService:
+    def __init__(
+        self,
+        *,
+        state: StateManager,
+        context: ContextBuilder,
+        gateway: LLMGateway,
+        locks: SceneLocks,
+    ) -> None:
+        self._state = state
+        self._context = context
+        self._gateway = gateway
+        self._locks = locks
+
+    async def settle(
+        self,
+        scene_id: str,
+        trigger_evolution_ids: Sequence[str] = (),
+    ) -> SettlePayload:
+        async with self._locks.write_lock():
+            scene = load_scene_or_404(self._state, scene_id)
+            ensure_scene_active(scene)
+
+            world = self._state.load_world()
+            characters = {
+                character_id: load_character_or_404(self._state, character_id)
+                for character_id in scene.participants
+            }
+            known_names = {
+                character.id: character.immutable_core.name
+                for character in self._state.list_characters()
+            }
+            forced_evolution = validate_evolution_targets(
+                scene,
+                characters,
+                trigger_evolution_ids,
+            )
+
+            alive_ids = [
+                character_id
+                for character_id in scene.participants
+                if characters[character_id].status.alive
+            ]
+            reflections = await asyncio.gather(
+                *[
+                    self._reflect(
+                        world,
+                        scene,
+                        characters[character_id],
+                        known_names,
+                    )
+                    for character_id in alive_ids
+                ]
+            )
+            for character_id, reflection in zip(
+                alive_ids, reflections, strict=True
+            ):
+                validate_relationship_updates(
+                    character_id,
+                    scene,
+                    reflection.relationship_updates,
+                )
+
+            evolution_ids = self._evolution_ids(
+                alive_ids,
+                reflections,
+                forced_evolution,
+            )
+            evolution_proposals: dict[str, EvolutionProposal] = {}
+            if evolution_ids:
+                results = await asyncio.gather(
+                    *[
+                        self._evolve(
+                            world,
+                            scene,
+                            characters[character_id],
+                        )
+                        for character_id in evolution_ids
+                    ]
+                )
+                evolution_proposals = dict(
+                    zip(evolution_ids, results, strict=True)
+                )
+
+            progression_proposals = self._progression_proposals(
+                characters,
+                alive_ids,
+                reflections,
+            )
+            aftermath = await self._aftermath(world, scene, characters)
+            self._validate_aftermath(world, scene, aftermath)
+
+            updated_characters = {
+                character_id: character.model_copy(deep=True)
+                for character_id, character in characters.items()
+            }
+            self._apply_reflections(
+                updated_characters,
+                alive_ids,
+                reflections,
+            )
+
+            # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
+            for character in updated_characters.values():
+                self._state.save_character(character)
+
+            # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
+            # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
+            scene.status = "SETTLED"
+            scene.override_rules = None
+            scene.aftermath = aftermath
+            self._state.save_scene(scene)
+
+            return SettlePayload(
+                scene=scene,
+                updated_characters=[
+                    updated_characters[character_id]
+                    for character_id in scene.participants
+                ],
+                aftermath=aftermath,
+                evolution_proposals=evolution_proposals,
+                progression_proposals=progression_proposals,
+            )
+
+    # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _evolution_ids(
+        alive_ids: Sequence[str],
+        reflections: Sequence[ReflectionOutput],
+        forced: Sequence[str],
+    ) -> list[str]:
+        result = list(forced)
+        for character_id, reflection in zip(
+            alive_ids, reflections, strict=True
+        ):
+            if reflection.bottleneck_unlocked and character_id not in result:
+                result.append(character_id)
+        return result
+
+    @staticmethod
+    def _progression_proposals(
+        characters: Mapping[str, Character],
+        alive_ids: Sequence[str],
+        reflections: Sequence[ReflectionOutput],
+    ) -> dict[str, ProgressionProposal]:
+        """破境只生成待审批建议，不在 reflect 阶段直接改 progression。"""
+        proposals: dict[str, ProgressionProposal] = {}
+        for character_id, reflection in zip(
+            alive_ids, reflections, strict=True
+        ):
+            character = characters[character_id]
+            current = character.progression
+            if not reflection.bottleneck_unlocked:
+                continue
+            if not current.bottleneck.locked:
+                continue
+            proposed = current.model_copy(deep=True)
+            proposed.exp_progress = 0
+            proposed.bottleneck.locked = False
+            proposals[character_id] = ProgressionProposal(
+                character_id=character_id,
+                current=current,
+                proposed=proposed,
+                reason=(
+                    "本场满足瓶颈条件；建议解锁瓶颈并重置经验。"
+                    "具体境界名与下一瓶颈要求请作者在审批时确认。"
+                ),
+            )
+        return proposals
+
+    async def _reflect(
+        self,
+        world: World,
+        scene: Scene,
+        character: Character,
+        known_names: Mapping[str, str],
+    ) -> ReflectionOutput:
+        prompt = self._context.render(
+            "reflection.j2",
+            core=character.immutable_core,
+            visible_log=self._context.format_visible_history(character, scene),
+            cognitive=character.cognitive_card,
+            progression=character.progression,
+            status=character.status,
+            rels=character.relationships,
+            known_names=known_names,
+        )
+        allowed = [
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                character_id=character.id,
+                include_details=True,
+            ),
+            *self._context.revealed_event_phrases(
+                scene,
+                character_id=character.id,
+            ),
+            *character.revealed_phrases,
+        ]
+        known = self._context.character_known_phrases(character)
+        forbidden = self._context.other_private_thoughts(
+            scene,
+            exclude_character_id=character.id,
+        )
+        location = f"{character.immutable_core.name} 的复盘"
+        self._context.assert_agent_output_safe(
+            prompt,
+            world,
+            scene,
+            allowed_phrases=allowed,
+            forbidden_private_thoughts=forbidden,
+            known_phrases=known,
+            location=f"{location} Prompt",
+        )
+        output = await self._gateway.complete_structured(
+            [{"role": "user", "content": prompt}],
+            ReflectionOutput,
+            tier="fast",
+            temperature=0.4,
+        )
+        for label, text in (
+            ("memory_summary", output.memory_summary),
+            ("updated_worldview", output.updated_worldview),
+            ("updated_goal", output.updated_goal),
+        ):
+            self._context.assert_agent_output_safe(
+                text,
+                world,
+                scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                known_phrases=known,
+                location=f"{location}输出 {label}",
+            )
+        for other_id, update in output.relationship_updates.items():
+            self._context.assert_agent_output_safe(
+                update.impression,
+                world,
+                scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                known_phrases=known,
+                location=f"{location}输出印象 {other_id}",
+            )
+        return output
+
+    async def _evolve(
+        self,
+        world: World,
+        scene: Scene,
+        character: Character,
+    ) -> EvolutionProposal:
+        prompt = self._context.render(
+            "evolution.j2",
+            core=character.immutable_core,
+            profile=character.evolving_profile.model_dump(mode="json"),
+            visible_log=self._context.format_visible_history(character, scene),
+        )
+        allowed = [
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                character_id=character.id,
+                include_details=True,
+            ),
+            *self._context.revealed_event_phrases(
+                scene,
+                character_id=character.id,
+            ),
+            *character.revealed_phrases,
+        ]
+        known = self._context.character_known_phrases(character)
+        forbidden = self._context.other_private_thoughts(
+            scene,
+            exclude_character_id=character.id,
+        )
+        location = f"{character.immutable_core.name} 的蜕变"
+        self._context.assert_agent_output_safe(
+            prompt,
+            world,
+            scene,
+            allowed_phrases=allowed,
+            forbidden_private_thoughts=forbidden,
+            known_phrases=known,
+            location=f"{location} Prompt",
+        )
+        output = await self._gateway.complete_structured(
+            [{"role": "user", "content": prompt}],
+            EvolutionProposal,
+            tier="strong",
+            temperature=0.7,
+        )
+        for label, text in (
+            ("identity", output.identity),
+            ("temperament", output.temperament),
+            ("reason", output.reason),
+            *[
+                (f"abilities[{index}]", value)
+                for index, value in enumerate(output.abilities)
+            ],
+            *[
+                (f"traits[{index}]", value)
+                for index, value in enumerate(output.traits)
+            ],
+        ):
+            self._context.assert_agent_output_safe(
+                text,
+                world,
+                scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                known_phrases=known,
+                location=f"{location}输出 {label}",
+            )
+        return output
+
+    async def _aftermath(
+        self,
+        world: World,
+        scene: Scene,
+        characters: Mapping[str, Character],
+    ) -> AftermathOutput:
+        summary_prompt = self._context.render(
+            "aftermath_summary.j2",
+            tone=world.meta.tone,
+            theme=world.meta.theme,
+            day=world.clock.current_day,
+            time_desc=world.clock.time_desc,
+            location=scene.location,
+            initial_conflict=scene.initial_conflict,
+            visible_history=self._context.format_referee_history(scene),
+            character_status={
+                character_id: characters[character_id].status.model_dump(
+                    mode="json"
+                )
+                for character_id in scene.participants
+            },
+        )
+        rumors_prompt = self._context.render(
+            "aftermath_rumors.j2",
+            tone=world.meta.tone,
+            theme=world.meta.theme,
+            public_rumors=world.dynamic_state.public_rumors,
+            location=scene.location,
+            initial_conflict=scene.initial_conflict,
+            public_history=self._context.format_public_history(scene),
+        )
+        # 综述仅作者可见，允许私密事件与全部显式揭示；公开传闻只使用公开历史。
+        all_reveals = self._context.revealed_event_phrases(scene)
+        self._context.assert_text_safe(
+            summary_prompt,
+            world,
+            allowed_phrases=all_reveals,
+            location="余波综述 Prompt",
+        )
+        self._context.assert_text_safe(
+            rumors_prompt,
+            world,
+            scene,
+            allowed_phrases=[
+                *self._context.revealed_opportunity_phrases(
+                    scene,
+                    broadcast_only=True,
+                    include_details=True,
+                ),
+                *self._context.revealed_event_phrases(
+                    scene,
+                    broadcast_only=True,
+                ),
+            ],
+            forbidden_private_thoughts=self._context.other_private_thoughts(
+                scene
+            ),
+            location="余波传闻 Prompt",
+        )
+        summary, rumors = await asyncio.gather(
+            self._gateway.complete_structured(
+                [{"role": "user", "content": summary_prompt}],
+                AftermathSummaryOutput,
+                tier="strong",
+                temperature=0.6,
+            ),
+            self._gateway.complete_structured(
+                [{"role": "user", "content": rumors_prompt}],
+                PublicRumorsOutput,
+                tier="strong",
+                temperature=0.4,
+            ),
+        )
+        existing_rumors = set(world.dynamic_state.public_rumors)
+        return AftermathOutput(
+            summary=summary.summary,
+            public_rumors=[
+                rumor
+                for rumor in rumors.public_rumors
+                if rumor not in existing_rumors
+            ],
+            character_notes=summary.character_notes,
+        )
+
+    def _validate_aftermath(
+        self,
+        world: World,
+        scene: Scene,
+        aftermath: AftermathOutput,
+    ) -> None:
+        unknown_notes = {
+            note.character_id for note in aftermath.character_notes
+        } - set(scene.participants)
+        if unknown_notes:
+            raise InvalidOperationError(
+                f"余波单包含非在场角色：{sorted(unknown_notes)}"
+            )
+        allowed = [
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                broadcast_only=True,
+                include_details=True,
+            ),
+            *self._context.revealed_event_phrases(
+                scene,
+                broadcast_only=True,
+            ),
+        ]
+        forbidden = self._context.other_private_thoughts(scene)
+        private_event_texts = self._context.private_event_texts(scene)
+        for rumor in aftermath.public_rumors:
+            self._context.assert_text_safe(
+                rumor,
+                world,
+                scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location="余波公开传闻",
+            )
+            for private_text in private_event_texts:
+                # 既拦截整段照抄，也拦截足够长的片段式引用（rumor 是私密正文子串）。
+                if private_text in rumor or (
+                    len(rumor) >= 6 and rumor in private_text
+                ):
+                    raise ContextIsolationError(
+                        "余波公开传闻即将泄露私密事件"
+                    )
+        summary_reveals = self._context.revealed_event_phrases(scene)
+        self._context.assert_text_safe(
+            aftermath.summary,
+            world,
+            allowed_phrases=summary_reveals,
+            location="余波综述",
+        )
+        for note in aftermath.character_notes:
+            self._context.assert_text_safe(
+                note.note,
+                world,
+                allowed_phrases=summary_reveals,
+                location=f"余波角色备注 {note.character_id}",
+            )
+
+    @staticmethod
+    def _apply_reflections(
+        characters: dict[str, Character],
+        alive_ids: Sequence[str],
+        reflections: Sequence[ReflectionOutput],
+    ) -> None:
+        for character_id, reflection in zip(
+            alive_ids, reflections, strict=True
+        ):
+            character = characters[character_id]
+            character.private_memory.append(reflection.memory_summary)
+            character.cognitive_card = CognitiveCard(
+                subjective_worldview=reflection.updated_worldview,
+                current_goal=reflection.updated_goal,
+            )
+            for other_id, update in reflection.relationship_updates.items():
+                _apply_relationship(character, other_id, update)
+
+
+def _apply_relationship(
+    character: Character,
+    other_id: str,
+    update: RelationshipUpdate,
+) -> None:
+    current = character.relationships.get(other_id)
+    base_trust = current.trust if current is not None else 0
+    trust = max(-100, min(100, base_trust + update.trust_delta))
+    character.relationships[other_id] = Relationship(
+        trust=trust,
+        impression=update.impression,
+    )

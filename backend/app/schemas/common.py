@@ -12,6 +12,9 @@ CHARACTER_ID_RE = re.compile(r"^char_[A-Za-z0-9_]+$")
 SCENE_ID_RE = re.compile(r"^scene_[A-Za-z0-9_]+$")
 CLOCK_ID_RE = re.compile(r"^clk_[A-Za-z0-9_]+$")
 OPPORTUNITY_ID_RE = re.compile(r"^opp_[A-Za-z0-9_]+$")
+TIMELINE_ID_RE = re.compile(r"^timeline_[A-Za-z0-9_]+$")
+CHAPTER_ID_RE = re.compile(r"^chapter_[A-Za-z0-9_]+$")
+POV_ID_RE = re.compile(r"^(omniscient|char_[A-Za-z0-9_]+)$")
 
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True)]
@@ -31,6 +34,18 @@ ClockId = Annotated[
 OpportunityId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, pattern=OPPORTUNITY_ID_RE.pattern),
+]
+TimelineId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=TIMELINE_ID_RE.pattern),
+]
+ChapterId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=CHAPTER_ID_RE.pattern),
+]
+PovId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=POV_ID_RE.pattern),
 ]
 
 

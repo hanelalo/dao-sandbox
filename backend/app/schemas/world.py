@@ -35,6 +35,9 @@ class WorldClock(StrictModel):
 class ObjectiveWorld(StrictModel):
     static_rules: NonEmptyStr
     hidden_truth: NonEmptyStr
+    # 从 hidden_truth 中提炼的短关键词（如“养蛊场”）。完整子句检查无法拦截
+    # 模型复述的短片段，因此由作者显式维护这些不可公开的禁词。
+    secret_keywords: list[NonEmptyStr] = Field(default_factory=list)
 
 
 class DynamicState(StrictModel):

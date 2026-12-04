@@ -13,6 +13,7 @@ import pytest
 from app.core.state_manager import StateError, StateManager
 from app.schemas.character import Character, ImmutableCore
 from app.schemas.scene import Scene
+from app.schemas.timeline import Timeline, TimelineEntry
 from app.schemas.world import World
 
 
@@ -280,6 +281,43 @@ def test_scene_filename_mismatch_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(StateError, match="ID 与文件名不一致"):
         manager.list_scenes()
+
+
+def test_timeline_defaults_empty_and_roundtrips(tmp_path: Path) -> None:
+    manager = StateManager(tmp_path)
+    assert manager.load_timeline() == Timeline()
+
+    timeline = Timeline(
+        entries=[
+            TimelineEntry(
+                id="timeline_001",
+                start_day=1,
+                end_day=31,
+                days_elapsed=30,
+                time_desc="第31天 戌时",
+            )
+        ]
+    )
+    manager.save_timeline(timeline)
+
+    assert manager.load_timeline() == timeline
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_chapter_is_written_atomically(tmp_path: Path) -> None:
+    manager = StateManager(tmp_path)
+
+    path = manager.save_chapter("chapter_001", "# 第一章\n\n落日残碑。")
+
+    assert path == manager.chapter_path("chapter_001")
+    assert path.read_text(encoding="utf-8") == "# 第一章\n\n落日残碑。\n"
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_invalid_chapter_id_is_rejected(tmp_path: Path) -> None:
+    manager = StateManager(tmp_path)
+    with pytest.raises(ValueError, match="非法章节 ID"):
+        manager.save_chapter("../chapter", "正文")
 
 
 def test_snapshot_includes_chapters(

@@ -1,0 +1,47 @@
+宏观日常推进了 {{ days }} 天。请以角色【{{ core.name }}】的第一人称，写一段 1~2 句的日常简报。
+
+【时间跨度】第 {{ start_day }} 天 → 第 {{ end_day }} 天（{{ end_time_desc }}）
+
+【角色内核】
+- 出身：{{ core.origin }}
+- 底层执念：{{ core.core_obsession }}
+
+【当前表层】
+- 身份与气场：{{ profile.identity }}｜{{ profile.temperament }}
+- 能力：{% if profile.abilities %}{{ profile.abilities | join('、') }}{% else %}无{% endif %}
+
+【最近记忆】
+{% for memory in recent_memory %}
+- {{ memory }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【你对他人的判断】
+{% for other_id, rel in rels.items() %}
+- {% set other_name = known_names.get(other_id) %}{% if other_name %}{{ other_name }}（{{ other_id }}）{% else %}{{ other_id }}{% endif %}：信任度 {{ rel.trust }}；印象：{{ rel.impression }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【当前处境】
+- 所在地：{{ location }}
+- 身心状态：{{ status.hp }}{% if status.debuffs %}（{{ status.debuffs | join('、') }}）{% endif %}
+- 修为：{{ progression.tier }}（经验 {{ progression.exp_progress }}/100）
+- 瓶颈：{% if progression.bottleneck.locked %}已锁定——{{ progression.bottleneck.requirement }}{% else %}尚未锁定——{{ progression.bottleneck.requirement }}{% endif %}
+- 主观目标：{{ cognitive.current_goal }}
+
+【公开传闻】
+{% for rumor in public_rumors %}
+- {{ rumor }}
+{% else %}
+- 暂无
+{% endfor %}
+
+只输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
+{"brief": "以第一人称概括这段跨度内的修炼、养伤、打探或暗流；不要宣布突破瓶颈"}
+
+约束：
+- 只写你亲身经历的日常，不得知道未公开的秘密。
+- 不能自行突破瓶颈，也不能凭空获得资源或能力。
+- 简报覆盖的是第 {{ start_day }} 天到第 {{ end_day }} 天，不要写成只过了一天。

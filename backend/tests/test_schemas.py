@@ -9,9 +9,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.agent_io import (
+    AftermathOutput,
     CharacterActionOutput,
     EvolutionProposal,
     PickActorOutput,
+    PublicRumorsOutput,
     RefereeOutput,
     ReflectionOutput,
 )
@@ -296,3 +298,42 @@ def test_immutable_core_field_mutation_is_rejected(
     with pytest.raises(ValidationError):
         lin.immutable_core.name = "改名"  # type: ignore[misc]
     assert lin.immutable_core.name == "林渊"
+
+
+def test_scene_rejects_non_monotonic_or_duplicate_turns() -> None:
+    payload = copy.deepcopy(SAMPLE_SCENE)
+    payload["events"] = [
+        {**SAMPLE_SCENE["events"][0], "turn": 2},
+        {**SAMPLE_SCENE["events"][0], "turn": 1},
+    ]
+    with pytest.raises(ValidationError, match="events.turn"):
+        Scene.model_validate(payload)
+
+    payload["events"] = [
+        {**SAMPLE_SCENE["events"][0], "turn": 1},
+        {**SAMPLE_SCENE["events"][0], "turn": 1},
+    ]
+    with pytest.raises(ValidationError, match="events.turn"):
+        Scene.model_validate(payload)
+
+
+def test_scene_rejects_duplicate_triggered_opportunity() -> None:
+    payload = copy.deepcopy(SAMPLE_SCENE)
+    first = {
+        **SAMPLE_SCENE["events"][0],
+        "turn": 1,
+        "triggered_opportunity_id": "opp_1",
+    }
+    second = {**first, "turn": 2}
+    payload["events"] = [first, second]
+
+    with pytest.raises(ValidationError, match="重复触发"):
+        Scene.model_validate(payload)
+
+
+def test_aftermath_outputs_reject_duplicate_rumors() -> None:
+    with pytest.raises(ValidationError, match="public_rumors"):
+        AftermathOutput(summary="余波。", public_rumors=["传闻", "传闻"])
+
+    with pytest.raises(ValidationError, match="public_rumors"):
+        PublicRumorsOutput(public_rumors=["传闻", "传闻"])

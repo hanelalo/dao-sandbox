@@ -76,6 +76,9 @@ class Character(StrictModel):
     cognitive_card: CognitiveCard
     relationships: dict[str, Relationship] = Field(default_factory=dict)
     private_memory: list[NonEmptyStr] = Field(default_factory=list)
+    # 天道通过 inject.reveal_phrases 合法揭示给该角色的秘密短语。
+    # 跨场景保留，作为角色侧隔离安检的持久 allowlist。
+    revealed_phrases: list[NonEmptyStr] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_relationship_keys(self) -> Character:

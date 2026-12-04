@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
-from app.schemas.character import EvolvingProfile
+from app.schemas.character import EvolvingProfile, Progression
 from app.schemas.common import (
     CHARACTER_ID_RE,
     CharacterId,
@@ -95,6 +95,15 @@ class EvolutionProposal(StrictModel):
         )
 
 
+class ProgressionProposal(StrictModel):
+    """待作者审批的破境建议；settle 不直接修改 progression。"""
+
+    character_id: CharacterId
+    current: Progression
+    proposed: Progression
+    reason: NonEmptyStr
+
+
 class PickActorParticipant(StrictModel):
     """选角 Prompt 的最小角色投影：只允许 id 与姓名进入 FAST_MODEL。"""
 
@@ -106,3 +115,66 @@ class PickActorOutput(StrictModel):
     """pick_next_actor：自动选角结果（FAST_MODEL）。"""
 
     actor_id: CharacterId
+
+
+class DailyBriefOutput(StrictModel):
+    """timeskip：单个角色在宏观日常中的简报（FAST_MODEL）。"""
+
+    brief: NonEmptyStr
+
+
+class AftermathCharacterNote(StrictModel):
+    """战后余波单中针对单个在场角色的不可逆备注。"""
+
+    character_id: CharacterId
+    note: NonEmptyStr
+
+
+class AftermathSummaryOutput(StrictModel):
+    """aftermath：作者侧余波综述 + 角色代价备注（可见私密事件）。"""
+
+    summary: NonEmptyStr
+    character_notes: list[AftermathCharacterNote] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_character_notes(self) -> AftermathSummaryOutput:
+        ids = [note.character_id for note in self.character_notes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("character_notes 中存在重复角色")
+        return self
+
+
+class PublicRumorsOutput(StrictModel):
+    """aftermath：仅基于公开历史的传闻生成结果。"""
+
+    public_rumors: list[NonEmptyStr] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_rumors(self) -> PublicRumorsOutput:
+        if len(self.public_rumors) != len(set(self.public_rumors)):
+            raise ValueError("public_rumors 中存在重复传闻")
+        return self
+
+
+class AftermathOutput(StrictModel):
+    """settle：战后余波单（世界公开传闻 + 角色代价备注）。"""
+
+    summary: NonEmptyStr
+    public_rumors: list[NonEmptyStr] = Field(default_factory=list)
+    character_notes: list[AftermathCharacterNote] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_rumors_and_notes(self) -> AftermathOutput:
+        ids = [note.character_id for note in self.character_notes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("character_notes 中存在重复角色")
+        if len(self.public_rumors) != len(set(self.public_rumors)):
+            raise ValueError("public_rumors 中存在重复传闻")
+        return self
+
+
+class WriterOutput(StrictModel):
+    """writer_render：离线成文的标题与 Markdown 正文（STRONG_MODEL）。"""
+
+    title: NonEmptyStr
+    markdown: NonEmptyStr

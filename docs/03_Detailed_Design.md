@@ -50,7 +50,8 @@ dao-sandbox/
   },
   "objective_world": {
     "static_rules": "低魔修仙界，筑基期为一方豪强，通讯依赖传音符。",
-    "hidden_truth": "落日秘境实为上古剑修的养蛊场，出口仅容两人通过。"
+    "hidden_truth": "落日秘境实为上古剑修的养蛊场，出口仅容两人通过。",
+    "secret_keywords": ["养蛊场", "散功毒", "传送阵"]
   },
   "clock": {
     "current_day": 1,
@@ -102,9 +103,12 @@ dao-sandbox/
   },
   "private_memory": [
     "【第1天】我在坊市听闻落日秘境开启，决定冒险一搏。"
-  ]
+  ],
+  "revealed_phrases": []
 }
 ```
+
+> `revealed_phrases` 记录天道通过 `POST /api/scenes/{id}/inject` 的 `reveal_phrases` 显式揭示给该角色的秘密短语，以及该角色亲历并触发的隐藏机缘名称；跨场景保留，是记忆类内容唯一的持久授权来源。普通 `private_memory` 不构成授权知识。
 
 ### 2.3 场景日志 (`data/scenes/scene_{id}.json`)
 ```json
@@ -133,11 +137,17 @@ dao-sandbox/
       "action_intent": "后退半步，手按剑柄但微微低头，余光扫视石室四周退路",
       "speech": "赵师兄先请，这丹药我无福消受。",
       "referee_result": "林渊后退半步，赵无极冷笑一声并未立刻动手，林渊余光瞥见角落有一块焦黑的石碑。",
-      "visible_to": ["char_lin", "char_zhao"]
+      "visible_to": ["char_lin", "char_zhao"],
+      "triggered_opportunity_id": null
     }
-  ]
+  ],
+  "aftermath": null
 }
 ```
+
+> `secret_keywords` 由作者从 `hidden_truth` 中提炼，用于拦截模型复述的短片段（如“养蛊场”）；完整子句检查无法覆盖这类转述。
+>
+> `triggered_opportunity_id` 将本场触发过的机缘固化到事件日志，供战后余波与成文使用；同一机缘在单场中不得重复触发。`aftermath` 仅在 `status=SETTLED` 后存在。
 
 > `visible_to` 语义：字段省略（`null`）表示对全场参与者广播；显式 `[]` 表示“无人可见”，二者不可混同。角色自己的 `CHARACTER_TURN` 必须对本人可见。
 >
@@ -147,16 +157,28 @@ dao-sandbox/
 
 | 方法 | 路径 | 功能说明 | 关键入参 / 出参 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/world` | 获取全局世界与角色列表 | 出参：`world.json` + 所有角色完整数据 |
-| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变 | 入参：局部字段 JSON（如确认后的 `evolving_profile`） |
-| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报与新时钟 |
+| `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}` |
+| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`public_rumors` 写入前去重 |
+| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`evolving_profile` / `progression` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典 |
+| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟与 `timeline_entry` |
 | `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘 |
-| `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；出参：本轮 Event + 状态 Diff（支持 SSE） |
-| `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[]}`；写入客观事件 |
-| `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` |
-| `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；出参：Markdown 正文 |
+| `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；SSE 事件见 §3.1 |
+| `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[], reveal_phrases?: string[]}`；写入客观事件；未声明的秘密返回 422 |
+| `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` / `progression_proposals` |
+| `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；`pov_char_id="omniscient"` 表示上帝视角；出参：`{chapter_id, title, markdown, path}` |
 
 > `PATCH /api/characters/{id}` 若修改 `immutable_core`，属于天道手动编辑例外，服务层必须调用 `StateManager.save_character(..., allow_immutable_core_change=True)`；普通结算 / Agent 路径不得使用该参数，否则 StateManager 直接拒绝落盘。
+
+### 3.1 SSE 事件 data 结构
+
+| event | data |
+| :--- | :--- |
+| `actor_picked` | `{scene_id, turn, actor_id, actor_name}` |
+| `char_acted` | `{scene_id, turn, actor_id, actor_name, thought, action_intent, speech}` |
+| `turn_done` | `{event, scene, characters}`；本轮状态 Diff 在 `event.state_diff` |
+| `error` | `{message, error_type, status_code}`；详细异常只写服务端日志 |
+
+> SSE 连接建立后无法再改 HTTP 状态码，因此业务错误统一以 `event="error"` 推送；普通 JSON 请求仍返回 404/409/422/502。
 
 ## 4. 核心模块实现规范
 
@@ -236,12 +258,22 @@ async def settle_scene(scene_id: str, trigger_evolution_ids: list[str] = []):
         if char_id in trigger_evolution_ids or res.bottleneck_unlocked:
             # 调用 STRONG_MODEL 生成蜕变建议单，等待前端用户审批
             evolution_proposals[char_id] = await run_evolution_proposal(char, scene)
-            
+
+    progression_proposals = build_progression_proposals(
+        scene.participants, reflect_results
+    )
+
     # 4. 卸载副本规则、标记场景结束、生成战后余波单
+    #    注意：破境只生成 progression_proposals，不直接改 progression；
+    #    余波传闻不写 world，由作者在前端确认后 PATCH /api/world。
     scene.status = "SETTLED"
     state_manager.save_scene(scene)
     aftermath = await generate_aftermath(world, scene)
-    return {"aftermath": aftermath, "evolution_proposals": evolution_proposals}
+    return {
+        "aftermath": aftermath,
+        "evolution_proposals": evolution_proposals,
+        "progression_proposals": progression_proposals,
+    }
 ```
 
 ### 4.3 `StateManager` 原子落盘
@@ -252,6 +284,17 @@ def atomic_save_json(filepath: Path, data: dict):
         json.dump(data, f, ensure_ascii=False, indent=2)
     os.replace(tmp_path, filepath)
 ```
+
+### 4.4 输出侧隔离、余波确认与并发写锁（M2 实现）
+
+1. **公开/裁判侧安检（`assert_text_safe`）**：裁判 `referee_result` 与 `state_diff` 的全部字符串（`hp` / `debuffs` / `key_items` key 与 value）、天道 `inject`、场景静态层、余波公开传闻，必须经过 hard secret 检查。命中 `hidden_truth`、`secret_keywords`、未公开机缘的名称/触发条件/奖励、他人 `private_thought`，或复述私密事件正文时，本轮失败且不落盘。`inject` 会扫描**所有场景**的 `private_thought`，防止把角色内心复制成天道事件。
+2. **角色侧安检（`assert_agent_output_safe`）**：角色 `thought / action_intent / speech`、复盘/蜕变/日常/作家角色 POV 的输入与输出使用更宽松的词表——只把 `hidden_truth + secret_keywords + 机缘名称` 作为禁词，不把 `trigger_condition/reward` 当作角色可能“说漏嘴”的内容，避免短规则误伤自然动作；角色自身**声明字段**（不含 `private_memory`）加入 `known_phrases` 放行。记忆中的秘密必须通过 `Character.revealed_phrases`、本场揭示或公开机缘名授权，不能把私有记忆当成万能 allowlist。
+3. **全局公开 allowlist**：`public_revealed_phrases` 只放行已出现在 `world.dynamic_state.public_rumors` 中的**机缘名**，解决跨场景复用同一机缘时“已公开线索再次被当秘密”的问题；hidden truth / secret keywords 不会被公开传闻隐式放行。
+4. **天道揭示**：`inject` 新增 `reveal_phrases`；未声明的秘密或他人内心返回 422，显式声明的短语写入 `SceneEvent.revealed_phrases`，并持久化到可见角色的 `Character.revealed_phrases`（跨场景保留），只对该角色放行。建议声明最小必要短语（关键词或短句）；若声明长句，其中的子串只有在长句完整出现时才放行。
+5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`，作者在前端确认后通过 `PATCH /api/world` 写入（写入时去重）；PATCH 会拒绝包含 hidden truth / secret keywords 的传闻，秘密关键词必须走 `inject.reveal_phrases`。
+6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。
+7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。`GET /api/world` 与作家读取不持锁（单机 V1 可接受）。
+8. **副本倒计时**：V1 统一由 `world.clock.ticking_clocks` 管理；创建场景暂不新增独立 countdown 字段（M2 明确不做）。
 
 ## 5. 核心 Jinja2 Prompt 模板
 

@@ -1,0 +1,538 @@
+"""REST / SSE 路由：全量接口、响应模型与错误映射。"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import httpx
+
+from app.core.state_manager import StateManager
+from app.main import create_app
+from app.schemas.agent_io import (
+    AftermathSummaryOutput,
+    CharacterActionOutput,
+    DailyBriefOutput,
+    EvolutionProposal,
+    PublicRumorsOutput,
+    RefereeOutput,
+    RefereeStateDiff,
+    ReflectionOutput,
+    WriterOutput,
+)
+from app.schemas.scene import Scene
+from app.services.runtime import Services, build_services
+from tests.fakes import FakeGateway
+
+SCENE_BODY: dict[str, Any] = {
+    "scene_id": "scene_api",
+    "mode": "DUNGEON",
+    "location": "秘境石室",
+    "participants": ["char_lin", "char_zhao", "char_su"],
+    "initial_conflict": "石室中央的玉瓶同时被三人盯上。",
+    "override_rules": "秘境内传音符失效。",
+    "hidden_opportunities": [
+        {
+            "id": "opp_1",
+            "name": "残缺剑意石碑",
+            "trigger_condition": "放弃争夺丹药并观察角落焦黑石碑",
+            "reward": "领悟剑意，解锁筑基瓶颈",
+        }
+    ],
+}
+
+
+def _services(
+    state: StateManager,
+    handlers: dict[type, Any] | None = None,
+) -> tuple[Services, FakeGateway]:
+    gateway = FakeGateway(handlers or {})  # type: ignore[arg-type]
+    return build_services(state=state, gateway=gateway), gateway
+
+
+def _client(services: Services) -> httpx.AsyncClient:
+    app = create_app()
+    app.state.services = services
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    )
+
+
+def _handlers() -> dict[type, Any]:
+    return {
+        CharacterActionOutput: CharacterActionOutput(
+            thought="先示弱，摸清底牌。",
+            action_intent="后退半步，手按剑柄",
+            speech="赵师兄先请。",
+        ),
+        RefereeOutput: RefereeOutput(
+            referee_result="林渊后退半步，赵无极冷笑。",
+            state_diff=RefereeStateDiff(),
+            triggered_opportunity_id=None,
+        ),
+        ReflectionOutput: ReflectionOutput(
+            memory_summary="我暂时活了下来。",
+            updated_worldview="不能相信任何人。",
+            updated_goal="先找出口。",
+            relationship_updates={},
+            bottleneck_unlocked=False,
+        ),
+        EvolutionProposal: EvolutionProposal(
+            identity="蜕变后身份",
+            temperament="更冷",
+            abilities=["杀伐果断"],
+            traits=["阴影"],
+            reason="生死对峙。",
+        ),
+        AftermathSummaryOutput: AftermathSummaryOutput(
+            summary="石室对峙暂告段落。",
+            character_notes=[],
+        ),
+        PublicRumorsOutput: PublicRumorsOutput(
+            public_rumors=["石室传出剑鸣。"]
+        ),
+        DailyBriefOutput: DailyBriefOutput(brief="这些天我一直在修炼。"),
+        WriterOutput: WriterOutput(
+            title="第一章",
+            markdown="石室里没有风。",
+        ),
+    }
+
+
+async def test_world_overview_and_patches(temp_state: StateManager) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        response = await client.get("/api/world")
+        assert response.status_code == 200
+        overview = response.json()
+        assert overview["world"]["meta"]["title"] == "落日残碑"
+        assert len(overview["characters"]) == 3
+        assert overview["scenes"] == []
+        assert overview["timeline"]["entries"] == []
+
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={
+                "evolving_profile": {
+                    "identity": "落日谷独行剑修",
+                    "temperament": "更冷",
+                }
+            },
+        )
+        assert response.status_code == 200
+        patched_lin = temp_state.load_character("char_lin")
+        assert patched_lin.evolving_profile.identity == "落日谷独行剑修"
+        # B-1：未提交的嵌套字段必须保留，不能被默认值清空。
+        assert "基础敛息术（能隐藏部分修为波动）" in (
+            patched_lin.evolving_profile.abilities
+        )
+        assert patched_lin.evolving_profile.traits == []
+
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={
+                "status": {
+                    "hp": "健康",
+                    "alive": True,
+                    "debuffs": ["左臂旧伤"],
+                }
+            },
+        )
+        assert response.status_code == 200
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={"status": {"hp": "轻伤", "alive": True}},
+        )
+        assert response.status_code == 200
+        patched_lin = temp_state.load_character("char_lin")
+        assert patched_lin.status.hp == "轻伤"
+        assert patched_lin.status.debuffs == ["左臂旧伤"]
+
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={
+                "immutable_core": {
+                    "name": "林渊·改",
+                    "origin": "边陲凡人村落出身",
+                    "core_obsession": "活下去",
+                }
+            },
+        )
+        assert response.status_code == 200
+        assert temp_state.load_character("char_lin").immutable_core.name == (
+            "林渊·改"
+        )
+
+        response = await client.patch(
+            "/api/characters/char_ghost",
+            json={"location": "落日谷外围"},
+        )
+        assert response.status_code == 404
+
+        locations_before = temp_state.load_world().dynamic_state.locations
+        key_items_before = temp_state.load_world().dynamic_state.key_items
+        response = await client.patch(
+            "/api/world",
+            json={
+                "dynamic_state": {
+                    "public_rumors": ["确认后的余波传闻。"],
+                }
+            },
+        )
+        assert response.status_code == 200
+        patched_world = temp_state.load_world()
+        assert patched_world.dynamic_state.public_rumors == [
+            "确认后的余波传闻。"
+        ]
+        # B-1：只改传闻不能清空地点与关键物品。
+        assert patched_world.dynamic_state.locations == locations_before
+        assert patched_world.dynamic_state.key_items == key_items_before
+
+        response = await client.patch(
+            "/api/world",
+            json={"clock": {"current_day": 5, "time_desc": "第5天 戌时"}},
+        )
+        assert response.status_code == 200
+        patched_world = temp_state.load_world()
+        assert patched_world.clock.current_day == 5
+        # B-1：只改时钟不能清空副本倒计时。
+        assert len(patched_world.clock.ticking_clocks) == 1
+        assert patched_world.clock.ticking_clocks[0].remaining_hours == 72
+
+
+async def test_create_scene_and_sse_next_turn(temp_state: StateManager) -> None:
+    services, gateway = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        assert response.status_code == 201
+        scene_id = response.json()["scene_id"]
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_lin"},
+            headers={"accept": "text/event-stream"},
+        )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        text = response.text
+        assert text.index("event: actor_picked") < text.index("event: char_acted")
+        assert text.index("event: char_acted") < text.index("event: turn_done")
+        assert "林渊后退半步" in text
+
+    scene = temp_state.load_scene(scene_id)
+    assert len(scene.events) == 1
+    assert scene.events[0].actor_id == "char_lin"
+    assert len(gateway.calls) == 2
+
+
+async def test_next_turn_json_and_error_mapping(temp_state: StateManager) -> None:
+    services, _ = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_lin"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["event"]["actor_id"] == "char_lin"
+        assert payload["scene"]["status"] == "ACTIVE"
+        assert len(payload["characters"]) == 3
+
+        response = await client.post(
+            "/api/scenes/scene_missing/next_turn",
+            json={},
+        )
+        assert response.status_code == 404
+
+        su = temp_state.load_character("char_su")
+        su.status.alive = False
+        temp_state.save_character(su)
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_su"},
+        )
+        assert response.status_code == 422
+
+        settled = temp_state.load_scene(scene_id)
+        settled.status = "SETTLED"
+        temp_state.save_scene(settled)
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_lin"},
+        )
+        assert response.status_code == 409
+
+
+async def test_sse_returns_error_event_for_invalid_actor(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+        su = temp_state.load_character("char_su")
+        su.status.alive = False
+        temp_state.save_character(su)
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_su"},
+            headers={"accept": "text/event-stream"},
+        )
+        assert response.status_code == 200
+        assert "event: error" in response.text
+        assert '"status_code": 422' in response.text
+
+
+async def test_inject_settle_and_timeskip_flow(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/inject",
+            json={"event_text": "石室顶部突然落下巨石。"},
+        )
+        assert response.status_code == 200
+        assert response.json()["type"] == "DIVINE_INJECT"
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/settle",
+            json={"trigger_evolution_ids": []},
+        )
+        assert response.status_code == 200
+        settlement = response.json()
+        assert settlement["scene"]["status"] == "SETTLED"
+        assert settlement["scene"]["override_rules"] is None
+        assert settlement["aftermath"]["public_rumors"] == ["石室传出剑鸣。"]
+        assert settlement["evolution_proposals"] == {}
+        assert settlement["progression_proposals"] == {}
+
+        # 余波尚未审批：世界传闻池不应被 settle 自动写入。
+        response = await client.get("/api/world")
+        world_before_confirm = response.json()["world"]
+        assert "石室传出剑鸣。" not in world_before_confirm[
+            "dynamic_state"
+        ]["public_rumors"]
+
+        # 用户确认后通过 PATCH /api/world 写入确认后的传闻列表。
+        response = await client.patch(
+            "/api/world",
+            json={
+                "dynamic_state": {
+                    "public_rumors": [
+                        *world_before_confirm["dynamic_state"]["public_rumors"],
+                        "石室传出剑鸣。",
+                    ]
+                }
+            },
+        )
+        assert response.status_code == 200
+        assert "石室传出剑鸣。" in temp_state.load_world().dynamic_state.public_rumors
+
+        response = await client.post(
+            "/api/world/timeskip",
+            json={"days": 30},
+        )
+        assert response.status_code == 200
+        timeskip = response.json()
+        assert timeskip["world"]["clock"]["current_day"] == 31
+        assert len(timeskip["timeline_entry"]["briefs"]) == 3
+
+
+class PausableGateway(FakeGateway):
+    """在角色 LLM 调用处暂停，用于复现长调用期间的并发 PATCH。"""
+
+    def __init__(self, handlers: dict[type, Any]) -> None:
+        super().__init__(handlers)
+        self.action_started = asyncio.Event()
+        self.release_action = asyncio.Event()
+
+    async def complete_structured(
+        self,
+        messages: Any,
+        response_model: Any,
+        *,
+        tier: str = "strong",
+        **kwargs: Any,
+    ) -> Any:
+        if response_model is CharacterActionOutput:
+            self.action_started.set()
+            await self.release_action.wait()
+        return await super().complete_structured(
+            messages,
+            response_model,
+            tier=tier,
+            **kwargs,
+        )
+
+
+async def test_patch_during_turn_is_not_overwritten(
+    temp_state: StateManager,
+) -> None:
+    gateway = PausableGateway(_handlers())
+    services = build_services(state=temp_state, gateway=gateway)
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+
+        turn_task = asyncio.create_task(
+            client.post(
+                f"/api/scenes/{scene_id}/next_turn",
+                json={"forced_actor_id": "char_lin"},
+            )
+        )
+        await asyncio.wait_for(gateway.action_started.wait(), timeout=1)
+
+        patch_task = asyncio.create_task(
+            client.patch(
+                "/api/characters/char_lin",
+                json={"location": "秘境入口"},
+            )
+        )
+        await asyncio.sleep(0.05)
+        assert not patch_task.done()
+
+        gateway.release_action.set()
+        turn_response, patch_response = await asyncio.gather(
+            turn_task,
+            patch_task,
+        )
+        assert turn_response.status_code == 200
+        assert patch_response.status_code == 200
+
+    # 全局写锁保证 PATCH 在 turn 落盘之后才读取并写入最新状态。
+    assert temp_state.load_character("char_lin").location == "秘境入口"
+    assert len(temp_state.load_scene(scene_id).events) == 1
+
+
+async def test_writer_render_via_api(
+    temp_state: StateManager,
+    scene: Scene,
+) -> None:
+    scene.status = "SETTLED"
+    temp_state.save_scene(scene)
+    services, _ = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post(
+            "/api/writer/render",
+            json={
+                "scene_ids": [scene.scene_id],
+                "pov_char_id": "char_lin",
+                "word_count": 1200,
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["title"] == "第一章"
+        assert payload["markdown"].startswith("# 第一章")
+        assert temp_state.chapter_path(payload["chapter_id"]).is_file()
+
+
+class FailingGateway(FakeGateway):
+    async def complete_structured(
+        self,
+        messages: Any,
+        response_model: Any,
+        *,
+        tier: str = "strong",
+        **kwargs: Any,
+    ) -> Any:
+        del messages, tier, kwargs
+        if response_model is CharacterActionOutput:
+            raise RuntimeError("SECRET-INTERNAL-PATH /tmp/daosandbox")
+        raise AssertionError(f"unexpected model: {response_model.__name__}")
+
+
+async def test_sse_error_message_is_sanitized(temp_state: StateManager) -> None:
+    services = build_services(state=temp_state, gateway=FailingGateway({}))
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/next_turn",
+            json={"forced_actor_id": "char_lin"},
+            headers={"accept": "text/event-stream"},
+        )
+        assert response.status_code == 200
+        assert "event: error" in response.text
+        assert "本轮推演失败，请重试" in response.text
+        assert "SECRET-INTERNAL-PATH" not in response.text
+
+
+async def test_inject_secret_requires_explicit_reveal(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state, _handlers())
+    async with _client(services) as client:
+        response = await client.post("/api/scenes", json=SCENE_BODY)
+        scene_id = response.json()["scene_id"]
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/inject",
+            json={"event_text": "这里其实是养蛊场。"},
+        )
+        assert response.status_code == 422
+
+        response = await client.post(
+            f"/api/scenes/{scene_id}/inject",
+            json={
+                "event_text": "这里其实是养蛊场。",
+                "reveal_phrases": ["养蛊场"],
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["revealed_phrases"] == ["养蛊场"]
+
+
+async def test_patch_world_dedupes_public_rumors(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        response = await client.patch(
+            "/api/world",
+            json={
+                "dynamic_state": {
+                    "public_rumors": ["传闻甲", "传闻甲", "传闻乙"],
+                }
+            },
+        )
+        assert response.status_code == 200
+
+    assert temp_state.load_world().dynamic_state.public_rumors == [
+        "传闻甲",
+        "传闻乙",
+    ]
+
+
+async def test_patch_world_rejects_secret_public_rumor(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        response = await client.patch(
+            "/api/world",
+            json={"dynamic_state": {"public_rumors": ["石室其实是养蛊场。"]}},
+        )
+        assert response.status_code == 422
+        assert "石室其实是养蛊场。" not in (
+            temp_state.load_world().dynamic_state.public_rumors
+        )
+
+        response = await client.patch(
+            "/api/world",
+            json={"dynamic_state": {"public_rumors": ["有人看见残缺剑意石碑。"]}},
+        )
+        assert response.status_code == 200
+        assert "有人看见残缺剑意石碑。" in (
+            temp_state.load_world().dynamic_state.public_rumors
+        )

@@ -14,6 +14,10 @@ TEMPLATE_NAMES = [
     "reflection.j2",
     "evolution.j2",
     "pick_actor.j2",
+    "daily_brief.j2",
+    "aftermath_summary.j2",
+    "aftermath_rumors.j2",
+    "writer_render.j2",
 ]
 
 
@@ -84,6 +88,7 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
         hidden_truth=world.objective_world.hidden_truth,
         dynamic_state=world.dynamic_state.model_dump(mode="json"),
         hidden_opportunities=[opportunity.model_dump(mode="json")],
+        override_rules="秘境内传音符失效；灵力消耗加倍。",
         visible_history="林渊后退半步。",
         character_status={
             "char_lin": {"hp": "轻伤", "alive": True, "debuffs": ["左臂剑伤"]}
@@ -100,6 +105,7 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
     assert "拔剑斩向林渊" in text
     assert "character_status" in text
     assert "左臂剑伤" in text
+    assert "秘境内传音符失效" in text
 
 
 def test_reflection_prompt_demands_cognitive_update_not_profile(
@@ -111,6 +117,11 @@ def test_reflection_prompt_demands_cognitive_update_not_profile(
         "reflection.j2",
         core=lin.immutable_core,
         visible_log="林渊后退半步，赵无极冷笑。",
+        cognitive=lin.cognitive_card,
+        progression=lin.progression,
+        status=lin.status,
+        rels=lin.relationships,
+        known_names={"char_zhao": "赵无极"},
     )
 
     assert "memory_summary" in text
@@ -119,6 +130,8 @@ def test_reflection_prompt_demands_cognitive_update_not_profile(
     assert "relationship_updates" in text
     assert "bottleneck_unlocked" in text
     assert "不得输出任何 evolving_profile 字段" in text
+    assert lin.progression.bottleneck.requirement in text
+    assert "赵无极（char_zhao）" in text
 
 
 def test_evolution_prompt_requires_reason_and_forbids_core_change(

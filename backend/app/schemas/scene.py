@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.schemas.agent_io import RefereeStateDiff
+from app.schemas.agent_io import AftermathOutput, RefereeStateDiff
 from app.schemas.common import (
     CharacterId,
     NonEmptyStr,
@@ -50,9 +50,25 @@ class SceneEvent(StrictModel):
     referee_result: NonEmptyStr | None = None
     visible_to: list[CharacterId] | None = None
     state_diff: RefereeStateDiff = Field(default_factory=RefereeStateDiff)
+    triggered_opportunity_id: OpportunityId | None = None
+    revealed_phrases: list[NonEmptyStr] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_event_shape(self) -> SceneEvent:
+        if self.revealed_phrases:
+            if self.type != "DIVINE_INJECT":
+                raise ValueError("只有 DIVINE_INJECT 可以声明 revealed_phrases")
+            if len(self.revealed_phrases) != len(set(self.revealed_phrases)):
+                raise ValueError("revealed_phrases 中存在重复短语")
+            missing = [
+                phrase
+                for phrase in self.revealed_phrases
+                if phrase not in (self.referee_result or "")
+            ]
+            if missing:
+                raise ValueError(
+                    f"revealed_phrases 必须出现在事件正文中：{missing}"
+                )
         if self.type == "CHARACTER_TURN":
             if self.actor_id is None:
                 raise ValueError("CHARACTER_TURN 必须提供 actor_id")
@@ -65,6 +81,8 @@ class SceneEvent(StrictModel):
         else:
             if self.actor_id is not None:
                 raise ValueError("DIVINE_INJECT 不能携带 actor_id")
+            if self.triggered_opportunity_id is not None:
+                raise ValueError("只有 CHARACTER_TURN 可以触发隐藏机缘")
             if any(
                 value is not None
                 for value in (
@@ -89,6 +107,7 @@ class Scene(StrictModel):
     override_rules: TrimmedStr | None = None
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
     events: list[SceneEvent] = Field(default_factory=list)
+    aftermath: AftermathOutput | None = None
 
     @model_validator(mode="after")
     def _validate_scene_consistency(self) -> Scene:
@@ -99,10 +118,27 @@ class Scene(StrictModel):
         if len(opportunity_ids) != len(set(opportunity_ids)):
             raise ValueError("hidden_opportunities 中存在重复 id")
 
+        turns = [event.turn for event in self.events]
+        if turns != sorted(turns) or len(turns) != len(set(turns)):
+            raise ValueError("events.turn 必须唯一且严格递增")
+
+        triggered_ids = [
+            event.triggered_opportunity_id
+            for event in self.events
+            if event.triggered_opportunity_id is not None
+        ]
+        if len(triggered_ids) != len(set(triggered_ids)):
+            raise ValueError("同一隐藏机缘不得在场景中重复触发")
+
         participant_set = set(self.participants)
+        opportunity_id_set = set(opportunity_ids)
         for event in self.events:
             if event.actor_id is not None and event.actor_id not in participant_set:
                 raise ValueError(f"事件行动者 {event.actor_id} 不在 participants 中")
+
+            triggered_id = event.triggered_opportunity_id
+            if triggered_id is not None and triggered_id not in opportunity_id_set:
+                raise ValueError(f"事件触发了本场不存在的隐藏机缘：{triggered_id}")
 
             if event.visible_to is not None:
                 unknown_viewers = set(event.visible_to) - participant_set
@@ -115,6 +151,17 @@ class Scene(StrictModel):
                     and event.actor_id not in event.visible_to
                 ):
                     raise ValueError("角色自己的行动必须对其本人可见")
+
+        if self.aftermath is not None:
+            if self.status != "SETTLED":
+                raise ValueError("只有已结算场景才能携带 aftermath")
+            unknown_notes = {
+                note.character_id for note in self.aftermath.character_notes
+            } - participant_set
+            if unknown_notes:
+                raise ValueError(
+                    f"余波单包含非在场角色：{sorted(unknown_notes)}"
+                )
         return self
 
     def opportunity(self, opportunity_id: str) -> HiddenOpportunity | None:

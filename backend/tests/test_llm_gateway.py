@@ -200,9 +200,19 @@ async def test_empty_messages_are_rejected() -> None:
         await gateway.complete_structured([], CharacterActionOutput)
 
 
-def test_missing_api_key_raises_when_building_client() -> None:
+async def test_missing_api_key_raises_on_first_call_not_construction() -> None:
+    gateway = LLMGateway(settings=_settings(openai_api_key=""))
+
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
-        LLMGateway(settings=_settings(openai_api_key=""))
+        await gateway.complete_structured(
+            [{"role": "user", "content": "行动。"}],
+            CharacterActionOutput,
+        )
+
+
+def test_missing_api_key_does_not_block_construction() -> None:
+    gateway = LLMGateway(settings=_settings(openai_api_key=""))
+    assert gateway is not None
 
 
 def test_unknown_tier_is_rejected() -> None:
@@ -284,7 +294,31 @@ def test_408_and_5xx_are_transient() -> None:
     assert LLMGateway._is_transient(client_error) is False
 
 
-def test_sdk_retries_are_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_aclose_closes_owned_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[bool] = []
+
+    class DummyClient:
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    def fake_async_openai(**kwargs: Any) -> DummyClient:
+        del kwargs
+        return DummyClient()
+
+    monkeypatch.setattr("app.core.llm_gateway.AsyncOpenAI", fake_async_openai)
+
+    gateway = LLMGateway(settings=_settings())
+    await gateway._ensure_client()  # type: ignore[attr-defined]
+    await gateway.aclose()
+
+    assert closed == [True]
+
+
+async def test_sdk_retries_are_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured: dict[str, Any] = {}
 
     class DummyClient:
@@ -296,6 +330,7 @@ def test_sdk_retries_are_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("app.core.llm_gateway.AsyncOpenAI", fake_async_openai)
 
-    LLMGateway(settings=_settings())
+    gateway = LLMGateway(settings=_settings())
+    await gateway._ensure_client()  # type: ignore[attr-defined]
 
     assert captured["max_retries"] == 0

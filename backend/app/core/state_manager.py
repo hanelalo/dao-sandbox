@@ -18,8 +18,9 @@ from pydantic import ValidationError
 
 from app.config import get_settings
 from app.schemas.character import Character
-from app.schemas.common import CHARACTER_ID_RE, SCENE_ID_RE
+from app.schemas.common import CHAPTER_ID_RE, CHARACTER_ID_RE, SCENE_ID_RE
 from app.schemas.scene import Scene
+from app.schemas.timeline import Timeline
 from app.schemas.world import World
 
 # 同一进程内按目标路径串行化写入；RLock 允许 create_scene -> save_scene 重入。
@@ -87,6 +88,10 @@ class StateManager:
     def scene_path(self, scene_id: str) -> Path:
         self._require_scene_id(scene_id)
         return self.scenes_dir / f"{scene_id}.json"
+
+    def chapter_path(self, chapter_id: str) -> Path:
+        self._require_chapter_id(chapter_id)
+        return self.chapters_dir / f"{chapter_id}.md"
 
     # ------------------------------------------------------------------ 世界
     def load_world(self) -> World:
@@ -165,6 +170,30 @@ class StateManager:
     def save_scene(self, scene: Scene) -> None:
         path = self.scene_path(scene.scene_id)
         self._atomic_write_json(path, scene.model_dump(mode="json"))
+
+    # ------------------------------------------------------------------ 时间轴
+    def load_timeline(self) -> Timeline:
+        if not self.timeline_path.exists():
+            return Timeline()
+        try:
+            return Timeline.model_validate(self._read_json(self.timeline_path))
+        except ValidationError as exc:
+            raise StateError(
+                f"时间轴存档校验失败：{self.timeline_path}\n{exc}"
+            ) from exc
+
+    def save_timeline(self, timeline: Timeline) -> None:
+        self._atomic_write_json(
+            self.timeline_path,
+            timeline.model_dump(mode="json"),
+        )
+
+    # ------------------------------------------------------------------ 章节
+    def save_chapter(self, chapter_id: str, markdown: str) -> Path:
+        """原子写入 Markdown 章节，返回文件路径。"""
+        path = self.chapter_path(chapter_id)
+        self._atomic_write_text(path, markdown)
+        return path
 
     # ------------------------------------------------------------------ 快照
     def snapshot(self, reason: str) -> Path:
@@ -280,6 +309,29 @@ class StateManager:
                 tmp_path.unlink(missing_ok=True)
 
     @staticmethod
+    def _atomic_write_text(path: Path, text: str) -> None:
+        """先写唯一 .tmp，fsync 后再 os.replace 原子替换。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _path_lock(path):
+            descriptor, tmp_name = tempfile.mkstemp(
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                    if not text.endswith("\n"):
+                        handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_path, path)
+                _fsync_directory(path.parent)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+
+    @staticmethod
     def _require_character_id(character_id: str) -> None:
         if not CHARACTER_ID_RE.fullmatch(character_id):
             raise ValueError(f"非法角色 ID：{character_id!r}")
@@ -288,3 +340,8 @@ class StateManager:
     def _require_scene_id(scene_id: str) -> None:
         if not SCENE_ID_RE.fullmatch(scene_id):
             raise ValueError(f"非法场景 ID：{scene_id!r}")
+
+    @staticmethod
+    def _require_chapter_id(chapter_id: str) -> None:
+        if not CHAPTER_ID_RE.fullmatch(chapter_id):
+            raise ValueError(f"非法章节 ID：{chapter_id!r}")

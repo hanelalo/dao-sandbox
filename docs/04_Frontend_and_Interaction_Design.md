@@ -32,19 +32,19 @@ V1 采用**单页应用（SPA）三栏工作台布局**，顶部为模式切换�
 | :--- | :--- | :--- |
 | **1. 宏观日常时间轴（主视图 A）** | 默认进入 / 场景结算后切回 | 按时间倒序展示每次 `Time Skip` 产生的全员日常简报卡片；每条卡片带**“拉入舞台”**快捷勾选按钮；底部操作台提供 `推进 7 天`、`推进 30 天`、`自定义天数` 按钮。 |
 | **2. 微观实时舞台（主视图 B）** | 创建场景后自动进入 | 顶部显示当前地点、副本覆写规则与副本倒计时；中间为聊天室式演戏流（区分**内心独白灰框**、**动作意图**、**公开台词**、**裁判客观结果**、**金色天道事件条**）；底部为单步/自动播放、指定发言人下拉框、天道事件输入框、`喊卡结算` 按钮。 |
-| **3. 创建场景/副本弹窗** | 点击左侧 `+ 开启新场景` | 表单包含：模式切换（普通场景 / 副本）、地点、勾选参与角色（2~5人）、初始冲突描述；副本模式额外展开：临时规则覆写、副本倒计时、隐藏机缘列表（名称 + 触发条件 + 奖励）。 |
+| **3. 创建场景/副本弹窗** | 点击左侧 `+ 开启新场景` | 表单包含：模式切换（普通场景 / 副本）、地点、勾选参与角色（2~5人）、初始冲突描述；副本模式额外展开：临时规则覆写、副本倒计时（V1 复用 `world.clock.ticking_clocks`，不新增场景字段）、隐藏机缘列表（名称 + 触发条件 + 奖励）。 |
 | **4. 软着陆结算与蜕变审批弹窗** | 点击舞台底部 `喊卡结算` | 分三个 Tab 展示结算结果：① **认知与关系变更摘要**（只读预览）；② **战后余波单**（可手动增删世界传闻与角色伤势）；③ **质变蜕变审批**（左右 Diff 对比旧/新 `evolving_profile`，支持手动微调后点击 `批准生效`）。底部提供 `直接回日常` 或 `开一场余韵小剧场` 两个按钮。 |
-| **5. 离线作家室（独立抽屉/弹窗）** | 点击顶部 `[作家室]` | 左侧勾选已完成的 1~N 个场景；顶部选择 POV 叙事视角（角色限知 / 上帝视角）与目标字数；点击 `开始渲染` 后右侧流式输出 Markdown 小说正文，支持一键复制与导出 `.md`。 |
+| **5. 离线作家室（独立抽屉/弹窗）** | 点击顶部 `[作家室]` | 左侧勾选已完成的 1~N 个场景；顶部选择 POV 叙事视角（角色限知 / 上帝视角；API 传 `pov_char_id="omniscient"`）与目标字数；点击 `开始渲染` 后调用 `POST /api/writer/render`，右侧展示返回的 Markdown 正文，支持一键复制与导出 `.md`。 |
 
 ---
 
 ## 2. 前端状态管理规划（Zustand）
 
 保持极简，全局维护一个 Store（`useSandboxStore`），划分 4 个切片：
-*   **`worldSlice`**：`worldConfig`、`characters[]`、`timeline[]`、`activeView ('MACRO' | 'MICRO')`。
+*   **`worldSlice`**：`worldConfig`、`characters[]`、`scenes[]`、`timeline[]`、`activeView ('MACRO' | 'MICRO')`。
 *   **`stageSlice`**：`currentScene`、`isGenerating`（单轮锁，防重复点击）、`isAutoPlaying`（自动播放开关）、`forcedNextActorId`。
 *   **`inspectorSlice`**：`selectedCharId`（右侧 X 光抽屉当前查看的角色）。
-*   **`modalSlice`**：`createSceneOpen`、`settleModalData`（存放结算返回的余波单与待审批蜕变单）、`writerModalOpen`。
+*   **`modalSlice`**：`createSceneOpen`、`settleModalData`（存放结算返回的余波单、`evolution_proposals` 与 `progression_proposals`）、`writerModalOpen`。
 
 ---
 
@@ -65,30 +65,35 @@ V1 采用**单页应用（SPA）三栏工作台布局**，顶部为模式切换�
    │◄─── SSE: event="char_acted" {thought,speech} ┤                                    │
    │ (UI 立刻渲染角色气泡，显示"裁判结算中...")     │ 5. 调用物理裁判 (STRONG_MODEL) ─────►│
    │                                              │ 6. StateManager 校验 Diff 并原子落盘 │
-   │◄─── SSE: event="turn_done" {result, diff} ───┤                                    │
+   │◄─── SSE: event="turn_done"                    │                                    │
+   │        data={event, scene, characters} ────────┤                                    │
    │ 7. 更新本地 world/scene 状态                  │                                    │
    │    置 isGenerating=false                      │                                    │
    │ 8. 若 isAutoPlaying==true 且未点暂停：        │                                    │
    │    延迟 1.5s 后自动触发下一次 next_turn       │                                    │
 ```
 
+*   **SSE data 结构**：`actor_picked = {scene_id, turn, actor_id, actor_name}`；`char_acted = {scene_id, turn, actor_id, actor_name, thought, action_intent, speech}`；`turn_done = {event, scene, characters}`（本轮状态 Diff 在 `event.state_diff`）；`error = {message, error_type, status_code}`。
 *   **防冲突关键设计**：
     *   **中途点暂停**：前端立刻将 `isAutoPlaying = false`，但**不中断**当前正在进行的这一轮 SSE，等本轮 `turn_done` 完整落盘后自然停下，保证数据绝对一致。
     *   **中途投放天道事件**：若用户正在看自动播放并输入了天道事件，点击发送时前端先自动暂停播放；若此时 `isGenerating == true`，按钮显示“等待本轮结束发送”，待 `turn_done` 后立刻发出 `POST /inject`，避免并发写冲突。
 
 ### 流程二：天道干预（Inject）
 1. 用户在底部输入框输入：“*石室顶部突然掉落一块巨石，砸断了通往出口的石桥*”，点击 `[降下天道]`。
-2. 前端调用 `POST /api/scenes/{id}/inject`。
-3. 后端直接构造 `type: "DIVINE_INJECT"` 的 Event 写入 `scene_{id}.json`（不经过 LLM 裁判，天道即最高客观事实），返回该 Event 对象。
-4. 前端立刻在舞台中央渲染一条**金色高亮系统横幅**。下一轮推演时，所有在场角色的 `ContextBuilder` 都会立刻看到这条突发事件。
+   - 若这次注入是**合法揭示**（例如让角色得知“养蛊场”或某个机缘名），用户需在高级选项中选择/填写 `reveal_phrases`；否则后端会按秘密拦截。
+2. 前端调用 `POST /api/scenes/{id}/inject`，请求体为 `{event_text, visible_to?, reveal_phrases?}`。
+3. 后端先做输出侧安检：命中未声明的秘密或任意场景中已有的角色内心，返回 **422 且不写事件**；通过后构造 `type: "DIVINE_INJECT"` 的 Event 写入 `scene_{id}.json`（不经过 LLM 裁判，天道即最高客观事实），返回该 Event 对象。
+4. 前端立刻在舞台中央渲染一条**金色高亮系统横幅**。下一轮推演时，所有在场角色的 `ContextBuilder` 都会立刻看到这条突发事件；`reveal_phrases` 会持久化到可见角色的 `revealed_phrases`，供后续场景放行。
+5. 若收到 422，前端提示“事件包含未声明的秘密或他人内心；如为合法揭示，请填写揭示短语（内心请改写为公开表述）”，不得在本地插入该事件。
+6. 结算确认余波传闻时，`PATCH /api/world` 同样会拒绝包含 hidden truth / secret keywords 的传闻；公开传闻只能自然包含已公开的机缘名，秘密关键词必须走 `inject.reveal_phrases`。
 
 ### 流程三：喊卡软着陆与质变蜕变审批
 1. 用户点击 `[喊卡结算]`，前端弹出轻量确认框，允许用户手动勾选本场需要触发“质变蜕变”的角色（默认不勾选，破境角色由后端自动检测）。
 2. 前端调用 `POST /api/scenes/{id}/settle`（带 `trigger_evolution_ids`），按钮进入 Loading 状态（后端并发跑 `reflect`，约 3~5 秒）。
-3. 后端返回 `{ updated_characters, aftermath, evolution_proposals }`。
+3. 后端返回 `{ updated_characters, aftermath, evolution_proposals, progression_proposals }`。
 4. 前端弹出**结算与蜕变审批弹窗**：
-   *   用户审阅 `aftermath`（可删除不满意的传闻）和 `evolution_proposals`（可微调新性格/新身份）。
-   *   点击 `[确认生效并回到日常]`：前端并发调用 `PATCH /api/characters/{id}`（写入批准后的 `evolving_profile`）和 `PATCH /api/world`（写入确认后的余波传闻），随后关闭弹窗，将 `activeView` 切回 `MACRO`（宏观时间轴）。
+   *   用户审阅 `aftermath`（可删除不满意的传闻）、`evolution_proposals`（可微调新性格/新身份）和 `progression_proposals`（破境建议：解锁瓶颈、重置经验，境界名与下一瓶颈由作者确认）。
+   *   点击 `[确认生效并回到日常]`：前端并发调用 `PATCH /api/characters/{id}`（写入批准后的 `evolving_profile` / `progression`）和 `PATCH /api/world`（写入确认后的余波传闻），随后关闭弹窗，将 `activeView` 切回 `MACRO`（宏观时间轴）。
    *   若点击 `[开一场余韵小剧场]`：先完成上述状态保存，再自动打开 `创建场景弹窗` 并预填当前核心角色与“余韵复盘”模板。
 
 ### 流程四：宏观日常快进（Time Skip）

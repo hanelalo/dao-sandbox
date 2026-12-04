@@ -1,0 +1,214 @@
+"""宏观日常快进：并发简报、经验累加、瓶颈锁定与时间轴落盘。"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import Mapping, Sequence
+
+from app.core.context_builder import ContextBuilder
+from app.core.llm_gateway import LLMGateway
+from app.core.state_manager import StateManager
+from app.schemas.agent_io import DailyBriefOutput
+from app.schemas.api import TimeskipPayload
+from app.schemas.character import Character
+from app.schemas.timeline import DailyBrief, TimelineEntry
+from app.schemas.world import World
+from app.services.scene_locks import SceneLocks
+
+# 每天固定累积 2 点经验；纯代码结算，避免 LLM 自行篡改数值。
+EXP_PER_DAY = 2
+MAX_TIMESKIP_DAYS = 365
+
+
+class DailyService:
+    def __init__(
+        self,
+        *,
+        state: StateManager,
+        context: ContextBuilder,
+        gateway: LLMGateway,
+        locks: SceneLocks,
+    ) -> None:
+        self._state = state
+        self._context = context
+        self._gateway = gateway
+        self._locks = locks
+
+    async def timeskip(self, days: int) -> TimeskipPayload:
+        if not 1 <= days <= MAX_TIMESKIP_DAYS:
+            raise ValueError(f"days 必须在 1~{MAX_TIMESKIP_DAYS} 之间")
+
+        async with self._locks.write_lock():
+            world = self._state.load_world()
+            characters = self._state.list_characters()
+            alive = [
+                character for character in characters if character.status.alive
+            ]
+            start_day = world.clock.current_day
+            end_day = start_day + days
+            end_time_desc = _advance_time_desc(
+                world.clock.time_desc,
+                end_day,
+            )
+            known_names = {
+                character.id: character.immutable_core.name
+                for character in characters
+            }
+            hidden_names = [
+                opportunity.name
+                for scene in self._state.list_scenes()
+                for opportunity in scene.hidden_opportunities
+            ]
+            briefs = await asyncio.gather(
+                *[
+                    self._brief(
+                        world,
+                        character,
+                        days,
+                        start_day,
+                        end_day,
+                        end_time_desc,
+                        known_names,
+                        hidden_names,
+                    )
+                    for character in alive
+                ]
+            )
+
+            updated_world = world.model_copy(deep=True)
+            updated_world.clock.current_day = end_day
+            updated_world.clock.time_desc = end_time_desc
+            for clock in updated_world.clock.ticking_clocks:
+                clock.remaining_hours = max(
+                    0,
+                    clock.remaining_hours - days * 24,
+                )
+
+            updated_characters: dict[str, Character] = {}
+            timeline_briefs: list[DailyBrief] = []
+            for character, output in zip(alive, briefs, strict=True):
+                updated = character.model_copy(deep=True)
+                exp_gained = _grow_experience(updated, days)
+                updated.private_memory.append(
+                    f"【第{end_day}天·日常】{output.brief}"
+                )
+                updated_characters[updated.id] = updated
+                timeline_briefs.append(
+                    DailyBrief(
+                        character_id=updated.id,
+                        name=updated.immutable_core.name,
+                        brief=output.brief,
+                        exp_gained=exp_gained,
+                        exp_progress=updated.progression.exp_progress,
+                        bottleneck_locked=(
+                            updated.progression.bottleneck.locked
+                        ),
+                    )
+                )
+
+            entry = TimelineEntry(
+                id=f"timeline_{uuid.uuid4().hex[:8]}",
+                start_day=start_day,
+                end_day=end_day,
+                days_elapsed=days,
+                time_desc=updated_world.clock.time_desc,
+                briefs=timeline_briefs,
+            )
+            timeline = self._state.load_timeline()
+            updated_timeline = timeline.model_copy(
+                update={"entries": [*timeline.entries, entry]}
+            )
+
+            # 同步落盘阶段，全程持有全局写锁，避免覆盖并发 PATCH。
+            for character in updated_characters.values():
+                self._state.save_character(character)
+            self._state.save_world(updated_world)
+            self._state.save_timeline(updated_timeline)
+
+            return TimeskipPayload(
+                timeline_entry=entry,
+                world=updated_world,
+                characters=[
+                    updated_characters.get(
+                        character.id,
+                        character,
+                    )
+                    for character in characters
+                ],
+            )
+
+    async def _brief(
+        self,
+        world: World,
+        character: Character,
+        days: int,
+        start_day: int,
+        end_day: int,
+        end_time_desc: str,
+        known_names: Mapping[str, str],
+        hidden_names: Sequence[str],
+    ) -> DailyBriefOutput:
+        prompt = self._context.render(
+            "daily_brief.j2",
+            days=days,
+            start_day=start_day,
+            end_day=end_day,
+            end_time_desc=end_time_desc,
+            core=character.immutable_core,
+            profile=character.evolving_profile,
+            location=character.location,
+            status=character.status,
+            progression=character.progression,
+            cognitive=character.cognitive_card,
+            recent_memory=character.private_memory[-3:],
+            rels=character.relationships,
+            known_names=known_names,
+            public_rumors=world.dynamic_state.public_rumors,
+        )
+        known = self._context.character_known_phrases(character)
+        location = f"{character.immutable_core.name} 的日常简报"
+        self._context.assert_agent_output_safe(
+            prompt,
+            world,
+            allowed_phrases=character.revealed_phrases,
+            known_phrases=known,
+            extra_secret_phrases=hidden_names,
+            location=f"{location} Prompt",
+        )
+        output = await self._gateway.complete_structured(
+            [{"role": "user", "content": prompt}],
+            DailyBriefOutput,
+            tier="fast",
+            temperature=0.6,
+        )
+        self._context.assert_agent_output_safe(
+            output.brief,
+            world,
+            allowed_phrases=character.revealed_phrases,
+            known_phrases=known,
+            extra_secret_phrases=hidden_names,
+            location=f"{location}输出",
+        )
+        return output
+
+
+def _grow_experience(character: Character, days: int) -> int:
+    """返回本次获得的经验；达到 100 时锁定硬瓶颈。"""
+    progression = character.progression
+    if progression.bottleneck.locked:
+        # 锁定即代表已到 100% 阈值；修复手工编辑留下的不一致状态。
+        progression.exp_progress = 100
+        return 0
+    gained = min(days * EXP_PER_DAY, 100 - progression.exp_progress)
+    progression.exp_progress += gained
+    if progression.exp_progress >= 100:
+        progression.exp_progress = 100
+        progression.bottleneck.locked = True
+    return gained
+
+
+def _advance_time_desc(time_desc: str, day: int) -> str:
+    parts = time_desc.split(maxsplit=1)
+    suffix = parts[1].strip() if len(parts) > 1 else ""
+    return f"第{day}天 {suffix}".strip()

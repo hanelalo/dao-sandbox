@@ -54,21 +54,40 @@ class LLMGateway:
     ) -> None:
         self._settings = settings or get_settings()
         self._sleep = sleep or asyncio.sleep
-
-        if client is None:
-            if not self._settings.openai_api_key:
-                raise ValueError(
-                    "OPENAI_API_KEY 未配置；请复制 backend/.env.example "
-                    "为 backend/.env 并填写兼容 OpenAI 协议的密钥。"
-                )
-            client = AsyncOpenAI(
-                api_key=self._settings.openai_api_key,
-                base_url=self._settings.openai_base_url or None,
-                timeout=self._settings.request_timeout_seconds,
-                # 由本网关独占重试策略，避免与 SDK 默认重试叠加。
-                max_retries=0,
-            )
+        self._owns_client = client is None
         self._client = client
+
+    async def _ensure_client(self) -> Any:
+        """首次 LLM 调用时再校验 API Key 并创建客户端。
+
+        这样即使尚未配置 `backend/.env`，FastAPI 仍可启动并提供
+        `GET /api/world`、`PATCH /api/characters` 等非 LLM 接口；
+        真正的 LLM 调用会得到明确的配置错误。
+        """
+        if self._client is not None:
+            return self._client
+        if not self._settings.openai_api_key:
+            raise ValueError(
+                "OPENAI_API_KEY 未配置；请复制 backend/.env.example "
+                "为 backend/.env 并填写兼容 OpenAI 协议的密钥。"
+            )
+        self._client = AsyncOpenAI(
+            api_key=self._settings.openai_api_key,
+            base_url=self._settings.openai_base_url or None,
+            timeout=self._settings.request_timeout_seconds,
+            # 由本网关独占重试策略，避免与 SDK 默认重试叠加。
+            max_retries=0,
+        )
+        return self._client
+
+    async def aclose(self) -> None:
+        """释放网关自己创建的 AsyncOpenAI 客户端（FastAPI lifespan 调用）。"""
+        if not self._owns_client or self._client is None:
+            return
+        close = getattr(self._client, "aclose", None)
+        if close is not None:
+            await close()
+        self._client = None
 
     async def complete_structured(
         self,
@@ -90,6 +109,7 @@ class LLMGateway:
         if max_validation_retries < 0:
             raise ValueError("max_validation_retries 不能为负数")
 
+        client = await self._ensure_client()
         model = self._select_model(tier)
         prepared_messages = [
             {
@@ -121,6 +141,7 @@ class LLMGateway:
         while True:
             try:
                 return await self._complete_with_validation(
+                    client=client,
                     messages=prepared_messages,
                     response_model=response_model,
                     model=model,
@@ -149,6 +170,7 @@ class LLMGateway:
     async def _complete_with_validation(
         self,
         *,
+        client: Any,
         messages: list[dict[str, str]],
         response_model: type[TModel],
         model: str,
@@ -172,7 +194,7 @@ class LLMGateway:
             if max_tokens is not None:
                 request["max_tokens"] = max_tokens
 
-            response = await self._client.chat.completions.create(**request)
+            response = await client.chat.completions.create(**request)
             last_output = self._extract_content(response)
 
             try:

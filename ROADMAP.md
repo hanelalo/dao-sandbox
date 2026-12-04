@@ -20,23 +20,28 @@
 - **审计修复（2026-12-03）**：已修复 `docs/review-Milestone-1.md` 的 B-1、M-1 ~ M-3 及全部 Minor，并关闭 `docs/review-2-Milestone-1.md` 的 R-1 ~ R-3；`pytest -v` 89 项通过，`ruff check` 与 `mypy` 均无报错。
 
 ### Milestone 2：后端完整业务流（Phase 2）
-- [ ] 实现 `StageService`：单步推演 `next_turn`（SSE 流式推送 `actor_picked` / `char_acted` / `turn_done`）与天道干预 `inject`
-- [ ] 实现 `SettleService`：喊卡软着陆（卸载副本规则、并发调用快模型 `reflect`、破境/手动触发强模型生成 `evolution_proposals` 蜕变建议单、生成战后余波单）
-- [ ] 实现 `DailyService`：宏观日常快进 `timeskip`（并发生成简报、小升级经验累加与瓶颈锁定）
-- [ ] 实现 `WriterService`：离线成文（按指定 POV 将多场 JSON 日志渲染为 Markdown）
-- [ ] 实现服务层硬性校验：`state_diff` 只能改本场参与者且不得复活死者；`pick_actor` 只能选在场且存活角色；`relationship_updates` 不得包含自己/非在场角色；`triggered_opportunity_id` 必须属于本场隐藏机缘
-- [ ] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_referee_history` 并传入本场参与者 `character_status`；选角使用 `format_pick_history`；复盘/蜕变复用 `format_visible_history`
-- [ ] 用 FastAPI lifespan 管理 `LLMGateway` 的 `AsyncOpenAI` 生命周期并在关闭时 `aclose()`（Review 2 R-4）
-- [ ] 挂载全部 REST / SSE 路由
+- [x] 实现 `StageService`：单步推演 `next_turn`（SSE 流式推送 `actor_picked` / `char_acted` / `turn_done`）与天道干预 `inject`
+- [x] 实现 `SettleService`：喊卡软着陆（卸载副本规则、并发调用快模型 `reflect`、破境/手动触发强模型生成 `evolution_proposals` 蜕变建议单、生成战后余波单）
+- [x] 实现 `DailyService`：宏观日常快进 `timeskip`（并发生成简报、小升级经验累加与瓶颈锁定）
+- [x] 实现 `WriterService`：离线成文（按指定 POV 将多场 JSON 日志渲染为 Markdown）
+- [x] 实现服务层硬性校验：`state_diff` 只能改本场参与者且不得复活死者；`pick_actor` 只能选在场且存活角色；`relationship_updates` 不得包含自己/非在场角色；`triggered_opportunity_id` 必须属于本场隐藏机缘
+- [x] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_referee_history` 并传入本场参与者 `character_status`；选角使用 `format_pick_history`；复盘/蜕变复用 `format_visible_history`
+- [x] 用 FastAPI lifespan 管理 `LLMGateway` 的 `AsyncOpenAI` 生命周期并在关闭时 `aclose()`（Review 2 R-4）
+- [x] 挂载全部 REST / SSE 路由
 - **验收标准（DoD）**：通过脚本或 `curl` 完整跑通“落日残碑”秘境 3 轮演戏 + 1 次天道注入 + 1 次喊卡结算 + 1 次 30 天快进，本地 JSON 状态变更准确无损坏。
+- **完成记录（2026-12-03）**：`pytest -v` 共 **182 项全部通过**；`ruff check app tests scripts` 与 `mypy` 均无报错。新增 `backend/scripts/demo_flow.py`，使用确定性 Mock LLM 在临时目录完整跑通「3 轮演戏 + 1 次天道注入 + 1 次喊卡结算 + 1 次 30 天快进」，并校验 `world.json` / `timeline.json` / `characters/*.json` / `scenes/*.json` 全部可解析、无 `.tmp` 残留。真实模型入口已就绪（`cd backend && .venv/bin/python -m scripts.demo_flow --real`），因仓库当前未配置 `backend/.env`，尚未执行真实网络调用。
+- **复核修复（2026-12-03）**：已修复 `docs/review-phase-2-turn-1.md` 的 **B-1、B-2** 及 **M-1 ~ M-7**、**m-1 ~ m-12**（m-11 在 `docs/03` / `docs/04` 明确 V1 复用 `world.clock.ticking_clocks`，不新增场景 countdown 字段）。关键变更：PATCH 递归深合并防字段丢失；`secret_keywords` + 输出侧安检拦截模型复述秘密；公开传闻改用 `format_public_history` 并延后到用户确认后 `PATCH /api/world`；破境改为 `progression_proposals` 审批制；全局异步写锁消除长 LLM 调用期间的丢失更新；复盘/日常/成文路径统一接入隔离安检。
+- **二次复核修复（2026-12-03）**：已关闭 `docs/review-phase-2-turn-1-recheck.md` 的 **R-B1、R-B2** 与 **R-M1 ~ R-M4**、**R-m1 ~ R-m7**（详见 `docs/review-phase-2-turn-1-recheck-fix.md`）。关键变更：裁判 `state_diff` 全字段输出安检；跨场景公开传闻进入全局 allowlist；天道 `inject` 新增显式 `reveal_phrases` 并持久化到 `Character.revealed_phrases`；settle/daily/evolution/writer 的模型**输出**在落盘前统一安检；角色侧禁词不再误伤短 `trigger_condition/reward`；`_assert_no_leak` 升级为秘密短语 + 机缘名两层 allowlist；allowlist 子串放行改为“更长短语必须实际出现”。
+- **追加复核修复（2026-12-04）**：`inject` 新增全场景 `private_thought` 校验（命中 422）；`public_revealed_phrases` 只放行机缘名，hidden truth / secret keywords 必须走 `inject.reveal_phrases`；`PATCH /api/world` 拒绝含世界真相/秘密关键词的公开传闻；明确 `private_memory` 不构成授权知识，只有 `Character.revealed_phrases` / 本场揭示 / 公开机缘名算授权。
 
 ### Milestone 3：前端三栏天道控制台（Phase 3）
 - [ ] 初始化 TanStack Start + React + TypeScript strict + Tailwind + Zustand 工程（UI 基于 shadcn/ui）
 - [ ] 实现顶部全局栏（时钟、倒计时、宏观/微观切换、作家室入口）
 - [ ] 实现左侧世界与角色池 + 右侧 X 光透视抽屉（支持实时偷看与即时编辑保存）
 - [ ] 实现中间双视图：宏观日常时间轴 & 微观实时舞台（区分内心独白折叠灰框、台词、裁判结果、金色天道横幅）
-- [ ] 实现底部天道操作台（单步、自动播放/安全暂停、指定发言人、天道事件注入、喊卡）
-- [ ] 实现三大核心弹窗：创建场景/副本、软着陆结算与蜕变 Diff 审批、离线作家室
+- [ ] 实现底部天道操作台（单步、自动播放/安全暂停、指定发言人、天道事件注入（含 `reveal_phrases` 合法揭示与 422 提示）、喊卡）
+- [ ] 实现三大核心弹窗：创建场景/副本、软着陆结算与 `evolution_proposals` / `progression_proposals` Diff 审批、离线作家室
+- **M3 API 基线**：前端严格以 `docs/03_Detailed_Design.md` 的 REST/SSE 契约为准；`next_turn` 的 `turn_done.data` 为 `{event, scene, characters}`（Diff 在 `event.state_diff`）；`inject` 支持 `reveal_phrases`，未声明的秘密返回 422；结算审批需同时处理蜕变与破境建议单，余波传闻在用户确认后通过 `PATCH /api/world` 写入。
 - **验收标准（DoD）**：`npm run build` 零报错；无 TypeScript 类型警告。
 
 ### Milestone 4：端到端联调与首次试玩（Phase 4）
