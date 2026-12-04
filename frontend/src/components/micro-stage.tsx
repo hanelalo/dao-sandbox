@@ -1,0 +1,371 @@
+import {
+  Activity,
+  AlertTriangle,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Flame,
+  Hourglass,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Swords,
+  Users,
+  X,
+} from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
+import { SceneEventCard } from '@/components/scene-event'
+import { sceneModeLabel, urgencyLevel } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import {
+  selectCurrentScene,
+  useSandboxStore,
+} from '@/store/sandbox-store'
+
+interface MicroStageProps {
+  onRetry: () => void
+}
+
+export function MicroStage({ onRetry }: MicroStageProps) {
+  const scene = useSandboxStore(selectCurrentScene)
+  const world = useSandboxStore((state) => state.world)
+  const characters = useSandboxStore((state) => state.characters)
+  const showThoughts = useSandboxStore((state) => state.showThoughts)
+  const toggleThoughts = useSandboxStore((state) => state.toggleThoughts)
+  const pendingActor = useSandboxStore((state) => state.pendingActor)
+  const liveEvent = useSandboxStore((state) => state.liveEvent)
+  const isGenerating = useSandboxStore((state) => state.isGenerating)
+  const stageError = useSandboxStore((state) => state.stageError)
+  const setStageError = useSandboxStore((state) => state.setStageError)
+  const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+
+  const eventCount = scene?.events.length ?? 0
+
+  useEffect(() => {
+    if (!stickRef.current) return
+    const node = scrollRef.current
+    if (!node) return
+    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+  }, [eventCount, liveEvent, pendingActor])
+
+  if (!scene) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-5 px-8 text-center">
+        <div className="relative flex size-20 items-center justify-center">
+          <span className="absolute inset-0 rounded-full border border-gold/15" />
+          <span className="absolute inset-3 rounded-full border border-gold/10" />
+          <Swords className="size-7 text-gold/40" />
+        </div>
+        <div>
+          <h2 className="font-display text-xl tracking-[0.16em] text-foreground/80">
+            舞台尚未开启
+          </h2>
+          <p className="mt-2 max-w-md text-[12px] leading-relaxed text-muted-foreground/60">
+            从左侧角色池拉人入戏，或推进宏观日常，等待某条简报把命运推上舞台。
+          </p>
+        </div>
+        <Button variant="default" onClick={() => openCreateScene()}>
+          <Plus className="size-3.5" />
+          开启新场景 / 副本
+        </Button>
+      </div>
+    )
+  }
+
+  const participantCharacters = scene.participants.map((id) => {
+    const character = characters.find((item) => item.id === id)
+    return { id, character }
+  })
+
+  return (
+    <div className="relative flex h-full flex-col">
+      <div className="stage-grid pointer-events-none absolute inset-0 opacity-60" />
+
+      <div className="relative z-10 border-b border-border/70 bg-ink-900/55 px-5 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={scene.mode === 'DUNGEON' ? 'cinnabar' : 'secondary'}>
+                {scene.mode === 'DUNGEON' ? <Flame className="size-2.5" /> : null}
+                {sceneModeLabel(scene.mode)}
+              </Badge>
+              <Badge
+                variant={scene.status === 'ACTIVE' ? 'jade' : 'outline'}
+                className="normal-case tracking-normal"
+              >
+                <span
+                  className={cn(
+                    'size-1.5 rounded-full',
+                    scene.status === 'ACTIVE'
+                      ? 'animate-pulse bg-jade'
+                      : 'bg-muted-foreground/50',
+                  )}
+                />
+                {scene.status === 'ACTIVE' ? '正在演算' : '已软着陆'}
+              </Badge>
+              <span className="font-mono text-[9.5px] tracking-[0.16em] text-muted-foreground/40">
+                {scene.scene_id}
+              </span>
+            </div>
+            <h2 className="mt-1.5 flex items-center gap-2 font-display text-xl tracking-[0.12em] text-foreground">
+              <MapPin className="size-4 text-gold/60" />
+              {scene.location}
+            </h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground/50">
+                <Users className="size-3" />
+                在场
+              </span>
+              {participantCharacters.map(({ id, character }) => (
+                <span
+                  key={id}
+                  className="flex items-center gap-1 text-[11px] text-muted-foreground/75"
+                >
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      character?.status.alive === false
+                        ? 'bg-cinnabar'
+                        : 'bg-jade/80',
+                    )}
+                  />
+                  {character?.immutable_core.name ?? id}
+                  {character?.status.alive === false ? '（陨落）' : ''}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="flex items-center gap-2 rounded-sm border border-border/70 bg-ink-900/60 px-2.5 py-1.5">
+              {showThoughts ? (
+                <Eye className="size-3 text-gold/60" />
+              ) : (
+                <EyeOff className="size-3 text-muted-foreground/50" />
+              )}
+              <span className="text-[10px] tracking-wide text-muted-foreground/70">
+                内心戏
+              </span>
+              <Switch checked={showThoughts} onCheckedChange={toggleThoughts} />
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-2.5 max-w-3xl text-[11.5px] leading-relaxed text-muted-foreground/70">
+          <span className="mr-1 text-gold/60">初始局势 ·</span>
+          {scene.initial_conflict}
+        </p>
+
+        {(world?.clock.ticking_clocks.length ?? 0) > 0 ? (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {world?.clock.ticking_clocks.map((clock) => {
+              const urgency = urgencyLevel(clock.remaining_hours)
+              return (
+                <Badge
+                  key={clock.id}
+                  variant={
+                    urgency === 'critical'
+                      ? 'cinnabar'
+                      : urgency === 'tense'
+                        ? 'default'
+                        : 'secondary'
+                  }
+                  className="normal-case tracking-normal"
+                >
+                  <Hourglass className="size-2.5" />
+                  {clock.name}
+                  <span className="font-mono text-[9px] opacity-80">
+                    {clock.remaining_hours}h
+                  </span>
+                </Badge>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {scene.override_rules || scene.hidden_opportunities.length > 0 ? (
+          <details className="group mt-2">
+            <summary className="flex w-fit cursor-pointer items-center gap-1 text-[9.5px] uppercase tracking-[0.22em] text-muted-foreground/45 transition-colors hover:text-gold/70">
+              <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
+              副本覆写 · 隐藏机缘（仅天道可见）
+            </summary>
+            <div className="mt-2 grid gap-2 rounded-sm border border-border/60 bg-ink-900/60 p-3 md:grid-cols-2">
+              <div>
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                  临时规则
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/70">
+                  {scene.override_rules ?? '无特殊覆写'}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                  隐藏机缘
+                </div>
+                {scene.hidden_opportunities.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground/50">
+                    本场未布置机缘
+                  </p>
+                ) : (
+                  scene.hidden_opportunities.map((item) => (
+                    <div key={item.id} className="text-[11px] leading-relaxed">
+                      <span className="text-jade/90">{item.name}</span>
+                      <span className="text-muted-foreground/50">
+                        {' '}
+                        · 触发：{item.trigger_condition}
+                      </span>
+                      <div className="text-[10px] text-gold/55">
+                        奖励：{item.reward}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </details>
+        ) : null}
+      </div>
+
+      {stageError ? (
+        <div className="relative z-10 mx-4 mt-3 flex items-start gap-2.5 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.07] px-3 py-2">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11.5px] leading-relaxed text-[hsl(var(--cinnabar-bright))]">
+              {stageError.message}
+            </p>
+            {stageError.source === 'inject' && stageError.status_code === 422 ? (
+              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground/60">
+                若为合法揭示，请改写为公开表述并在高级选项填写“揭示短语”；内心独白不能直接作为天道事件。
+              </p>
+            ) : null}
+          </div>
+          {stageError.source === 'turn' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onRetry}
+              disabled={isGenerating || scene.status !== 'ACTIVE'}
+              className="shrink-0 text-cinnabar hover:text-[hsl(var(--cinnabar-bright))]"
+            >
+              <RotateCcw className="size-3" />
+              重试本轮
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setStageError(null)}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3" />
+              知道了
+            </Button>
+          )}
+        </div>
+      ) : null}
+
+      <div
+        ref={scrollRef}
+        onScroll={(event) => {
+          const node = event.currentTarget
+          stickRef.current =
+            node.scrollHeight - node.scrollTop - node.clientHeight < 90
+        }}
+        className="relative z-10 min-h-0 flex-1 overflow-y-auto px-5 py-5"
+      >
+        <div className="mx-auto max-w-3xl space-y-5">
+          <div className="flex items-center gap-3 text-[9px] uppercase tracking-[0.24em] text-muted-foreground/40">
+            <Separator className="flex-1 bg-border/60" />
+            <span className="flex items-center gap-1">
+              <Activity className="size-3" />
+              舞台开场
+            </span>
+            <Separator className="flex-1 bg-border/60" />
+          </div>
+
+          {scene.events.length === 0 ? (
+            <div className="rounded-sm border border-dashed border-border/70 px-4 py-8 text-center">
+              <p className="font-display text-[14px] tracking-[0.1em] text-muted-foreground/60">
+                幕布已启，尚无人开口。
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground/40">
+                点击底部「下一轮」让角色自主行动，或降下天道事件推动局势。
+              </p>
+            </div>
+          ) : (
+            scene.events.map((event, index) => (
+              <SceneEventCard
+                key={`${event.turn}-${event.type}`}
+                event={event}
+                scene={scene}
+                characters={characters}
+                showThoughts={showThoughts}
+                index={index}
+              />
+            ))
+          )}
+
+          {pendingActor && !liveEvent ? (
+            <div className="animate-rise flex items-center gap-3 rounded-sm border border-gold/20 bg-gold/[0.04] px-4 py-3">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-gold/50" />
+                <span className="relative inline-flex size-2 rounded-full bg-gold" />
+              </span>
+              <span className="text-[12px] tracking-wide text-gold/80">
+                {pendingActor.actor_name} 正在权衡……
+              </span>
+              <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/40">
+                turn {pendingActor.turn}
+              </span>
+            </div>
+          ) : null}
+
+          {liveEvent ? (
+            <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
+              <div className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-foreground/85">
+                <Swords className="size-3 text-gold/60" />
+                {liveEvent.actor_name}
+                <span className="ml-auto font-mono text-[9px] text-muted-foreground/40">
+                  turn {liveEvent.turn}
+                </span>
+              </div>
+              {showThoughts ? (
+                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground/70">
+                  {liveEvent.thought}
+                </p>
+              ) : null}
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/80">
+                {liveEvent.action_intent}
+              </p>
+              <p className="mt-1.5 font-display text-[14px] leading-relaxed text-foreground/90">
+                {liveEvent.speech ? `“${liveEvent.speech}”` : '沉默。'}
+              </p>
+              <div className="mt-2 flex items-center gap-1.5 text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/40">
+                <span className="size-1 animate-pulse rounded-full bg-gold" />
+                裁判结算中
+              </div>
+            </div>
+          ) : null}
+
+          {scene.status === 'SETTLED' ? (
+            <div className="rounded-sm border border-border/70 bg-ink-800/50 px-4 py-3 text-center">
+              <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground/50">
+                本场已结算
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/60">
+                可进入作家室将本场日志渲染为章节，或从时间轴开启新的余韵。
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}

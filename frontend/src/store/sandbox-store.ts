@@ -1,0 +1,339 @@
+import { toast } from 'sonner'
+import { create } from 'zustand'
+import type {
+  ActiveView,
+  ActorPickedData,
+  CharActedData,
+  Character,
+  InjectRequest,
+  NextTurnPayload,
+  Scene,
+  SceneMode,
+  SettlePayload,
+  StageErrorData,
+  TimelineEntry,
+  World,
+  WorldOverview,
+} from '@/types/api'
+
+export interface CreateScenePrefill {
+  participants?: string[]
+  location?: string
+  initial_conflict?: string
+  override_rules?: string
+  mode?: SceneMode
+  reason?: string
+  /** 预填场景的最少参与人数；余韵小剧场按 PRD 4.4 允许 1 人。 */
+  minParticipants?: number
+}
+
+/** 后端按随机 scene_id 文件名排序；前端统一成“进行中优先、日志多者优先、ID 兜底”的稳定顺序。 */
+function sortScenes(scenes: Scene[]): Scene[] {
+  return [...scenes].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1
+    return (
+      b.events.length - a.events.length ||
+      a.scene_id.localeCompare(b.scene_id)
+    )
+  })
+}
+
+export interface StageFailure extends StageErrorData {
+  /** 区分失败来源：只有推演失败才应提供“重试本轮”。 */
+  source: 'turn' | 'inject' | 'settle' | 'timeskip'
+}
+
+/** 排队中的天道事件必须绑定提交时的场景，避免切换场景后误注入。 */
+export interface QueuedInject {
+  sceneId: string
+  payload: InjectRequest
+}
+
+interface SandboxState {
+  /* worldSlice */
+  world: World | null
+  characters: Character[]
+  scenes: Scene[]
+  timeline: TimelineEntry[]
+  activeView: ActiveView
+  loading: boolean
+  loadError: string | null
+
+  /* stageSlice */
+  currentSceneId: string | null
+  isGenerating: boolean
+  isAutoPlaying: boolean
+  forcedNextActorId: string | null
+  pendingActor: ActorPickedData | null
+  liveEvent: CharActedData | null
+  stageError: StageFailure | null
+  pendingInject: QueuedInject | null
+  isInjecting: boolean
+  isSettling: boolean
+  isTimeskipping: boolean
+  showThoughts: boolean
+
+  /* inspectorSlice */
+  selectedCharId: string | null
+
+  /* modalSlice */
+  createSceneOpen: boolean
+  createScenePrefill: CreateScenePrefill | null
+  settleData: SettlePayload | null
+  writerOpen: boolean
+
+  hydrate: (overview: WorldOverview) => void
+  setLoadError: (message: string | null) => void
+  setLoading: (loading: boolean) => void
+  setWorld: (world: World) => void
+  mergeCharacters: (characters: Character[]) => void
+  setCharacter: (character: Character) => void
+  updateScene: (scene: Scene) => void
+  addScene: (scene: Scene) => void
+  appendTimeline: (entry: TimelineEntry) => void
+  setActiveView: (view: ActiveView) => void
+  selectScene: (sceneId: string) => void
+  setGenerating: (value: boolean) => void
+  setAutoPlaying: (value: boolean) => void
+  setForcedNextActorId: (characterId: string | null) => void
+  setPendingActor: (actor: ActorPickedData | null) => void
+  setLiveEvent: (event: CharActedData | null) => void
+  setStageError: (error: StageFailure | null) => void
+  setPendingInject: (payload: QueuedInject | null) => void
+  setInjecting: (value: boolean) => void
+  setSettling: (value: boolean) => void
+  setTimeskipping: (value: boolean) => void
+  toggleThoughts: () => void
+  applyTurn: (payload: NextTurnPayload) => void
+  selectCharacter: (characterId: string | null) => void
+  openCreateScene: (prefill?: CreateScenePrefill) => void
+  closeCreateScene: () => void
+  openSettle: (payload: SettlePayload) => void
+  closeSettle: () => void
+  setWriterOpen: (value: boolean) => void
+}
+
+export const useSandboxStore = create<SandboxState>()((set, get) => ({
+  world: null,
+  characters: [],
+  scenes: [],
+  timeline: [],
+  activeView: 'MACRO',
+  loading: true,
+  loadError: null,
+
+  currentSceneId: null,
+  isGenerating: false,
+  isAutoPlaying: false,
+  forcedNextActorId: null,
+  pendingActor: null,
+  liveEvent: null,
+  stageError: null,
+  pendingInject: null,
+  isInjecting: false,
+  isSettling: false,
+  isTimeskipping: false,
+  showThoughts: true,
+
+  selectedCharId: null,
+
+  createSceneOpen: false,
+  createScenePrefill: null,
+  settleData: null,
+  writerOpen: false,
+
+  hydrate: (overview) =>
+    set((state) => {
+      const orderedScenes = sortScenes(overview.scenes)
+      const currentStillExists = state.currentSceneId
+        ? orderedScenes.some((scene) => scene.scene_id === state.currentSceneId)
+        : false
+      const fallbackScene =
+        orderedScenes.find((scene) => scene.status === 'ACTIVE') ??
+        orderedScenes[0] ??
+        null
+      return {
+        world: overview.world,
+        characters: overview.characters,
+        scenes: orderedScenes,
+        // 文档要求宏观时间轴按时间倒序展示；存档本身按插入顺序保存。
+        timeline: [...overview.timeline.entries].sort(
+          (a, b) =>
+            b.start_day - a.start_day ||
+            b.created_at.localeCompare(a.created_at),
+        ),
+        loading: false,
+        loadError: null,
+        currentSceneId: currentStillExists
+          ? state.currentSceneId
+          : (fallbackScene?.scene_id ?? null),
+      }
+    }),
+
+  setLoadError: (message) => set({ loadError: message, loading: false }),
+  setLoading: (loading) => set({ loading }),
+
+  setWorld: (world) => set({ world }),
+
+  mergeCharacters: (characters) =>
+    set((state) => {
+      const byId = new Map(state.characters.map((char) => [char.id, char]))
+      for (const char of characters) byId.set(char.id, char)
+      return { characters: Array.from(byId.values()) }
+    }),
+
+  setCharacter: (character) =>
+    set((state) => ({
+      characters: state.characters.map((item) =>
+        item.id === character.id ? character : item,
+      ),
+    })),
+
+  updateScene: (scene) =>
+    set((state) => {
+      const previous = state.scenes.find(
+        (item) => item.scene_id === scene.scene_id,
+      )
+      const nextScenes = state.scenes.map((item) =>
+        item.scene_id === scene.scene_id ? scene : item,
+      )
+      // 状态从 ACTIVE → SETTLED 后立即重排，避免列表要等下次 hydrate 才归位。
+      return {
+        scenes:
+          previous && previous.status !== scene.status
+            ? sortScenes(nextScenes)
+            : nextScenes,
+      }
+    }),
+
+  addScene: (scene) =>
+    set((state) => ({
+      scenes: sortScenes([
+        ...state.scenes.filter((item) => item.scene_id !== scene.scene_id),
+        scene,
+      ]),
+    })),
+
+  appendTimeline: (entry) =>
+    set((state) => ({
+      timeline: [entry, ...state.timeline.filter((item) => item.id !== entry.id)],
+    })),
+
+  setActiveView: (view) =>
+    set((state) => {
+      if (view === 'MICRO' && !state.currentSceneId) {
+        const fallback =
+          state.scenes.find((scene) => scene.status === 'ACTIVE') ??
+          state.scenes[0] ??
+          null
+        return { activeView: view, currentSceneId: fallback?.scene_id ?? null }
+      }
+      return {
+        activeView: view,
+        isAutoPlaying: view === 'MACRO' ? false : state.isAutoPlaying,
+      }
+    }),
+
+  selectScene: (sceneId) => {
+    const state = get()
+    if (state.currentSceneId === sceneId) {
+      set({ activeView: 'MICRO' })
+      return
+    }
+    const hadQueuedInject = state.pendingInject !== null
+    set({
+      currentSceneId: sceneId,
+      activeView: 'MICRO',
+      stageError: null,
+      pendingActor: null,
+      liveEvent: null,
+      isAutoPlaying: false,
+      forcedNextActorId: null,
+      pendingInject: null,
+    })
+    if (hadQueuedInject) {
+      toast.info('已切换场景，排队的天道事件已取消')
+    }
+  },
+
+  setGenerating: (value) => set({ isGenerating: value }),
+  setAutoPlaying: (value) => set({ isAutoPlaying: value }),
+  setForcedNextActorId: (characterId) =>
+    set({ forcedNextActorId: characterId }),
+  setPendingActor: (actor) => set({ pendingActor: actor }),
+  setLiveEvent: (event) => set({ liveEvent: event }),
+  setStageError: (error) => set({ stageError: error }),
+  setPendingInject: (payload) => set({ pendingInject: payload }),
+  setInjecting: (value) => set({ isInjecting: value }),
+  setSettling: (value) => set({ isSettling: value }),
+  setTimeskipping: (value) => set({ isTimeskipping: value }),
+
+  toggleThoughts: () => set((state) => ({ showThoughts: !state.showThoughts })),
+
+  applyTurn: (payload) =>
+    set((state) => {
+      const byId = new Map(state.characters.map((char) => [char.id, char]))
+      for (const char of payload.characters) byId.set(char.id, char)
+      const forced = state.forcedNextActorId
+        ? payload.characters.find(
+            (char) => char.id === state.forcedNextActorId,
+          )
+        : null
+      const stillCurrent = state.currentSceneId === payload.scene.scene_id
+      return {
+        scenes: state.scenes.map((scene) =>
+          scene.scene_id === payload.scene.scene_id ? payload.scene : scene,
+        ),
+        characters: Array.from(byId.values()),
+        // 旧场景的 turn_done 不应清掉当前场景自己的实时状态/注入错误。
+        pendingActor: stillCurrent ? null : state.pendingActor,
+        liveEvent: stillCurrent ? null : state.liveEvent,
+        stageError: stillCurrent ? null : state.stageError,
+        isGenerating: false,
+        forcedNextActorId: forced?.status.alive
+          ? state.forcedNextActorId
+          : null,
+      }
+    }),
+
+  selectCharacter: (characterId) => set({ selectedCharId: characterId }),
+
+  openCreateScene: (prefill) =>
+    set({
+      createSceneOpen: true,
+      createScenePrefill: prefill ?? null,
+      isAutoPlaying: false,
+    }),
+
+  closeCreateScene: () =>
+    set({ createSceneOpen: false, createScenePrefill: null }),
+
+  openSettle: (payload) => set({ settleData: payload, isSettling: false }),
+  closeSettle: () => set({ settleData: null }),
+
+  setWriterOpen: (value) =>
+    set({ writerOpen: value, isAutoPlaying: false }),
+}))
+
+/* ------------------------------ selectors ------------------------------- */
+
+export function selectCurrentScene(state: SandboxState): Scene | null {
+  if (!state.currentSceneId) return null
+  return (
+    state.scenes.find((scene) => scene.scene_id === state.currentSceneId) ?? null
+  )
+}
+
+export function selectSelectedCharacter(
+  state: SandboxState,
+): Character | null {
+  if (!state.selectedCharId) return null
+  return (
+    state.characters.find((char) => char.id === state.selectedCharId) ?? null
+  )
+}
+
+/** 供外部在异步流程中稳定读取当前快照。 */
+export const getSandboxState = (): SandboxState => useSandboxStore.getState()
+
+export type { SandboxState }

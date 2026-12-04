@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="3" fill="#0d0b08" stroke="#c9a15b" stroke-width="2"/>
+  <circle cx="32" cy="32" r="21" fill="none" stroke="#c9a15b" stroke-opacity="0.25"/>
+  <text x="32" y="42" text-anchor="middle" font-family="Songti SC, STSong, serif" font-size="30" fill="#d8b878">道</text>
+</svg>

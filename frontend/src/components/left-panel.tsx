@@ -1,0 +1,252 @@
+import {
+  ChevronRight,
+  MapPin,
+  Plus,
+  ScrollText,
+  Users,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { sceneModeLabel, shortId } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { useSandboxStore } from '@/store/sandbox-store'
+
+export function LeftPanel() {
+  const world = useSandboxStore((state) => state.world)
+  const characters = useSandboxStore((state) => state.characters)
+  const scenes = useSandboxStore((state) => state.scenes)
+  const selectedCharId = useSandboxStore((state) => state.selectedCharId)
+  const currentSceneId = useSandboxStore((state) => state.currentSceneId)
+  const selectCharacter = useSandboxStore((state) => state.selectCharacter)
+  const selectScene = useSandboxStore((state) => state.selectScene)
+  const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+
+  const locations = Object.entries(world?.dynamic_state.locations ?? {})
+  const rumors = world?.dynamic_state.public_rumors ?? []
+
+  return (
+    <aside className="flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/55">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-4">
+        <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/70">
+          山河概览
+        </span>
+        <span className="font-mono text-[10px] text-muted-foreground/40">
+          {characters.length} 人
+        </span>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+        <section>
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] tracking-[0.16em] text-gold/80">
+            <MapPin className="size-3" />
+            界域
+          </div>
+          <div className="space-y-1">
+            {locations.length === 0 ? (
+              <p className="px-1 text-[11px] text-muted-foreground/50">
+                暂无界域记录
+              </p>
+            ) : (
+              locations.map(([name, desc]) => (
+                <div
+                  key={name}
+                  className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-white/[0.02]"
+                >
+                  <div className="text-[12px] text-foreground/85">{name}</div>
+                  <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-muted-foreground/60">
+                    {desc}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[11px] tracking-[0.16em] text-gold/80">
+              <Users className="size-3" />
+              角色池
+            </span>
+            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/40">
+              click to x-ray
+            </span>
+          </div>
+          <div className="space-y-1">
+            {characters.map((character) => {
+              const selected = character.id === selectedCharId
+              const bottleneck =
+                character.progression.bottleneck.locked &&
+                character.progression.exp_progress >= 100
+              return (
+                <button
+                  key={character.id}
+                  type="button"
+                  onClick={() =>
+                    selectCharacter(selected ? null : character.id)
+                  }
+                  className={cn(
+                    'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
+                    selected
+                      ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
+                      : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          character.status.alive
+                            ? 'bg-jade'
+                            : 'bg-cinnabar',
+                        )}
+                      />
+                      <span className="truncate font-display text-[13.5px] tracking-wide text-foreground/90">
+                        {character.immutable_core.name}
+                      </span>
+                      {bottleneck ? (
+                        <span
+                          className="size-1.5 rounded-full bg-cinnabar shadow-[0_0_8px_hsl(var(--cinnabar))]"
+                          title="瓶颈已满，急需机缘"
+                        />
+                      ) : null}
+                    </span>
+                    <ChevronRight
+                      className={cn(
+                        'size-3 shrink-0 text-muted-foreground/30 transition-transform',
+                        selected && 'translate-x-0.5 text-gold/60',
+                      )}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
+                      {character.progression.tier} ·{' '}
+                      {character.evolving_profile.identity}
+                    </span>
+                    <span
+                      className={cn(
+                        'shrink-0 text-[9.5px]',
+                        character.status.alive
+                          ? 'text-jade/80'
+                          : 'text-cinnabar',
+                      )}
+                    >
+                      {character.status.alive
+                        ? character.status.hp
+                        : '陨落'}
+                    </span>
+                  </div>
+                  <Progress
+                    value={character.progression.exp_progress}
+                    className="mt-1.5 h-0.5 bg-ink-700/80"
+                  />
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-[11px] tracking-[0.16em] text-gold/80">
+              <ScrollText className="size-3" />
+              舞台
+            </span>
+            <Badge variant="secondary" className="normal-case tracking-normal">
+              {scenes.length}
+            </Badge>
+          </div>
+          <div className="space-y-1">
+            {scenes.length === 0 ? (
+              <p className="px-1 text-[11px] leading-relaxed text-muted-foreground/50">
+                尚未开启舞台。可从日常时间轴拉人入戏。
+              </p>
+            ) : (
+              scenes.map((scene) => {
+                const active = scene.scene_id === currentSceneId
+                return (
+                  <button
+                    key={scene.scene_id}
+                    type="button"
+                    onClick={() => selectScene(scene.scene_id)}
+                    className={cn(
+                      'w-full rounded-sm border px-2.5 py-2 text-left transition-colors',
+                      active
+                        ? 'border-gold/35 bg-gold/[0.05]'
+                        : 'border-transparent hover:border-border/80 hover:bg-white/[0.02]',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[12px] text-foreground/85">
+                        {scene.location}
+                      </span>
+                      <span
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          scene.status === 'ACTIVE'
+                            ? 'animate-pulse-soft bg-jade'
+                            : 'bg-muted-foreground/40',
+                        )}
+                      />
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between text-[9.5px] tracking-wide text-muted-foreground/50">
+                      <span>
+                        {sceneModeLabel(scene.mode)} · {scene.events.length} 轮
+                      </span>
+                      <span className="font-mono">
+                        {scene.status === 'ACTIVE' ? 'LIVE' : 'SETTLED'} ·{' '}
+                        {shortId(scene.scene_id)}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </section>
+
+        {rumors.length > 0 ? (
+          <>
+            <Separator className="my-4 bg-border/60" />
+            <section>
+              <div className="mb-2 text-[11px] tracking-[0.16em] text-gold/80">
+                市井传闻
+              </div>
+              <div className="space-y-2">
+                {rumors.slice(-3).map((rumor) => (
+                  <p
+                    key={rumor}
+                    className="border-l border-gold/20 pl-2 text-[10.5px] leading-relaxed text-muted-foreground/65"
+                  >
+                    {rumor}
+                  </p>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : null}
+      </div>
+
+      <div className="shrink-0 border-t border-border/60 p-3">
+        <Button
+          variant="default"
+          className="w-full justify-start"
+          onClick={() => openCreateScene()}
+        >
+          <Plus className="size-3.5" />
+          开启新场景 / 副本
+        </Button>
+        <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/40">
+          角色档案由初始剧本定义，V1 通过 X 光抽屉即时微调。
+        </p>
+      </div>
+    </aside>
+  )
+}

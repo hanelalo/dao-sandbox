@@ -1,0 +1,186 @@
+import {
+  BookOpen,
+  Clock3,
+  Hourglass,
+  RefreshCw,
+  ScrollText,
+  Swords,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { urgencyLevel } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { useSandboxStore } from '@/store/sandbox-store'
+import type { ActiveView } from '@/types/api'
+
+interface TopBarProps {
+  refreshing: boolean
+  onRefresh: () => void
+}
+
+const VIEW_OPTIONS: Array<{
+  value: ActiveView
+  label: string
+  icon: typeof ScrollText
+}> = [
+  { value: 'MACRO', label: '宏观日常', icon: ScrollText },
+  { value: 'MICRO', label: '微观舞台', icon: Swords },
+]
+
+export function TopBar({ refreshing, onRefresh }: TopBarProps) {
+  const world = useSandboxStore((state) => state.world)
+  const activeView = useSandboxStore((state) => state.activeView)
+  const setActiveView = useSandboxStore((state) => state.setActiveView)
+  const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
+  const scenes = useSandboxStore((state) => state.scenes)
+
+  const clocks = world?.clock.ticking_clocks ?? []
+  const activeScene = scenes.find((scene) => scene.status === 'ACTIVE')
+
+  return (
+    <header className="relative z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/80 bg-ink-900/75 px-4 backdrop-blur-xl">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="seal size-9 shrink-0 text-[13px] leading-none">
+          道
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="truncate font-display text-[17px] tracking-[0.14em] text-foreground">
+              {world?.meta.title ?? '天道沙盒'}
+            </h1>
+            <span className="hidden text-[10px] uppercase tracking-[0.24em] text-muted-foreground/50 lg:inline">
+              天机阁
+            </span>
+          </div>
+          <p className="truncate text-[10.5px] tracking-wide text-muted-foreground/70">
+            {world?.meta.theme ?? '本地多 Agent 故事推演'}
+          </p>
+        </div>
+      </div>
+
+      <Separator orientation="vertical" className="h-8 shrink-0" />
+
+      <div className="flex shrink-0 items-center gap-2.5">
+        <Clock3 className="size-3.5 text-gold/70" />
+        <div className="leading-tight">
+          <div className="font-mono text-[13px] tracking-wide text-foreground/90">
+            {world?.clock.time_desc ?? '—'}
+          </div>
+          <div className="text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/60">
+            day {world?.clock.current_day ?? '—'}
+          </div>
+        </div>
+      </div>
+
+      <div className="hidden min-w-0 flex-1 items-center gap-2 overflow-x-auto no-scrollbar md:flex">
+        {clocks.map((clock, index) => {
+          const urgency = urgencyLevel(clock.remaining_hours)
+          return (
+            <div key={clock.id} className="flex shrink-0 items-center gap-2">
+              {index > 0 ? (
+                <span className="text-gold/25">◆</span>
+              ) : null}
+              <Badge
+                variant={
+                  urgency === 'critical'
+                    ? 'cinnabar'
+                    : urgency === 'tense'
+                      ? 'default'
+                      : 'secondary'
+                }
+                className={cn(
+                  'gap-1.5 whitespace-nowrap py-1 normal-case tracking-normal',
+                  urgency === 'critical' && 'animate-pulse-soft',
+                )}
+              >
+                <Hourglass className="size-3" />
+                <span className="max-w-[190px] truncate">{clock.name}</span>
+                <span className="font-mono tabular-nums text-[10px] opacity-80">
+                  {clock.remaining_hours}h
+                </span>
+              </Badge>
+            </div>
+          )
+        })}
+        {clocks.length === 0 ? (
+          <span className="text-[11px] tracking-wide text-muted-foreground/50">
+            无倒计时 · 山河暂安
+          </span>
+        ) : null}
+      </div>
+
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {activeScene ? (
+          <Badge
+            variant="jade"
+            className="hidden normal-case tracking-normal lg:inline-flex"
+          >
+            <span className="size-1.5 animate-pulse rounded-full bg-jade" />
+            场次进行中
+          </Badge>
+        ) : null}
+
+        <div className="flex items-center rounded-sm border border-border bg-ink-800/80 p-0.5">
+          {VIEW_OPTIONS.map((option) => {
+            const Icon = option.icon
+            const active = activeView === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setActiveView(option.value)}
+                className={cn(
+                  'flex h-7 items-center gap-1.5 rounded-[2px] px-2.5 text-[11.5px] tracking-wide transition-colors',
+                  active
+                    ? 'bg-gold/10 text-gold shadow-[inset_0_0_12px_hsl(var(--gold)/0.08)]'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Icon className="size-3.5" />
+                {option.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onRefresh}
+          disabled={refreshing}
+          title="重新读取存档"
+        >
+          <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setWriterOpen(true)}
+          className="gap-1.5"
+        >
+          <BookOpen className="size-3.5" />
+          <span className="hidden sm:inline">作家室</span>
+        </Button>
+
+        <div
+          className="flex items-center gap-1.5 pl-1"
+          title={world ? '后端已连接' : '等待后端连接'}
+        >
+          <span
+            className={cn(
+              'size-1.5 rounded-full',
+              world
+                ? 'bg-jade shadow-[0_0_8px_hsl(var(--jade))]'
+                : 'bg-cinnabar',
+            )}
+          />
+          <span className="hidden text-[9px] uppercase tracking-[0.2em] text-muted-foreground/60 xl:inline">
+            {world ? 'linked' : 'offline'}
+          </span>
+        </div>
+      </div>
+    </header>
+  )
+}

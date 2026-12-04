@@ -18,3 +18,5 @@ backend/data/snapshots/
 frontend/node_modules/
 frontend/dist/
 frontend/.tanstack/
+frontend/.output/
+frontend/.nitro/

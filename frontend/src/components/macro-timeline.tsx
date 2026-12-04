@@ -1,0 +1,194 @@
+import {
+  ArrowUpRight,
+  CalendarDays,
+  Hourglass,
+  Plus,
+  ScrollText,
+  Sparkles,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { formatDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { useSandboxStore } from '@/store/sandbox-store'
+import type { DailyBrief, TimelineEntry } from '@/types/api'
+
+export function MacroTimeline() {
+  const timeline = useSandboxStore((state) => state.timeline)
+  const characters = useSandboxStore((state) => state.characters)
+  const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const world = useSandboxStore((state) => state.world)
+
+  const pullIntoStage = (entry: TimelineEntry, brief: DailyBrief) => {
+    const character = characters.find((item) => item.id === brief.character_id)
+    openCreateScene({
+      participants: [brief.character_id],
+      location: character?.location ?? '',
+      mode: 'NORMAL',
+      initial_conflict: `围绕${brief.name}的日常出现异动：${brief.brief}`,
+      reason: `由第 ${entry.start_day}–${entry.end_day} 天的日常简报拉入舞台`,
+    })
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-end justify-between gap-4 border-b border-border/70 bg-ink-900/40 px-6 py-4">
+        <div>
+          <div className="flex items-center gap-2 text-[9.5px] uppercase tracking-[0.28em] text-muted-foreground/50">
+            <ScrollText className="size-3" />
+            Macro Chronicle
+          </div>
+          <h2 className="mt-1 font-display text-xl tracking-[0.14em] text-foreground/90">
+            山河流光 · 日常时间轴
+          </h2>
+          <p className="mt-0.5 text-[11px] text-muted-foreground/55">
+            {world?.meta.tone ?? '冷峻写实'} · 每次快进都会让全体角色自行生活
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="text-right">
+            <div className="font-mono text-2xl tabular-nums text-gold/85">
+              {timeline.length}
+            </div>
+            <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/40">
+              chronicles
+            </div>
+          </div>
+          <Button variant="ghost" size="icon-sm" onClick={() => openCreateScene()}>
+            <Plus className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        {timeline.length === 0 ? (
+          <div className="mx-auto flex max-w-xl flex-col items-center justify-center py-20 text-center">
+            <div className="relative flex size-20 items-center justify-center">
+              <span className="absolute inset-0 rounded-full border border-gold/15" />
+              <span className="absolute inset-3 rounded-full border border-gold/10" />
+              <Hourglass className="size-7 text-gold/40" />
+            </div>
+            <h3 className="mt-5 font-display text-lg tracking-[0.14em] text-foreground/75">
+              时间尚未流动
+            </h3>
+            <p className="mt-2 max-w-sm text-[12px] leading-relaxed text-muted-foreground/55">
+              在底部操作台点击「推进 7 天」或「推进 30 天」，让角色在世界里自行活过一段日子，再决定把谁推上舞台。
+            </p>
+          </div>
+        ) : (
+          <div className="relative mx-auto max-w-4xl">
+            <div className="absolute bottom-6 left-[15px] top-2 w-px bg-gradient-to-b from-gold/40 via-border to-transparent md:left-[19px]" />
+
+            <div className="space-y-6">
+              {timeline.map((entry, entryIndex) => (
+                <article
+                  key={entry.id}
+                  className="animate-rise relative pl-10 md:pl-14"
+                  style={{ animationDelay: `${Math.min(entryIndex, 6) * 60}ms` }}
+                >
+                  <span
+                    className={cn(
+                      'absolute left-0 top-3 flex size-8 items-center justify-center rounded-full border bg-ink-900 md:size-10',
+                      entryIndex === 0
+                        ? 'border-gold/50 text-gold shadow-gold'
+                        : 'border-border/80 text-muted-foreground/50',
+                    )}
+                  >
+                    <CalendarDays className="size-3.5 md:size-4" />
+                  </span>
+
+                  <div className="rounded-sm border border-border/75 panel-surface p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[12px] tabular-nums text-gold/80">
+                        第 {entry.start_day} → {entry.end_day} 天
+                      </span>
+                      <Badge variant="secondary" className="normal-case tracking-normal">
+                        +{entry.days_elapsed}d
+                      </Badge>
+                      <span className="text-[10px] text-muted-foreground/50">
+                        {entry.time_desc}
+                      </span>
+                      <span className="ml-auto font-mono text-[9px] text-muted-foreground/30">
+                        {formatDate(entry.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 grid gap-2 md:grid-cols-2">
+                      {entry.briefs.map((brief) => {
+                        const character = characters.find(
+                          (item) => item.id === brief.character_id,
+                        )
+                        const bottleneck =
+                          brief.bottleneck_locked ||
+                          character?.progression.bottleneck.locked
+
+                        return (
+                          <div
+                            key={brief.character_id}
+                            className="group rounded-sm border border-border/60 bg-white/[0.015] p-3 transition-colors hover:border-gold/25"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-display text-[13px] tracking-wide text-foreground/90">
+                                  {brief.name}
+                                </span>
+                                {bottleneck ? (
+                                  <Badge variant="cinnabar" className="normal-case">
+                                    <Hourglass className="size-2.5" />
+                                    瓶颈
+                                  </Badge>
+                                ) : null}
+                              </div>
+                              <span className="font-mono text-[10px] text-muted-foreground/50">
+                                {brief.exp_progress}%
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground/75">
+                              {brief.brief}
+                            </p>
+                            <div className="mt-2 flex items-center gap-2">
+                              <Progress
+                                value={brief.exp_progress}
+                                className="h-1 flex-1"
+                              />
+                              <span className="font-mono text-[9px] text-jade/70">
+                                +{brief.exp_gained}
+                              </span>
+                            </div>
+                            <div className="mt-2 flex items-center justify-between">
+                              <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/35">
+                                {character?.progression.tier ?? '修为未知'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => pullIntoStage(entry, brief)}
+                                className="flex items-center gap-1 text-[10px] text-gold/60 opacity-70 transition-all hover:text-gold group-hover:opacity-100"
+                              >
+                                <Sparkles className="size-2.5" />
+                                拉入舞台
+                                <ArrowUpRight className="size-2.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="mt-8 flex justify-center">
+              <span className="flex items-center gap-2 text-[9px] uppercase tracking-[0.26em] text-muted-foreground/30">
+                <span className="h-px w-8 bg-border" />
+                更早的时光已封存
+                <span className="h-px w-8 bg-border" />
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
