@@ -256,6 +256,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
           location: settleData.scene.location,
           mode: 'NORMAL',
           minParticipants: 1,
+          maxParticipants: 2,
           initial_conflict: `余韵小剧场：${settleData.aftermath.summary}`,
           reason: '承接上一场余波，允许 1~2 名角色在此重新交锋',
         })

@@ -165,6 +165,15 @@ async def test_world_overview_and_patches(temp_state: StateManager) -> None:
         )
 
         response = await client.patch(
+            "/api/characters/char_lin",
+            json={"private_memory": ["我重新整理了自己的记忆。"]},
+        )
+        assert response.status_code == 200
+        assert temp_state.load_character("char_lin").private_memory == [
+            "我重新整理了自己的记忆。"
+        ]
+
+        response = await client.patch(
             "/api/characters/char_ghost",
             json={"location": "落日谷外围"},
         )
@@ -536,3 +545,47 @@ async def test_patch_world_rejects_secret_public_rumor(
         assert "有人看见残缺剑意石碑。" in (
             temp_state.load_world().dynamic_state.public_rumors
         )
+
+
+async def test_put_world_replaces_world_and_removes_nested_keys(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    payload = temp_state.load_world().model_dump(mode="json")
+    payload["meta"]["title"] = "新·落日残碑"
+    payload["clock"]["current_day"] = 9
+    payload["clock"]["time_desc"] = "第9天 午时"
+    payload["dynamic_state"]["locations"] = {"新地点": "新地点描述"}
+    payload["dynamic_state"]["public_rumors"] = ["传闻甲", "传闻甲", "传闻乙"]
+
+    async with _client(services) as client:
+        response = await client.put("/api/world", json=payload)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["meta"]["title"] == "新·落日残碑"
+        assert body["dynamic_state"]["locations"] == {"新地点": "新地点描述"}
+        assert body["dynamic_state"]["public_rumors"] == ["传闻甲", "传闻乙"]
+
+    saved = temp_state.load_world()
+    assert saved.meta.title == "新·落日残碑"
+    assert saved.clock.current_day == 9
+    assert saved.dynamic_state.locations == {"新地点": "新地点描述"}
+    assert saved.dynamic_state.public_rumors == ["传闻甲", "传闻乙"]
+
+
+async def test_put_world_rejects_secret_rumor_without_writing(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    before = temp_state.load_world()
+    payload = before.model_dump(mode="json")
+    payload["meta"]["title"] = "不应落盘的标题"
+    payload["dynamic_state"]["public_rumors"] = ["石室其实是养蛊场。"]
+
+    async with _client(services) as client:
+        response = await client.put("/api/world", json=payload)
+        assert response.status_code == 422
+
+    saved = temp_state.load_world()
+    assert saved.meta.title == before.meta.title
+    assert saved.dynamic_state.public_rumors == before.dynamic_state.public_rumors

@@ -49,11 +49,16 @@ export function CreateSceneDialog() {
   const [opportunities, setOpportunities] = useState<OpportunityDraft[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [minParticipants, setMinParticipants] = useState(2)
+  const [maxParticipants, setMaxParticipants] = useState(5)
 
-  // 余韵小剧场（NORMAL + prefill.minParticipants=1）允许单人；
+  // 余韵小剧场（NORMAL + prefill 1~2 人）按 PRD 4.4 收窄；
   // 副本仍按 docs/04 要求至少 2 人。
   const requiredParticipants =
     mode === 'DUNGEON' ? Math.max(2, minParticipants) : minParticipants
+  const participantLimit = Math.max(
+    requiredParticipants,
+    Math.min(5, maxParticipants),
+  )
 
   useEffect(() => {
     if (!open) return
@@ -66,17 +71,23 @@ export function CreateSceneDialog() {
     const aliveIds = prefill?.participants?.filter((id) =>
       roster.some((char) => char.id === id && char.status.alive),
     )
+    const nextMin = Math.min(5, Math.max(1, prefill?.minParticipants ?? 2))
+    const nextMax = Math.max(
+      nextMin,
+      Math.min(5, prefill?.maxParticipants ?? 5),
+    )
     setMode(prefill?.mode ?? 'DUNGEON')
     setLocation(fallbackLocation)
-    setParticipants(aliveIds && aliveIds.length > 0 ? aliveIds : [])
+    setParticipants(
+      aliveIds && aliveIds.length > 0 ? aliveIds.slice(0, nextMax) : [],
+    )
     setConflict(prefill?.initial_conflict ?? '')
     setRules(prefill?.override_rules ?? '')
     setOpportunities(
       prefill?.mode === 'NORMAL' ? [] : [EMPTY_OPPORTUNITY()],
     )
-    setMinParticipants(
-      Math.min(5, Math.max(1, prefill?.minParticipants ?? 2)),
-    )
+    setMinParticipants(nextMin)
+    setMaxParticipants(nextMax)
     setSubmitting(false)
   }, [open, prefill])
 
@@ -85,8 +96,8 @@ export function CreateSceneDialog() {
       if (current.includes(id)) {
         return current.filter((item) => item !== id)
       }
-      if (current.length >= 5) {
-        toast.error('V1 单场最多 5 名参与者')
+      if (current.length >= participantLimit) {
+        toast.error(`本场最多 ${participantLimit} 名参与者`)
         return current
       }
       return [...current, id]
@@ -238,7 +249,7 @@ export function CreateSceneDialog() {
             <div className="flex items-center justify-between">
               <Label>参与角色</Label>
               <span className="text-[9px] tracking-[0.16em] text-muted-foreground/45">
-                {participants.length} / 5
+                {participants.length} / {participantLimit}
               </span>
             </div>
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -284,8 +295,8 @@ export function CreateSceneDialog() {
             </div>
             <p className="text-[9px] leading-relaxed text-muted-foreground/40">
               {requiredParticipants === 1
-                ? '余韵小剧场允许 1 人开演，最多 5 人。'
-                : '至少 2 人、最多 5 人；从时间轴“拉入舞台”只会预填 1 人，请再勾选至少 1 名对手/同伴。'}
+                ? `余韵小剧场允许 1~${participantLimit} 人开演。`
+                : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；从时间轴“拉入舞台”只会预填 1 人，请再勾选至少 1 名对手/同伴。`}
             </p>
           </div>
 

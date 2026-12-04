@@ -23,8 +23,9 @@ export interface CreateScenePrefill {
   override_rules?: string
   mode?: SceneMode
   reason?: string
-  /** 预填场景的最少参与人数；余韵小剧场按 PRD 4.4 允许 1 人。 */
+  /** 预填场景的参与人数区间；余韵小剧场按 PRD 4.4 为 1~2 人。 */
   minParticipants?: number
+  maxParticipants?: number
 }
 
 /** 后端按随机 scene_id 文件名排序；前端统一成“进行中优先、日志多者优先、ID 兜底”的稳定顺序。 */
@@ -81,6 +82,7 @@ interface SandboxState {
   createScenePrefill: CreateScenePrefill | null
   settleData: SettlePayload | null
   writerOpen: boolean
+  worldConfigOpen: boolean
 
   hydrate: (overview: WorldOverview) => void
   setLoadError: (message: string | null) => void
@@ -111,6 +113,7 @@ interface SandboxState {
   openSettle: (payload: SettlePayload) => void
   closeSettle: () => void
   setWriterOpen: (value: boolean) => void
+  setWorldConfigOpen: (value: boolean) => void
 }
 
 export const useSandboxStore = create<SandboxState>()((set, get) => ({
@@ -141,6 +144,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   createScenePrefill: null,
   settleData: null,
   writerOpen: false,
+  worldConfigOpen: false,
 
   hydrate: (overview) =>
     set((state) => {
@@ -280,7 +284,23 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
           )
         : null
       const stillCurrent = state.currentSceneId === payload.scene.scene_id
+      // turn_done 不带 world；裁判的 key_items Diff 需要在前端同步，避免世界设定编辑器读到旧值。
+      const keyItems = payload.event.state_diff.key_items
+      const world =
+        state.world && Object.keys(keyItems).length > 0
+          ? {
+              ...state.world,
+              dynamic_state: {
+                ...state.world.dynamic_state,
+                key_items: {
+                  ...state.world.dynamic_state.key_items,
+                  ...keyItems,
+                },
+              },
+            }
+          : state.world
       return {
+        world,
         scenes: state.scenes.map((scene) =>
           scene.scene_id === payload.scene.scene_id ? payload.scene : scene,
         ),
@@ -313,6 +333,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   setWriterOpen: (value) =>
     set({ writerOpen: value, isAutoPlaying: false }),
+
+  setWorldConfigOpen: (value) =>
+    set({ worldConfigOpen: value, isAutoPlaying: false }),
 }))
 
 /* ------------------------------ selectors ------------------------------- */

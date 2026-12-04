@@ -159,7 +159,8 @@ dao-sandbox/
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}` |
 | `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`public_rumors` 写入前去重 |
-| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`evolving_profile` / `progression` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典 |
+| `PUT` | `/api/world` | **世界设定编辑器：整体覆写世界** | 入参：完整 `World` JSON；不深合并，字典/列表按提交内容整体替换；`public_rumors` 写入前去重并做秘密安检（供前端世界设定弹窗使用） |
+| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典 |
 | `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟与 `timeline_entry` |
 | `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘 |
 | `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；SSE 事件见 §3.1 |

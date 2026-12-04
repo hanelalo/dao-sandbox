@@ -3,6 +3,7 @@ import {
   MapPin,
   Plus,
   ScrollText,
+  Settings2,
   Users,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -22,19 +23,39 @@ export function LeftPanel() {
   const selectCharacter = useSandboxStore((state) => state.selectCharacter)
   const selectScene = useSandboxStore((state) => state.selectScene)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const setWorldConfigOpen = useSandboxStore(
+    (state) => state.setWorldConfigOpen,
+  )
+  const isGenerating = useSandboxStore((state) => state.isGenerating)
+  const isSettling = useSandboxStore((state) => state.isSettling)
+  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const busy =
+    isGenerating || isSettling || isInjecting || isTimeskipping
 
   const locations = Object.entries(world?.dynamic_state.locations ?? {})
   const rumors = world?.dynamic_state.public_rumors ?? []
 
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/55">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-4">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-3 pl-4">
         <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/70">
           山河概览
         </span>
-        <span className="font-mono text-[10px] text-muted-foreground/40">
-          {characters.length} 人
-        </span>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setWorldConfigOpen(true)}
+            disabled={busy}
+            title="世界设定（基调 / 真相 / 时钟 / 地点 / 物品 / 传闻）"
+          >
+            <Settings2 className="size-3.5" />
+          </Button>
+          <span className="font-mono text-[10px] text-muted-foreground/40">
+            {characters.length} 人
+          </span>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">

@@ -34,6 +34,9 @@ import type {
 } from '@/types/api'
 
 interface InspectorForm {
+  name: string
+  origin: string
+  coreObsession: string
   location: string
   hp: string
   debuffs: string
@@ -49,10 +52,14 @@ interface InspectorForm {
   goal: string
   relationships: Record<string, Relationship>
   revealedPhrases: string
+  privateMemory: string
 }
 
 function toForm(character: Character): InspectorForm {
   return {
+    name: character.immutable_core.name,
+    origin: character.immutable_core.origin,
+    coreObsession: character.immutable_core.core_obsession,
     location: character.location,
     hp: character.status.hp,
     debuffs: joinPhrases(character.status.debuffs),
@@ -68,6 +75,7 @@ function toForm(character: Character): InspectorForm {
     goal: character.cognitive_card.current_goal,
     relationships: structuredClone(character.relationships),
     revealedPhrases: joinPhrases(character.revealed_phrases),
+    privateMemory: character.private_memory.join('\n'),
   }
 }
 
@@ -83,6 +91,11 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
   }
 
   return {
+    immutable_core: {
+      name: form.name.trim(),
+      origin: form.origin.trim(),
+      core_obsession: form.coreObsession.trim(),
+    },
     location: form.location.trim(),
     status: {
       hp: form.hp.trim(),
@@ -109,6 +122,10 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
     },
     relationships,
     revealed_phrases: splitPhrases(form.revealedPhrases),
+    private_memory: form.privateMemory
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean),
   }
 }
 
@@ -132,6 +149,9 @@ function sameRelationships(
 
 function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
   return (
+    a.name === b.name &&
+    a.origin === b.origin &&
+    a.coreObsession === b.coreObsession &&
     a.location === b.location &&
     a.hp === b.hp &&
     a.debuffs === b.debuffs &&
@@ -146,6 +166,7 @@ function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
     a.worldview === b.worldview &&
     a.goal === b.goal &&
     a.revealedPhrases === b.revealedPhrases &&
+    a.privateMemory === b.privateMemory &&
     sameRelationships(a.relationships, b.relationships)
   )
 }
@@ -201,6 +222,9 @@ function mergeExternal(
   ): InspectorForm[K] =>
     current[key] === baseline[key] ? next[key] : current[key]
   return {
+    name: pick('name'),
+    origin: pick('origin'),
+    coreObsession: pick('coreObsession'),
     location: pick('location'),
     hp: pick('hp'),
     debuffs: pick('debuffs'),
@@ -220,6 +244,7 @@ function mergeExternal(
       baseline.relationships,
     ),
     revealedPhrases: pick('revealedPhrases'),
+    privateMemory: pick('privateMemory'),
   }
 }
 
@@ -333,6 +358,9 @@ function InspectorBody({
     }
     const submitted = form
     if (
+      !submitted.name.trim() ||
+      !submitted.origin.trim() ||
+      !submitted.coreObsession.trim() ||
       !submitted.identity.trim() ||
       !submitted.temperament.trim() ||
       !submitted.tier.trim() ||
@@ -342,7 +370,7 @@ function InspectorBody({
       !submitted.goal.trim() ||
       !submitted.location.trim()
     ) {
-      toast.error('身份、气场、境界、状态与认知卡字段不能为空')
+      toast.error('姓名、出身、执念、身份、气场、境界与认知卡字段不能为空')
       return
     }
 
@@ -393,18 +421,43 @@ function InspectorBody({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <section className="rounded-sm border border-border/70 bg-white/[0.015] p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-muted-foreground/60">
+        <section className="rounded-sm border border-cinnabar/25 bg-cinnabar/[0.035] p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-[hsl(var(--cinnabar-bright))]">
             <UserRound className="size-3" />
-            不可变内核 · 只读
+            不可变内核 · 天道特权编辑
           </div>
-          <p className="text-[11.5px] leading-relaxed text-muted-foreground/80">
-            <span className="text-foreground/60">出身：</span>
-            {character.immutable_core.origin}
-          </p>
-          <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground/80">
-            <span className="text-foreground/60">执念：</span>
-            {character.immutable_core.core_obsession}
+          <div className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor="core-name">姓名</Label>
+              <Input
+                id="core-name"
+                value={form.name}
+                onChange={(event) => update('name', event.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="core-origin">出身</Label>
+              <Textarea
+                id="core-origin"
+                value={form.origin}
+                onChange={(event) => update('origin', event.target.value)}
+                className="min-h-[58px] text-[11.5px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="core-obsession">底层执念</Label>
+              <Textarea
+                id="core-obsession"
+                value={form.coreObsession}
+                onChange={(event) =>
+                  update('coreObsession', event.target.value)
+                }
+                className="min-h-[58px] text-[11.5px]"
+              />
+            </div>
+          </div>
+          <p className="mt-2 text-[9px] leading-relaxed text-muted-foreground/45">
+            修改会覆写角色底层设定，属于天道特权；普通结算与 Agent 路径不会触碰此区。
           </p>
         </section>
 
@@ -641,26 +694,24 @@ function InspectorBody({
         <Separator className="my-4 bg-border/60" />
 
         <section>
-          <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
-            <ScrollText className="size-3" />
-            私有记忆
+          <div className="mb-2 flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
+              <ScrollText className="size-3" />
+              私有记忆
+            </div>
+            <span className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground/40">
+              每行一条
+            </span>
           </div>
-          <div className="relative space-y-3 border-l border-border/70 pl-3">
-            {character.private_memory.length === 0 ? (
-              <p className="text-[11px] text-muted-foreground/50">
-                尚无记忆沉淀
-              </p>
-            ) : (
-              character.private_memory.map((memory, index) => (
-                <div key={`${index}-${memory.slice(0, 8)}`} className="relative">
-                  <span className="absolute -left-[17px] top-1 size-1.5 rounded-full border border-gold/40 bg-ink-900" />
-                  <p className="text-[10.5px] leading-relaxed text-muted-foreground/70">
-                    {memory}
-                  </p>
-                </div>
-              ))
-            )}
-          </div>
+          <Textarea
+            value={form.privateMemory}
+            onChange={(event) => update('privateMemory', event.target.value)}
+            placeholder="每行一条私有记忆……"
+            className="min-h-[150px] text-[11px]"
+          />
+          <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground/45">
+            仅该角色自己可见；复盘、日常快进与 inject.reveal_phrases 会追加新内容。
+          </p>
         </section>
       </div>
 

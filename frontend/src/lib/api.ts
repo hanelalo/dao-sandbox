@@ -95,6 +95,13 @@ export const api = {
     })
   },
 
+  replaceWorld(world: World): Promise<World> {
+    return request<World>('/api/world', {
+      method: 'PUT',
+      body: JSON.stringify(world),
+    })
+  },
+
   patchCharacter(
     characterId: string,
     patch: CharacterPatch,

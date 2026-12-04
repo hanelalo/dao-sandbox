@@ -9,6 +9,7 @@ import { MicroStage } from '@/components/micro-stage'
 import { TopBar } from '@/components/top-bar'
 import { CreateSceneDialog } from '@/components/modals/create-scene-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
+import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
 import { WriterRoomDialog } from '@/components/modals/writer-room-dialog'
 import { useSandboxData } from '@/hooks/use-sandbox-data'
 import { useStageRunner } from '@/hooks/use-stage-runner'
@@ -113,6 +114,7 @@ export function Workbench() {
 
       <CreateSceneDialog />
       <SettleDialog />
+      <WorldConfigDialog />
       <WriterRoomDialog />
     </div>
   )
