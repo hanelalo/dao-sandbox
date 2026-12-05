@@ -18,7 +18,7 @@ from app.schemas.agent_io import (
 )
 from app.schemas.api import CreateSceneRequest
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
-from app.schemas.world import TickingClock
+from app.schemas.world import RumorItem, TickingClock
 from app.services.errors import InvalidOperationError
 from app.services.guards import apply_referee_state_diff
 from app.services.runtime import Services, build_services
@@ -47,7 +47,7 @@ def _create_scene(
             location="秘境石室",
             participants=participants or ["char_lin", "char_zhao", "char_su"],
             initial_conflict="石室中央的玉瓶同时被三人盯上。",
-            override_rules="秘境内传音符失效。",
+            override_rules="秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
             hidden_truth=(
                 "落日秘境是上古剑修设下的养蛊场，"
                 "玉瓶中的筑基丹涂有无色慢性散功毒。"
@@ -564,7 +564,14 @@ async def test_public_revealed_opportunity_name_does_not_block_new_scene(
     temp_state: StateManager,
 ) -> None:
     world = temp_state.load_world()
-    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_opportunity",
+            content="有人看见残缺剑意石碑。",
+            created_day=1,
+            expires_day=30,
+        )
+    )
     temp_state.save_world(world)
     services, _ = _services(
         temp_state,
@@ -910,9 +917,14 @@ async def test_referee_diff_applies_inventory_local_state_clocks_and_rumors(
     assert "蚀骨粉（无色无味，接触伤口发作）" not in temp_state.load_character(
         "char_su"
     ).inventory
-    assert "落日秘境深处传来崩塌声。" in (
-        temp_state.load_world().macro_state.public_rumors
+    new_rumor = next(
+        rumor
+        for rumor in temp_state.load_world().macro_state.public_rumors
+        if rumor.content == "落日秘境深处传来崩塌声。"
     )
+    assert new_rumor.id.startswith("rumor_")
+    assert new_rumor.created_day == 1
+    assert new_rumor.expires_day == 15
 
 
 async def test_referee_diff_cannot_remove_unheld_inventory(

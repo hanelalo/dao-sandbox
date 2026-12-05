@@ -24,13 +24,29 @@ from app.schemas.scene import Scene, SceneEvent
 from app.services.runtime import Services, build_services
 from tests.fakes import FakeGateway
 
+
+def _rumor(
+    content: str,
+    *,
+    rumor_id: str = "rumor_test",
+    created_day: int = 1,
+    expires_day: int = 30,
+) -> dict[str, Any]:
+    return {
+        "id": rumor_id,
+        "content": content,
+        "created_day": created_day,
+        "expires_day": expires_day,
+    }
+
+
 SCENE_BODY: dict[str, Any] = {
     "scene_id": "scene_api",
     "mode": "DUNGEON",
     "location": "秘境石室",
     "participants": ["char_lin", "char_zhao", "char_su"],
     "initial_conflict": "石室中央的玉瓶同时被三人盯上。",
-    "override_rules": "秘境内传音符失效。",
+    "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
     "hidden_truth": (
         "落日秘境是上古剑修设下的养蛊场，"
         "玉瓶中的筑基丹涂有无色慢性散功毒。"
@@ -106,7 +122,7 @@ def _handlers() -> dict[type, Any]:
             character_notes=[],
         ),
         PublicRumorsOutput: PublicRumorsOutput(
-            public_rumors=["石室传出剑鸣。"]
+            new_rumors=[{"content": "石室传出剑鸣。", "ttl_days": 14}]
         ),
         DailyBriefOutput: DailyBriefOutput(brief="这些天我一直在修炼。"),
         WriterOutput: WriterOutput(
@@ -211,15 +227,17 @@ async def test_world_overview_and_patches(temp_state: StateManager) -> None:
             "/api/world",
             json={
                 "macro_state": {
-                    "public_rumors": ["确认后的余波传闻。"],
+                    "public_rumors": [
+                        _rumor("确认后的余波传闻。", rumor_id="rumor_confirm")
+                    ],
                 }
             },
         )
         assert response.status_code == 200
         patched_world = temp_state.load_world()
-        assert patched_world.macro_state.public_rumors == [
-            "确认后的余波传闻。"
-        ]
+        assert [
+            rumor.content for rumor in patched_world.macro_state.public_rumors
+        ] == ["确认后的余波传闻。"]
         # B-1：只改传闻不能清空势力格局或世界规则。
         assert patched_world.macro_state.factions == factions_before
         assert patched_world.world_rules == world_rules_before
@@ -233,10 +251,9 @@ async def test_world_overview_and_patches(temp_state: StateManager) -> None:
         assert patched_world.clock.current_day == 5
         # B-1：只改时钟不能清空世界规则或天下公告板。
         assert patched_world.world_rules == world_rules_before
-        assert (
-            patched_world.macro_state.public_rumors
-            == ["确认后的余波传闻。"]
-        )
+        assert [
+            rumor.content for rumor in patched_world.macro_state.public_rumors
+        ] == ["确认后的余波传闻。"]
 
 
 async def test_create_scene_and_sse_next_turn(temp_state: StateManager) -> None:
@@ -349,16 +366,19 @@ async def test_inject_settle_and_timeskip_flow(
         settlement = response.json()
         assert settlement["scene"]["status"] == "SETTLED"
         assert settlement["scene"]["override_rules"] is None
-        assert settlement["aftermath"]["public_rumors"] == ["石室传出剑鸣。"]
+        assert settlement["aftermath"]["new_rumors"] == [
+            {"content": "石室传出剑鸣。", "ttl_days": 14}
+        ]
         assert settlement["evolution_proposals"] == {}
         assert settlement["progression_proposals"] == {}
 
         # 余波尚未审批：世界传闻池不应被 settle 自动写入。
         response = await client.get("/api/world")
         world_before_confirm = response.json()["world"]
-        assert "石室传出剑鸣。" not in world_before_confirm[
-            "macro_state"
-        ]["public_rumors"]
+        assert "石室传出剑鸣。" not in {
+            rumor["content"]
+            for rumor in world_before_confirm["macro_state"]["public_rumors"]
+        }
 
         # 用户确认后通过 PATCH /api/world 写入确认后的传闻列表。
         response = await client.patch(
@@ -367,13 +387,16 @@ async def test_inject_settle_and_timeskip_flow(
                 "macro_state": {
                     "public_rumors": [
                         *world_before_confirm["macro_state"]["public_rumors"],
-                        "石室传出剑鸣。",
+                        _rumor("石室传出剑鸣。", rumor_id="rumor_settle"),
                     ]
                 }
             },
         )
         assert response.status_code == 200
-        assert "石室传出剑鸣。" in temp_state.load_world().macro_state.public_rumors
+        assert "石室传出剑鸣。" in {
+            rumor.content
+            for rumor in temp_state.load_world().macro_state.public_rumors
+        }
 
         response = await client.post(
             "/api/world/timeskip",
@@ -647,11 +670,20 @@ async def test_patch_world_rejects_private_thought_in_public_rumor(
     async with _client(services) as client:
         response = await client.patch(
             "/api/world",
-            json={"macro_state": {"public_rumors": [thought]}},
+            json={
+                "macro_state": {
+                    "public_rumors": [
+                        _rumor(thought, rumor_id="rumor_thought")
+                    ]
+                }
+            },
         )
         assert response.status_code == 422
 
-    assert thought not in temp_state.load_world().macro_state.public_rumors
+    assert thought not in {
+        rumor.content
+        for rumor in temp_state.load_world().macro_state.public_rumors
+    }
 
 
 async def test_patch_character_rejects_secret_in_private_memory(
@@ -683,25 +715,28 @@ async def test_patch_character_rejects_secret_in_private_memory(
         assert memory in temp_state.load_character("char_lin").private_memory
 
 
-async def test_patch_world_dedupes_public_rumors(
+async def test_patch_world_rejects_duplicate_public_rumors(
     temp_state: StateManager,
 ) -> None:
     services, _ = _services(temp_state)
+    before = temp_state.load_world()
     async with _client(services) as client:
         response = await client.patch(
             "/api/world",
             json={
                 "macro_state": {
-                    "public_rumors": ["传闻甲", "传闻甲", "传闻乙"],
+                    "public_rumors": [
+                        _rumor("传闻甲", rumor_id="rumor_dup"),
+                        _rumor("传闻甲", rumor_id="rumor_dup_2"),
+                    ],
                 }
             },
         )
-        assert response.status_code == 200
+        assert response.status_code == 422
 
-    assert temp_state.load_world().macro_state.public_rumors == [
-        "传闻甲",
-        "传闻乙",
-    ]
+    assert temp_state.load_world().macro_state.public_rumors == (
+        before.macro_state.public_rumors
+    )
 
 
 async def test_patch_world_rejects_secret_public_rumor(
@@ -713,22 +748,39 @@ async def test_patch_world_rejects_secret_public_rumor(
     async with _client(services) as client:
         response = await client.patch(
             "/api/world",
-            json={"macro_state": {"public_rumors": ["石室其实是养蛊场。"]}},
+            json={
+                "macro_state": {
+                    "public_rumors": [
+                        _rumor("石室其实是养蛊场。", rumor_id="rumor_secret")
+                    ]
+                }
+            },
         )
         assert response.status_code == 422
-        assert "石室其实是养蛊场。" not in (
-            temp_state.load_world().macro_state.public_rumors
-        )
+        assert "石室其实是养蛊场。" not in {
+            rumor.content
+            for rumor in temp_state.load_world().macro_state.public_rumors
+        }
 
         # 未触发的机缘名不能靠公开传闻自我授权。
         response = await client.patch(
             "/api/world",
-            json={"macro_state": {"public_rumors": ["有人看见残缺剑意石碑。"]}},
+            json={
+                "macro_state": {
+                    "public_rumors": [
+                        _rumor(
+                            "有人看见残缺剑意石碑。",
+                            rumor_id="rumor_opp",
+                        )
+                    ]
+                }
+            },
         )
         assert response.status_code == 422
-        assert "有人看见残缺剑意石碑。" not in (
-            temp_state.load_world().macro_state.public_rumors
-        )
+        assert "有人看见残缺剑意石碑。" not in {
+            rumor.content
+            for rumor in temp_state.load_world().macro_state.public_rumors
+        }
 
 
 async def test_patch_world_allows_broadcast_triggered_opportunity_name(
@@ -755,12 +807,22 @@ async def test_patch_world_allows_broadcast_triggered_opportunity_name(
     async with _client(services) as client:
         response = await client.patch(
             "/api/world",
-            json={"macro_state": {"public_rumors": ["有人看见残缺剑意石碑。"]}},
+            json={
+                "macro_state": {
+                    "public_rumors": [
+                        _rumor(
+                            "有人看见残缺剑意石碑。",
+                            rumor_id="rumor_opp",
+                        )
+                    ]
+                }
+            },
         )
         assert response.status_code == 200
-        assert "有人看见残缺剑意石碑。" in (
-            temp_state.load_world().macro_state.public_rumors
-        )
+        assert "有人看见残缺剑意石碑。" in {
+            rumor.content
+            for rumor in temp_state.load_world().macro_state.public_rumors
+        }
 
 
 async def test_put_world_replaces_world_and_removes_nested_keys(
@@ -773,7 +835,10 @@ async def test_put_world_replaces_world_and_removes_nested_keys(
     payload["clock"]["time_desc"] = "第9天 午时"
     payload["world_rules"] = "新的世界硬规则。"
     payload["macro_state"]["factions"] = {"新势力": "新势力描述"}
-    payload["macro_state"]["public_rumors"] = ["传闻甲", "传闻甲", "传闻乙"]
+    payload["macro_state"]["public_rumors"] = [
+        _rumor("传闻甲", rumor_id="rumor_a"),
+        _rumor("传闻乙", rumor_id="rumor_b"),
+    ]
 
     async with _client(services) as client:
         response = await client.put("/api/world", json=payload)
@@ -782,14 +847,20 @@ async def test_put_world_replaces_world_and_removes_nested_keys(
         assert body["meta"]["title"] == "新·落日残碑"
         assert body["world_rules"] == "新的世界硬规则。"
         assert body["macro_state"]["factions"] == {"新势力": "新势力描述"}
-        assert body["macro_state"]["public_rumors"] == ["传闻甲", "传闻乙"]
+        assert [
+            rumor["content"]
+            for rumor in body["macro_state"]["public_rumors"]
+        ] == ["传闻甲", "传闻乙"]
 
     saved = temp_state.load_world()
     assert saved.meta.title == "新·落日残碑"
     assert saved.clock.current_day == 9
     assert saved.world_rules == "新的世界硬规则。"
     assert saved.macro_state.factions == {"新势力": "新势力描述"}
-    assert saved.macro_state.public_rumors == ["传闻甲", "传闻乙"]
+    assert [rumor.content for rumor in saved.macro_state.public_rumors] == [
+        "传闻甲",
+        "传闻乙",
+    ]
 
 
 async def test_put_world_rejects_secret_rumor_without_writing(
@@ -801,7 +872,9 @@ async def test_put_world_rejects_secret_rumor_without_writing(
     before = temp_state.load_world()
     payload = before.model_dump(mode="json")
     payload["meta"]["title"] = "不应落盘的标题"
-    payload["macro_state"]["public_rumors"] = ["石室其实是养蛊场。"]
+    payload["macro_state"]["public_rumors"] = [
+        _rumor("石室其实是养蛊场。", rumor_id="rumor_leak")
+    ]
 
     async with _client(services) as client:
         response = await client.put("/api/world", json=payload)

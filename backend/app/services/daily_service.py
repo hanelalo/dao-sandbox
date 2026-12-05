@@ -52,6 +52,13 @@ class DailyService:
                 world.clock.time_desc,
                 end_day,
             )
+            # 快进结束当天的有效传闻才是角色在这一阶段末仍可能听说的消息；
+            # 已过期的传闻不再进入日常简报。
+            active_rumor_contents = [
+                rumor.content
+                for rumor in world.macro_state.public_rumors
+                if rumor.expires_day >= end_day
+            ]
             known_names = {
                 character.id: character.immutable_core.name
                 for character in characters
@@ -73,6 +80,7 @@ class DailyService:
                         end_time_desc,
                         known_names,
                         hidden_names,
+                        active_rumor_contents,
                     )
                     for character in alive
                 ]
@@ -81,6 +89,12 @@ class DailyService:
             updated_world = world.model_copy(deep=True)
             updated_world.clock.current_day = end_day
             updated_world.clock.time_desc = end_time_desc
+            # 传闻生命周期：确定性清理过期刊物，不消耗任何 LLM Token。
+            updated_world.macro_state.public_rumors = [
+                rumor
+                for rumor in updated_world.macro_state.public_rumors
+                if rumor.expires_day >= end_day
+            ]
 
             # 副本倒计时属于场景；V1 单舞台最多只有一个 ACTIVE 场景。
             updated_active_scene: Scene | None = None
@@ -164,6 +178,7 @@ class DailyService:
         end_time_desc: str,
         known_names: Mapping[str, str],
         hidden_names: Sequence[str],
+        public_rumors: Sequence[str],
     ) -> DailyBriefOutput:
         prompt = self._context.render(
             "daily_brief.j2",
@@ -181,7 +196,7 @@ class DailyService:
             recent_memory=character.private_memory[-3:],
             rels=character.relationships,
             known_names=known_names,
-            public_rumors=world.macro_state.public_rumors,
+            public_rumors=public_rumors,
         )
         known = self._context.character_known_phrases(character)
         location = f"{character.immutable_core.name} 的日常简报"

@@ -20,20 +20,19 @@ from app.services.runtime import Services
 router = APIRouter(prefix="/api", tags=["world"])
 
 
-def _normalize_public_rumors(
+def _validate_public_rumors(
     world: World,
     services: Services,
     *,
     prior_public_rumors: tuple[str, ...] = (),
 ) -> None:
-    """去重并执行公开传闻安检；PATCH 与全量覆写共用。
+    """执行公开传闻安检；PATCH 与全量覆写共用。
 
-    `prior_public_rumors` 必须是写入前的公告板；未公开机缘名不能靠
-    候选传闻自身获得授权，只能来自旧传闻、已广播触发的机缘或已广播揭示。
+    传闻的 id / content 唯一性由 `MacroState` 校验器保证；这里只负责
+    秘密安检。`prior_public_rumors` 必须是写入前的公告板内容；未公开
+    机缘名不能靠候选传闻自身获得授权，只能来自旧传闻、已广播触发的
+    机缘或已广播揭示。
     """
-    world.macro_state.public_rumors = list(
-        dict.fromkeys(world.macro_state.public_rumors)
-    )
     scenes = services.state.list_scenes()
     forbidden_thoughts = [
         thought
@@ -47,7 +46,7 @@ def _normalize_public_rumors(
     try:
         for rumor in world.macro_state.public_rumors:
             services.context.assert_no_world_secret(
-                rumor,
+                rumor.content,
                 scenes,
                 allowed_phrases=allowed,
                 forbidden_private_thoughts=forbidden_thoughts,
@@ -75,8 +74,10 @@ async def patch_world(patch: WorldPatch, services: ServicesDep) -> World:
     async with services.locks.write_lock():
         before = services.state.load_world()
         world = patch.apply(before)
-        prior = tuple(before.macro_state.public_rumors)
-        _normalize_public_rumors(
+        prior = tuple(
+            rumor.content for rumor in before.macro_state.public_rumors
+        )
+        _validate_public_rumors(
             world,
             services,
             prior_public_rumors=prior,
@@ -96,8 +97,10 @@ async def replace_world(world: World, services: ServicesDep) -> World:
     """天道世界编辑器：整体覆写世界设定（替代 PATCH 的深合并语义）。"""
     async with services.locks.write_lock():
         before = services.state.load_world()
-        prior = tuple(before.macro_state.public_rumors)
-        _normalize_public_rumors(
+        prior = tuple(
+            rumor.content for rumor in before.macro_state.public_rumors
+        )
+        _validate_public_rumors(
             world,
             services,
             prior_public_rumors=prior,

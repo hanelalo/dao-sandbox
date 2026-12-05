@@ -34,7 +34,7 @@ SCENE_BODY: dict[str, Any] = {
     "location": "秘境石室",
     "participants": ["char_lin", "char_zhao", "char_su"],
     "initial_conflict": "石室中央的玉瓶同时被三人盯上。",
-    "override_rules": "秘境内传音符失效。",
+    "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
 }
 
 
@@ -79,7 +79,12 @@ def _handlers() -> dict[type, Any]:
             character_notes=[],
         ),
         PublicRumorsOutput: PublicRumorsOutput(
-            public_rumors=["有人在落日谷听见石室方向传来异响。"],
+            new_rumors=[
+                {
+                    "content": "有人在落日谷听见石室方向传来异响。",
+                    "ttl_days": 14,
+                }
+            ],
         ),
         WriterOutput: WriterOutput(
             title="第一章 落日残碑",
@@ -424,7 +429,7 @@ async def test_full_loop_timeskip_stage_settle_writer(
     await services.stage.inject(scene_id, "石室北侧通道轰然坍塌。")
     settlement = await services.settle.settle(scene_id)
     assert settlement.scene.status == "SETTLED"
-    assert settlement.aftermath.public_rumors
+    assert settlement.aftermath.new_rumors
 
     chapter = await services.writer.render(
         WriterRenderRequest(

@@ -7,6 +7,7 @@ import type {
   Character,
   InjectRequest,
   NextTurnPayload,
+  RumorItem,
   Scene,
   SceneMode,
   SettlePayload,
@@ -285,19 +286,35 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         : null
       const stillCurrent = state.currentSceneId === payload.scene.scene_id
       // turn_done 不带 world；裁判认定的大事件传闻需要同步进天下公告板。
+      // 后端会为传闻生成真实 ID 与保质期，这里先构造等价本地条目，
+      // 下一次 GET /api/world 会以服务端数据为准。
       const newRumors = payload.event.state_diff.new_public_rumors
+      const currentDay = state.world?.clock.current_day ?? 1
+      const existingContents = new Set(
+        (state.world?.macro_state.public_rumors ?? []).map(
+          (rumor) => rumor.content,
+        ),
+      )
+      const localRumors: RumorItem[] = newRumors
+        .filter((content) => !existingContents.has(content))
+        .map((content, index) => ({
+          id: `rumor_${Date.now().toString(36)}_${index}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          content,
+          created_day: currentDay,
+          expires_day: currentDay + 14,
+        }))
       const world =
-        state.world && newRumors.length > 0
+        state.world && localRumors.length > 0
           ? {
               ...state.world,
               macro_state: {
                 ...state.world.macro_state,
-                public_rumors: Array.from(
-                  new Set([
-                    ...state.world.macro_state.public_rumors,
-                    ...newRumors,
-                  ]),
-                ),
+                public_rumors: [
+                  ...state.world.macro_state.public_rumors,
+                  ...localRumors,
+                ],
               },
             }
           : state.world

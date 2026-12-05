@@ -25,7 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { useSandboxStore } from '@/store/sandbox-store'
-import type { World } from '@/types/api'
+import type { RumorItem, World } from '@/types/api'
 
 interface PairDraft {
   key: string
@@ -106,7 +106,11 @@ export function WorldConfigDialog() {
         value,
       })),
     )
-    setRumors(world.macro_state.public_rumors.join('\n'))
+    setRumors(
+      world.macro_state.public_rumors
+        .map((rumor) => rumor.content)
+        .join('\n'),
+    )
     setSaving(false)
   }, [open])
 
@@ -129,6 +133,27 @@ export function WorldConfigDialog() {
     const factionsPayload = rowsToRecord(factions, '势力')
     if (!factionsPayload) return
 
+    const currentWorld = useSandboxStore.getState().world
+    const existingByContent = new Map(
+      (currentWorld?.macro_state.public_rumors ?? []).map((rumor) => [
+        rumor.content,
+        rumor,
+      ]),
+    )
+    // 世界编辑器按正文维护传闻：已有条目保留原 id 与生命周期，
+    // 新条目以当前天数为起点给 14 天默认保质期。
+    const publicRumors: RumorItem[] = splitLines(rumors).map(
+      (content, index) =>
+        existingByContent.get(content) ?? {
+          id: `rumor_${Date.now().toString(36)}_${index}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          content,
+          created_day: day,
+          expires_day: day + 14,
+        },
+    )
+
     const payload: World = {
       meta: {
         title: title.trim(),
@@ -142,7 +167,7 @@ export function WorldConfigDialog() {
       },
       macro_state: {
         factions: factionsPayload,
-        public_rumors: splitLines(rumors),
+        public_rumors: publicRumors,
       },
     }
 
@@ -297,8 +322,9 @@ export function WorldConfigDialog() {
                 placeholder="三日前，落日山脉异象频发……"
               />
               <p className="text-[9px] leading-relaxed text-muted-foreground/45">
-                保存时会去重。含场景隐藏真相、未公开机缘或他人内心的传闻会被后端
-                422 拒绝；合法揭示请走 inject.reveal_phrases。
+                每行一条；已有传闻保留原 id 与剩余天数，新增行默认有效 14 天。
+                含场景隐藏真相、未公开机缘或他人内心的传闻会被后端 422 拒绝；
+                合法揭示请走 inject.reveal_phrases。逐条管理请用左侧「市井传闻」面板。
               </p>
             </TabsContent>
           </Tabs>

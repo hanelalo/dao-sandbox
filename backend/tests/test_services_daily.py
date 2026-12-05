@@ -10,6 +10,7 @@ from app.core.context_builder import ContextIsolationError
 from app.core.state_manager import StateManager
 from app.schemas.agent_io import DailyBriefOutput
 from app.schemas.scene import HiddenOpportunity, Scene
+from app.schemas.world import RumorItem
 from app.services.runtime import Services, build_services
 from tests.fakes import FakeGateway
 
@@ -102,6 +103,36 @@ async def test_timeskip_updates_clock_experience_and_timeline(
     assert list(temp_state.data_dir.rglob("*.tmp")) == []
 
 
+async def test_timeskip_expires_stale_public_rumors(
+    temp_state: StateManager,
+) -> None:
+    services, gateway = _services(
+        temp_state,
+        {DailyBriefOutput: _brief},
+    )
+
+    # 初始种子：rumor_001 第 15 天到期，rumor_002 第 30 天到期。
+    result = await services.daily.timeskip(20)
+    assert result.world.clock.current_day == 21
+    assert [
+        rumor.id for rumor in result.world.macro_state.public_rumors
+    ] == ["rumor_002"]
+    saved = temp_state.load_world()
+    assert [rumor.id for rumor in saved.macro_state.public_rumors] == [
+        "rumor_002"
+    ]
+
+    joined = "\n".join(
+        call.joined for call in gateway.calls_for(DailyBriefOutput)
+    )
+    assert "三日前落日山脉剑气冲霄" not in joined
+    assert "青云宗已派内门精英封锁落日谷" in joined
+
+    # 再快进 10 天（第 31 天），最后一条也过期并被确定性清理。
+    await services.daily.timeskip(10)
+    assert temp_state.load_world().macro_state.public_rumors == []
+
+
 async def test_timeskip_prompts_never_include_hidden_truth_or_secret_items(
     temp_state: StateManager,
     scene: Scene,
@@ -169,7 +200,14 @@ async def test_daily_allows_globally_public_hidden_opportunity_name(
     )
     temp_state.save_scene(scene)
     world = temp_state.load_world()
-    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_opportunity",
+            content="有人看见残缺剑意石碑。",
+            created_day=1,
+            expires_day=30,
+        )
+    )
     temp_state.save_world(world)
     services, _ = _services(temp_state, {DailyBriefOutput: _brief})
 

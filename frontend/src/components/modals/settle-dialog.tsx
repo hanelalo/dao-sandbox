@@ -35,12 +35,14 @@ import type {
   CharacterPatch,
   Progression,
   ProgressionProposal,
+  RumorItem,
   SettlePayload,
 } from '@/types/api'
 
 interface RumorDraft {
   key: string
-  text: string
+  content: string
+  ttlDays: string
 }
 
 /** 蜕变编辑草稿：能力/特质保留原始输入，提交时再拆分，避免逗号被吃掉。 */
@@ -76,10 +78,22 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
 
   const [rumors, setRumors] = useState<RumorDraft[]>(() =>
-    settleData.aftermath.public_rumors.map((text) => ({
+    settleData.aftermath.new_rumors.map((proposal) => ({
       key: newRumorKey(),
-      text,
+      content: proposal.content,
+      ttlDays: String(proposal.ttl_days),
     })),
+  )
+  const obsoleteCandidates = (world?.macro_state.public_rumors ?? []).filter(
+    (rumor) =>
+      settleData.aftermath.obsolete_rumor_ids.includes(rumor.id),
+  )
+  const [obsoleteSelected, setObsoleteSelected] = useState<
+    Record<string, boolean>
+  >(() =>
+    Object.fromEntries(
+      obsoleteCandidates.map((rumor) => [rumor.id, true]),
+    ),
   )
   const [evolutionEdits, setEvolutionEdits] = useState<
     Record<string, EvolutionDraft>
@@ -154,9 +168,26 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
   }
 
   const approve = async (next: 'macro' | 'stage') => {
+    if (!world) {
+      toast.error('世界状态尚未加载，请刷新后重试')
+      return
+    }
     const acceptedRumors = rumors
-      .map((item) => item.text.trim())
-      .filter(Boolean)
+      .map((item) => ({
+        content: item.content.trim(),
+        ttlDays: Number.parseInt(item.ttlDays, 10),
+      }))
+      .filter((item) => item.content.length > 0)
+    for (const rumor of acceptedRumors) {
+      if (
+        !Number.isFinite(rumor.ttlDays) ||
+        rumor.ttlDays < 1 ||
+        rumor.ttlDays > 365
+      ) {
+        toast.error('新增传闻的有效天数必须是 1~365 的整数')
+        return
+      }
+    }
 
     const patches = new Map<string, CharacterPatch>()
     for (const [id, proposal] of Object.entries(evolutionEdits)) {
@@ -199,12 +230,27 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
     }
 
     const existingRumors = world?.macro_state.public_rumors ?? []
-    const mergedRumors = Array.from(
-      new Set([...existingRumors, ...acceptedRumors]),
+    const currentDay = world?.clock.current_day ?? 1
+    const keptRumors = existingRumors.filter(
+      (rumor) => !obsoleteSelected[rumor.id],
     )
+    const keptContents = new Set(keptRumors.map((rumor) => rumor.content))
+    const newRumors: RumorItem[] = []
+    acceptedRumors.forEach((proposal, index) => {
+      if (keptContents.has(proposal.content)) return
+      keptContents.add(proposal.content)
+      newRumors.push({
+        id: `rumor_${Date.now().toString(36)}_${index}_${Math.random()
+          .toString(36)
+          .slice(2, 6)}`,
+        content: proposal.content,
+        created_day: currentDay,
+        expires_day: currentDay + proposal.ttlDays,
+      })
+    })
+    const mergedRumors = [...keptRumors, ...newRumors]
     const shouldPatchWorld =
-      mergedRumors.length !== existingRumors.length ||
-      acceptedRumors.length > 0
+      newRumors.length > 0 || keptRumors.length !== existingRumors.length
 
     const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [
       ...Array.from(patches.entries()).map(([id, patch]) => ({
@@ -278,6 +324,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
   }
 
   const updated = settleData.updated_characters
+  const worldDay = world?.clock.current_day ?? 1
 
   return (
     <Dialog open onOpenChange={(next) => !next && !saving && closeSettle()}>
@@ -302,9 +349,9 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
           <TabsList>
             <TabsTrigger value="aftermath">
               余波与传闻
-              {rumors.length > 0 ? (
+              {rumors.length + obsoleteCandidates.length > 0 ? (
                 <span className="ml-1 font-mono text-[9px] opacity-60">
-                  {rumors.length}
+                  {rumors.length + obsoleteCandidates.length}
                 </span>
               ) : null}
             </TabsTrigger>
@@ -335,15 +382,59 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
             </div>
 
             <div className="space-y-2">
+              <Label>建议下架的旧传闻 · 默认勾选</Label>
+              {obsoleteCandidates.length === 0 ? (
+                <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+                  本场没有需要下架的旧传闻。
+                </p>
+              ) : (
+                obsoleteCandidates.map((rumor) => (
+                  <div
+                    key={rumor.id}
+                    className="flex items-start gap-2.5 rounded-sm border border-border/60 px-3 py-2"
+                  >
+                    <Switch
+                      checked={obsoleteSelected[rumor.id] ?? true}
+                      onCheckedChange={(value) =>
+                        setObsoleteSelected((current) => ({
+                          ...current,
+                          [rumor.id]: value,
+                        }))
+                      }
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11.5px] leading-relaxed text-muted-foreground/75">
+                        {rumor.content}
+                      </p>
+                      <p className="mt-0.5 text-[9px] tracking-wide text-muted-foreground/40">
+                        第 {rumor.created_day} 天发布 ·{' '}
+                        {Math.max(0, rumor.expires_day - worldDay)} 天后自然过期
+                      </p>
+                    </div>
+                    <Badge
+                      variant="cinnabar"
+                      className="shrink-0 normal-case tracking-normal"
+                    >
+                      建议下架
+                    </Badge>
+                  </div>
+                ))
+              )}
+              <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+                勾选表示确认下架；取消勾选则继续保留在天下公告板。
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label>公开传闻（可删改）</Label>
+                <Label>新增江湖传闻（可删改）</Label>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() =>
                     setRumors((current) => [
                       ...current,
-                      { key: newRumorKey(), text: '' },
+                      { key: newRumorKey(), content: '', ttlDays: '14' },
                     ])
                   }
                 >
@@ -353,25 +444,43 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
               </div>
               {rumors.length === 0 ? (
                 <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/45">
-                  本场没有可公开的传闻。可手动添加，或留空直接回到日常。
+                  本场没有可新增的传闻。可手动添加，或留空直接回到日常。
                 </p>
               ) : (
                 rumors.map((rumor) => (
                   <div key={rumor.key} className="flex items-center gap-1.5">
                     <Input
-                      value={rumor.text}
+                      value={rumor.content}
                       onChange={(event) =>
                         setRumors((current) =>
                           current.map((item) =>
                             item.key === rumor.key
-                              ? { ...item, text: event.target.value }
+                              ? { ...item, content: event.target.value }
                               : item,
                           ),
                         )
                       }
                       placeholder="传闻正文……"
-                      className="h-9 text-[12px]"
+                      className="h-9 flex-1 text-[12px]"
                     />
+                    <Input
+                      value={rumor.ttlDays}
+                      onChange={(event) =>
+                        setRumors((current) =>
+                          current.map((item) =>
+                            item.key === rumor.key
+                              ? { ...item, ttlDays: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      inputMode="numeric"
+                      aria-label="传闻有效天数"
+                      className="h-9 w-16 text-center font-mono text-[11px]"
+                    />
+                    <span className="text-[9px] text-muted-foreground/45">
+                      天
+                    </span>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -387,7 +496,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                 ))
               )}
               <p className="text-[9px] leading-relaxed text-muted-foreground/40">
-                确认后通过 PATCH /api/world 写入并去重。含世界真相/秘密关键词的传闻会被后端拒绝；合法揭示需走 inject.reveal_phrases。
+                确认后通过 PATCH /api/world 写入，并生成带 ID 与到期日的传闻。含世界真相/秘密关键词的传闻会被后端拒绝；合法揭示需走 inject.reveal_phrases。
               </p>
             </div>
 

@@ -376,11 +376,15 @@ class SettleService:
                 for character_id in scene.participants
             },
         )
+        active_rumors = self._context.active_public_rumors(world)
         rumors_prompt = self._context.render(
             "aftermath_rumors.j2",
             tone=world.meta.tone,
             theme=world.meta.theme,
-            public_rumors=world.macro_state.public_rumors,
+            public_rumors=[
+                {"id": rumor.id, "content": rumor.content}
+                for rumor in active_rumors
+            ],
             location=scene.location,
             initial_conflict=scene.initial_conflict,
             public_history=self._context.format_public_history(scene),
@@ -430,14 +434,29 @@ class SettleService:
                 temperature=0.4,
             ),
         )
-        existing_rumors = set(world.macro_state.public_rumors)
+        existing_by_id = {
+            rumor.id: rumor
+            for rumor in self._context.active_public_rumors(world)
+        }
+        # 模型可能编造旧传闻 ID；只保留真实存在的公告板条目。
+        obsolete_ids = [
+            rumor_id
+            for rumor_id in rumors.obsolete_rumor_ids
+            if rumor_id in existing_by_id
+        ]
+        existing_contents = {
+            rumor.content for rumor in existing_by_id.values()
+        }
+        new_rumors = []
+        for proposal in rumors.new_rumors:
+            if proposal.content in existing_contents:
+                continue
+            existing_contents.add(proposal.content)
+            new_rumors.append(proposal)
         return AftermathOutput(
             summary=summary.summary,
-            public_rumors=[
-                rumor
-                for rumor in rumors.public_rumors
-                if rumor not in existing_rumors
-            ],
+            obsolete_rumor_ids=obsolete_ids,
+            new_rumors=new_rumors,
             character_notes=summary.character_notes,
         )
 
@@ -454,6 +473,14 @@ class SettleService:
             raise InvalidOperationError(
                 f"余波单包含非在场角色：{sorted(unknown_notes)}"
             )
+        active_rumor_ids = {
+            rumor.id for rumor in self._context.active_public_rumors(world)
+        }
+        unknown_rumors = set(aftermath.obsolete_rumor_ids) - active_rumor_ids
+        if unknown_rumors:
+            raise InvalidOperationError(
+                f"余波单包含不存在的公开传闻 ID：{sorted(unknown_rumors)}"
+            )
         allowed = [
             *self._context.revealed_opportunity_phrases(
                 scene,
@@ -467,7 +494,8 @@ class SettleService:
         ]
         forbidden = self._context.other_private_thoughts(scene)
         private_event_texts = self._context.private_event_texts(scene)
-        for rumor in aftermath.public_rumors:
+        for proposal in aftermath.new_rumors:
+            rumor = proposal.content
             self._context.assert_text_safe(
                 rumor,
                 world,

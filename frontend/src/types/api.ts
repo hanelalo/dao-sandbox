@@ -25,10 +25,24 @@ export interface WorldClock {
   time_desc: string
 }
 
+/** 天下公告板上一条带生命周期的公开传闻。 */
+export interface RumorItem {
+  id: string
+  content: string
+  created_day: number
+  expires_day: number
+}
+
+/** LLM 余波单给出的新传闻草案，作者确认后才落盘。 */
+export interface RumorProposal {
+  content: string
+  ttl_days: number
+}
+
 /** 天下公告板：慢变量，只保留大势力格局与全天下公开传闻。 */
 export interface MacroState {
   factions: Record<string, string>
-  public_rumors: string[]
+  public_rumors: RumorItem[]
 }
 
 export interface World {
@@ -138,7 +152,10 @@ export interface AftermathCharacterNote {
 
 export interface AftermathOutput {
   summary: string
-  public_rumors: string[]
+  /** 因本场事件完结或被证伪、建议下架的旧传闻 ID。 */
+  obsolete_rumor_ids: string[]
+  /** 本场引发的新传闻草案（含建议有效天数）。 */
+  new_rumors: RumorProposal[]
   character_notes: AftermathCharacterNote[]
 }
 

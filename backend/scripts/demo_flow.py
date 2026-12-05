@@ -234,10 +234,17 @@ class MockGateway:
     @staticmethod
     def _public_rumors() -> PublicRumorsOutput:
         return PublicRumorsOutput(
-            public_rumors=[
-                "落日秘境石室传出剑意微光，三名修士先后进入。",
-                "有人看见青云宗弟子袖口沾上不明药粉。",
-            ]
+            obsolete_rumor_ids=[],
+            new_rumors=[
+                {
+                    "content": "落日秘境石室传出剑意微光，三名修士先后进入。",
+                    "ttl_days": 14,
+                },
+                {
+                    "content": "有人看见青云宗弟子袖口沾上不明药粉。",
+                    "ttl_days": 7,
+                },
+            ],
         )
 
 
@@ -267,7 +274,7 @@ async def run_demo(*, data_dir: Path, real: bool) -> int:
                 initial_conflict=(
                     "石室中央玉瓶里是筑基丹，三人同时抵达，门口毒瘴正在合拢。"
                 ),
-                override_rules="秘境内传音符失效；灵力消耗加倍。",
+                override_rules="秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
                 hidden_truth=(
                     "落日秘境是上古剑修设下的养蛊场："
                     "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"
@@ -323,7 +330,7 @@ async def run_demo(*, data_dir: Path, real: bool) -> int:
             "[4/4] 喊卡结算："
             f"evolution={sorted(settlement.evolution_proposals)}，"
             f"progression={sorted(settlement.progression_proposals)}，"
-            f"rumors={len(settlement.aftermath.public_rumors)}"
+            f"rumors={len(settlement.aftermath.new_rumors)}"
         )
 
         timeskip = await services.daily.timeskip(30)
@@ -357,9 +364,9 @@ def _verify(state: StateManager, scene_id: str) -> None:
     world = state.load_world()
     assert world.clock.current_day == 31
     # 余波传闻需等待用户确认后通过 PATCH /api/world 写入。
-    assert scene.aftermath.public_rumors[0] not in (
-        world.macro_state.public_rumors
-    )
+    assert scene.aftermath.new_rumors[0].content not in {
+        rumor.content for rumor in world.macro_state.public_rumors
+    }
 
     for path in state.data_dir.rglob("*.json"):
         json.loads(path.read_text(encoding="utf-8"))

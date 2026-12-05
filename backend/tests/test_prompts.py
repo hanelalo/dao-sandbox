@@ -103,7 +103,7 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
         ],
         hidden_opportunities=[opportunity.model_dump(mode="json")],
         triggered_opportunity_ids=["opp_0"],
-        override_rules="秘境内传音符失效；灵力消耗加倍。",
+        override_rules="秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
         visible_history="林渊后退半步。",
         character_states={
             "char_lin": {
@@ -130,7 +130,7 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
     assert "护身玉佩" in text
     assert "玉瓶" in text
     assert "clk_realm_collapse" in text
-    assert "秘境内传音符失效" in text
+    assert "秘境内空间紊乱" in text
     assert "本场已触发的机缘 ID" in text
     assert "opp_0" in text
     assert "不得再次触发" in text

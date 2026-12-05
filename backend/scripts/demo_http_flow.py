@@ -92,7 +92,7 @@ async def _run_flow(client: httpx.AsyncClient) -> str:
             "location": "秘境石室",
             "participants": ["char_lin", "char_zhao", "char_su"],
             "initial_conflict": "石室中央玉瓶里是筑基丹，三人同时抵达。",
-            "override_rules": "秘境内传音符失效；灵力消耗加倍。",
+            "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
             "hidden_truth": (
                 "落日秘境是上古剑修设下的养蛊场："
                 "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"
@@ -193,14 +193,23 @@ async def _run_flow(client: httpx.AsyncClient) -> str:
     print("[6/9] PATCH 角色：蜕变与破境建议已审批")
 
     current = (await client.get("/api/world")).json()["world"]
-    merged_rumors = list(
-        dict.fromkeys(
-            [
-                *current["macro_state"]["public_rumors"],
-                *payload["aftermath"]["public_rumors"],
-            ]
+    current_day = current["clock"]["current_day"]
+    # 模拟前端默认勾选“建议下架”，再把新传闻转成带生命周期的 RumorItem。
+    obsolete = set(payload["aftermath"]["obsolete_rumor_ids"])
+    merged_rumors = [
+        rumor
+        for rumor in current["macro_state"]["public_rumors"]
+        if rumor["id"] not in obsolete
+    ]
+    for index, proposal in enumerate(payload["aftermath"]["new_rumors"]):
+        merged_rumors.append(
+            {
+                "id": f"rumor_demo_{index}",
+                "content": proposal["content"],
+                "created_day": current_day,
+                "expires_day": current_day + proposal["ttl_days"],
+            }
         )
-    )
     response = await client.patch(
         "/api/world",
         json={"macro_state": {"public_rumors": merged_rumors}},

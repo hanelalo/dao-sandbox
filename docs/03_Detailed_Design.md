@@ -52,7 +52,7 @@ dao-sandbox/
     "tone": "冷峻写实、悬疑压抑、无机械降神",
     "theme": "资源稀缺下的信任崩塌"
   },
-  "world_rules": "低魔修仙界，筑基期为一方豪强，通讯依赖传音符。",
+  "world_rules": "低魔写实修仙界。炼气期为底层，筑基期便可开宗立派。修士灵力消耗后极难恢复，肉身依然脆弱，偷袭与剧毒对高阶修士同样致命。常规远距离通讯依赖传音符。",
   "clock": {
     "current_day": 1,
     "time_desc": "第1天 戌时"
@@ -62,13 +62,22 @@ dao-sandbox/
       "青云宗": "落日山脉本土大宗，内门精英封锁落日谷。",
       "散修": "无宗门庇护的底层修士，彼此猜忌重于合作。"
     },
-    "public_rumors": ["三日前，落日山脉异象频发，疑有古修遗府现世"]
+    "public_rumors": [
+      {
+        "id": "rumor_001",
+        "content": "三日前，落日山脉异象频发，疑有古修遗府现世。",
+        "created_day": 1,
+        "expires_day": 15
+      }
+    ]
   }
 }
 ```
 
 > `world_rules` 交给裁判作为物理与规则裁决依据；`macro_state.factions` 只在天道面板展示；
 > `macro_state.public_rumors` 会进入角色场景介绍与日常简报，因此写入前必须通过秘密安检。
+>
+> 公开传闻是结构化 `RumorItem`：`id` / `content` / `created_day` / `expires_day`，`id` 与 `content` 均唯一。`ContextBuilder` 只把当前天数仍在保质期内的传闻注入角色上下文；`timeskip` 推进到 `current_day > expires_day` 时用确定性代码清理过期传闻（零 LLM Token）；`settle` 的余波单只返回 `obsolete_rumor_ids` 与 `new_rumors`（含建议 `ttl_days`，默认 14 天），由作者在前端默认勾选下架、编辑新增后统一 `PATCH /api/world` 落盘。裁判单轮触发的 `new_public_rumors` 由服务层转为 `RumorItem`，自动补当前天数与 14 天保质期。
 
 ### 2.2 角色档案 (`data/characters/char_{id}.json`)
 *核心改造：拆分 `immutable_core` 与 `evolving_profile`，支持长期质变成长。*
@@ -124,7 +133,7 @@ dao-sandbox/
   "location": "秘境石室",
   "participants": ["char_lin", "char_zhao"],
   "initial_conflict": "石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴",
-  "override_rules": "秘境内传音符失效；灵力消耗加倍",
+  "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
   "hidden_truth": "落日秘境并非善意传承，而是上古剑修设下的养蛊场：筑基丹涂有慢性散功毒；出口传送阵只能承受两人；真正的机缘藏在焦黑残碑里。",
   "secret_keywords": ["养蛊场", "散功毒", "传送阵"],
   "local_state": {
@@ -161,7 +170,7 @@ dao-sandbox/
 
 > `hidden_truth` 是本场 / 副本专属真相，只有裁判与天道可见，**绝不注入角色上下文**；`secret_keywords` 由作者从其中提炼，用于拦截模型复述的短片段（如“养蛊场”），本身也不进入任何 Prompt。`local_state` 是角色可见的局部环境与场上无主物件；`ticking_clocks` 只在本场生效，宏观快进时仅推进当前 ACTIVE 场景，喊卡结算后随场景封存，不污染大世界。
 >
-> `triggered_opportunity_id` 将本场触发过的机缘固化到事件日志，供战后余波与成文使用；同一机缘在单场中不得重复触发。`aftermath` 仅在 `status=SETTLED` 后存在。
+> `triggered_opportunity_id` 将本场触发过的机缘固化到事件日志，供战后余波与成文使用；同一机缘在单场中不得重复触发。`aftermath` 仅在 `status=SETTLED` 后存在，结构为 `{summary, obsolete_rumor_ids, new_rumors: [{content, ttl_days}], character_notes}`；它只是待作者审批的建议，不直接改写 `world.macro_state.public_rumors`。
 
 > `visible_to` 语义：字段省略（`null`）表示对全场参与者广播；显式 `[]` 表示“无人可见”，二者不可混同。角色自己的 `CHARACTER_TURN` 必须对本人可见。
 >
@@ -172,14 +181,14 @@ dao-sandbox/
 | 方法 | 路径 | 功能说明 | 关键入参 / 出参 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}`；使用一致性读快照 |
-| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`macro_state.public_rumors` 写入前去重，并对 tone / time_desc / 公开传闻做写入时安检 |
-| `PUT` | `/api/world` | **世界设定编辑器：整体覆写世界** | 入参：完整 `World` JSON；不深合并，字典/列表按提交内容整体替换；`public_rumors` 写入前去重并做秘密安检（供前端世界设定弹窗使用） |
+| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`macro_state.public_rumors` 为 `RumorItem[]`，Schema 校验 `id` / `content` 唯一且 `expires_day >= created_day`，并对 tone / time_desc / 传闻正文做写入时安检 |
+| `PUT` | `/api/world` | **世界设定编辑器：整体覆写世界** | 入参：完整 `World` JSON；不深合并，字典/列表按提交内容整体替换；`public_rumors` 同样经过结构化校验与秘密安检（供前端世界设定弹窗使用） |
 | `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`inventory` / `immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `relationship_removals` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典；`relationship_removals` 只删除指定关系 |
-| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟、推进后的 `scenes`（含 ACTIVE 场景倒计时）与 `timeline_entry` |
+| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟、推进后的 `scenes`（含 ACTIVE 场景倒计时）与 `timeline_entry`；推进到 `current_day > expires_day` 的公开传闻会被确定性清理并原子落盘 |
 | `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则、`hidden_truth`、`secret_keywords`、`local_state`、`ticking_clocks` 与隐藏机缘；副本至少 2 人；已有 ACTIVE 场景时返回 409；角色可见设置命中秘密时返回 422 |
 | `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；`state_diff` 见 §4.4；SSE 事件见 §3.1 |
 | `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[], reveal_phrases?: string[]}`；写入客观事件；未声明的秘密返回 422 |
-| `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` / `progression_proposals` |
+| `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单（`obsolete_rumor_ids` / `new_rumors` + 角色代价备注）+ 待审批的 `evolution_proposals` / `progression_proposals`；不直接改 `world` |
 | `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；`pov_char_id="omniscient"` 表示上帝视角；出参：`{chapter_id, title, markdown, path}` |
 
 > `PATCH /api/characters/{id}` 若修改 `immutable_core`，属于天道手动编辑例外，服务层必须调用 `StateManager.save_character(..., allow_immutable_core_change=True)`；普通结算 / Agent 路径不得使用该参数，否则 StateManager 直接拒绝落盘。
@@ -292,7 +301,8 @@ async def settle_scene(scene_id: str, trigger_evolution_ids: list[str] = []):
 
     # 4. 卸载副本规则、标记场景结束、生成战后余波单
     #    注意：破境只生成 progression_proposals，不直接改 progression；
-    #    余波传闻不写 world，由作者在前端确认后 PATCH /api/world。
+    #    余波单同时给出 obsolete_rumor_ids 与 new_rumors(ttl_days)；
+    #    不直接写 world，由作者在前端确认后 PATCH /api/world。
     scene.status = "SETTLED"
     state_manager.save_scene(scene)
     aftermath = await generate_aftermath(world, scene)
@@ -339,13 +349,14 @@ state.commit(
 2. **角色侧安检（`assert_agent_output_safe`）**：角色 `thought / action_intent / speech`、复盘/蜕变/日常/作家角色 POV 的输入与输出使用更宽松的词表——只把 `hidden_truth + secret_keywords + 机缘名称` 作为禁词，不把 `trigger_condition/reward` 当作角色可能“说漏嘴”的内容，避免短规则误伤自然动作；角色自身**声明字段**（不含 `private_memory`）加入 `known_phrases` 放行。记忆中的秘密必须通过 `Character.revealed_phrases`、本场揭示或公开机缘名授权，不能把私有记忆当成万能 allowlist。
 3. **全局公开 allowlist**：`public_revealed_phrases` 只放行已出现在 `world.macro_state.public_rumors` 中的**机缘名**，解决跨场景复用同一机缘时“已公开线索再次被当秘密”的问题；hidden truth / secret keywords 不会被公开传闻隐式放行。
 4. **天道揭示**：`inject` 新增 `reveal_phrases`；未声明的秘密或他人内心返回 422，显式声明的短语写入 `SceneEvent.revealed_phrases`，并持久化到可见角色的 `Character.revealed_phrases`（跨场景保留），只对该角色放行。建议声明最小必要短语（关键词或短句）；若声明长句，其中的子串只有在长句完整出现时才放行。
-5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`；裁判可在 `state_diff.new_public_rumors` 中直接提交“轰动外界的大事”，其余余波传闻由作者在前端确认后通过 `PATCH /api/world` 写入 `world.macro_state.public_rumors`（写入时去重）。PATCH 会拒绝包含任一场景 hidden truth / secret keywords 的传闻，并扫描全部场景的他人 `private_thought`，秘密关键词必须走 `inject.reveal_phrases`。
+5. **公开传闻生命周期**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）生成传闻生命周期建议，并把当前活跃传闻的 `id + content` 传入 Prompt。余波单返回 `obsolete_rumor_ids`（建议下架的旧传闻）与 `new_rumors`（正文 + 建议 `ttl_days`，默认 14 天）；服务层会丢弃模型编造的旧 ID 与和现存传闻重复的新正文。`settle` 不直接写 `world`；作者在前端默认勾选下架项、增删新传闻后，通过 `PATCH /api/world` 一次性写入带 `id` / `created_day` / `expires_day` 的 `RumorItem[]`。裁判单轮 `state_diff.new_public_rumors` 仍由服务层自动补 ID 与 14 天保质期。PATCH 会拒绝包含任一场景 hidden truth / secret keywords 的传闻，并扫描全部场景的他人 `private_thought`，秘密关键词必须走 `inject.reveal_phrases`。
 6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。审批弹窗要求填写与当前不同的新境界名，避免“已破境但境界名未变”。
 7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。多文件落盘由 `StateManager.commit()` 事务保证；`GET /api/world` 与作家读取使用一致性读快照，不与写事务交错。
 8. **副本倒计时**：`ticking_clocks` 属于 `Scene`，只在当前场景/副本生效；宏观快进时仅推进当前 `ACTIVE` 场景的倒计时，喊卡结算后随场景封存。倒计时归零不自动触发事件，属于 `docs/open_questions.md` 记录的开放问题。
 9. **重复触发降级**：裁判 Prompt 会收到本场已触发的机缘 ID；若模型仍重复返回同一 ID，服务层记 warning 并把本轮的 `triggered_opportunity_id` 降级为 `null`，叙事照常落盘但不重复记录机缘；不属于本场的未知 ID 仍返回 422。后续叙事白名单会放行已触发机缘的名称、触发条件与奖励，以保证叙事连续；这是兼容真实模型复述规则文案的权衡。
 10. **写入时预检**：世界 PATCH/PUT、建场、角色 PATCH 在落盘前调用 `ContextBuilder` 的同一套安检，检查 tone / time_desc / 公开传闻 / 场景可见设置（含 `local_state` 与倒计时名称）/ 角色可见字段（含 `inventory`），命中秘密或他人内心时返回 422 且不写入。
 11. **单舞台**：V1 同一时间只允许一个 `ACTIVE` 场景；`create_scene` 发现已有 ACTIVE 场景时返回 409。副本模式至少 2 人，普通场景/余韵小剧场允许 1 人。
+12. **传闻生命周期**：公开传闻带 `created_day` / `expires_day`。`timeskip` 在推进时钟后用确定性代码移除 `current_day > expires_day` 的条目；`settle` 只提出下架/新增建议，不直接写 `world`。左侧世界面板可逐条查看剩余天数、删除或手动投放传闻，所有写入仍走同一套秘密安检。
 
 ## 5. 核心 Jinja2 Prompt 模板
 

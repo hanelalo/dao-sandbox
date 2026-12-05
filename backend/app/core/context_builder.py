@@ -14,7 +14,7 @@ from app.schemas.agent_io import PickActorParticipant
 from app.schemas.character import Character
 from app.schemas.common import ChatMessage
 from app.schemas.scene import Scene, SceneEvent
-from app.schemas.world import World
+from app.schemas.world import RumorItem, World
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
 MEMORY_WINDOW = 15
@@ -260,6 +260,16 @@ class ContextBuilder:
                     f"{location}即将泄露他人的 private_thought"
                 )
 
+    @staticmethod
+    def active_public_rumors(world: World) -> list[RumorItem]:
+        """返回当前天数下仍在保质期内的公开传闻。"""
+        current_day = world.clock.current_day
+        return [
+            rumor
+            for rumor in world.macro_state.public_rumors
+            if rumor.expires_day >= current_day
+        ]
+
     @classmethod
     def public_revealed_phrases(
         cls,
@@ -281,7 +291,9 @@ class ContextBuilder:
                 opportunity.name for opportunity in scene.hidden_opportunities
             )
         phrases.extend(extra_phrases)
-        public_text = "\n".join(world.macro_state.public_rumors)
+        public_text = "\n".join(
+            rumor.content for rumor in cls.active_public_rumors(world)
+        )
         return [
             phrase
             for phrase in cls._dedupe(phrases)
@@ -433,7 +445,7 @@ class ContextBuilder:
             ("世界基调", world.meta.tone),
             ("时间描述", world.clock.time_desc),
             *[
-                (f"公开传闻[{index}]", rumor)
+                (f"公开传闻[{index}]", rumor.content)
                 for index, rumor in enumerate(world.macro_state.public_rumors)
             ],
         ]
@@ -746,7 +758,10 @@ class ContextBuilder:
         names: Mapping[str, str],
     ) -> str:
         rumors = (
-            "\n".join(f"- {rumor}" for rumor in world.macro_state.public_rumors)
+            "\n".join(
+                f"- {rumor.content}"
+                for rumor in ContextBuilder.active_public_rumors(world)
+            )
             or "- 暂无"
         )
         participants = "、".join(

@@ -1,18 +1,25 @@
 import {
   ChevronRight,
   Landmark,
+  Loader2,
   Plus,
   ScrollText,
   Settings2,
   Users,
+  X,
 } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
+import { api } from '@/lib/api'
 import { sceneModeLabel, shortId } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
+import type { RumorItem } from '@/types/api'
 
 export function LeftPanel() {
   const world = useSandboxStore((state) => state.world)
@@ -30,12 +37,74 @@ export function LeftPanel() {
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isInjecting = useSandboxStore((state) => state.isInjecting)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const setWorld = useSandboxStore((state) => state.setWorld)
   const busy =
     isGenerating || isSettling || isInjecting || isTimeskipping
 
   const factions = Object.entries(world?.macro_state.factions ?? {})
   const rumors = world?.macro_state.public_rumors ?? []
+  const currentDay = world?.clock.current_day ?? 1
+  const activeRumors = rumors.filter(
+    (rumor) => rumor.expires_day >= currentDay,
+  )
   const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
+  const [newRumorText, setNewRumorText] = useState('')
+  const [newRumorDays, setNewRumorDays] = useState('14')
+  const [rumorSaving, setRumorSaving] = useState(false)
+  const rumorDisabled = busy || rumorSaving || !world
+
+  const saveRumors = async (next: RumorItem[], message: string) => {
+    setRumorSaving(true)
+    try {
+      const updated = await api.patchWorld({
+        macro_state: { public_rumors: next },
+      })
+      setWorld(updated)
+      toast.success(message)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '传闻保存失败')
+    } finally {
+      setRumorSaving(false)
+    }
+  }
+
+  const removeRumor = (rumorId: string) => {
+    void saveRumors(
+      rumors.filter((rumor) => rumor.id !== rumorId),
+      '旧传闻已下架',
+    )
+  }
+
+  const addRumor = () => {
+    const content = newRumorText.trim()
+    if (!content) {
+      toast.error('传闻内容不能为空')
+      return
+    }
+    if (rumors.some((rumor) => rumor.content === content)) {
+      toast.error('该传闻已存在于天下公告板')
+      return
+    }
+    const days = Number.parseInt(newRumorDays, 10)
+    if (!Number.isFinite(days) || days < 1 || days > 365) {
+      toast.error('有效天数必须是 1~365 的整数')
+      return
+    }
+    const createdDay = world?.clock.current_day ?? 1
+    const next: RumorItem = {
+      id: `rumor_${Date.now().toString(36)}_${Math.random()
+        .toString(36)
+        .slice(2, 6)}`,
+      content,
+      created_day: createdDay,
+      expires_day: createdDay + days,
+    }
+    setNewRumorText('')
+    void saveRumors([...rumors, next], '新传闻已投放')
+  }
+
+  const remainingDays = (rumor: RumorItem) =>
+    Math.max(0, rumor.expires_day - currentDay)
 
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/55">
@@ -246,26 +315,104 @@ export function LeftPanel() {
           </div>
         </section>
 
-        {rumors.length > 0 ? (
-          <>
-            <Separator className="my-4 bg-border/60" />
-            <section>
-              <div className="mb-2 text-[11px] tracking-[0.16em] text-gold/80">
-                市井传闻
-              </div>
-              <div className="space-y-2">
-                {rumors.slice(-3).map((rumor) => (
-                  <p
-                    key={rumor}
-                    className="border-l border-gold/20 pl-2 text-[10.5px] leading-relaxed text-muted-foreground/65"
+        <Separator className="my-4 bg-border/60" />
+
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] tracking-[0.16em] text-gold/80">
+              市井传闻
+            </span>
+            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/40">
+              {activeRumors.length} active
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            {activeRumors.length === 0 ? (
+              <p className="rounded-sm border border-dashed border-border/60 px-2 py-2 text-[10.5px] leading-relaxed text-muted-foreground/45">
+                天下暂无流传中的传闻。可在下方手动投放。
+              </p>
+            ) : (
+              activeRumors.map((rumor) => {
+                const remaining = remainingDays(rumor)
+                return (
+                  <div
+                    key={rumor.id}
+                    className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-white/[0.02]"
                   >
-                    {rumor}
-                  </p>
-                ))}
-              </div>
-            </section>
-          </>
-        ) : null}
+                    <div className="flex items-start gap-1.5">
+                      <p className="min-w-0 flex-1 border-l border-gold/20 pl-2 text-[10.5px] leading-relaxed text-muted-foreground/65">
+                        {rumor.content}
+                      </p>
+                      <Badge
+                        variant={
+                          remaining <= 3
+                            ? 'cinnabar'
+                            : remaining <= 7
+                              ? 'default'
+                              : 'secondary'
+                        }
+                        className="shrink-0 px-1 py-0 text-[8.5px] normal-case tracking-normal"
+                      >
+                        {remaining === 0 ? '今日到期' : `剩余 ${remaining} 天`}
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => removeRumor(rumor.id)}
+                        disabled={rumorDisabled}
+                        title="下架这条传闻"
+                        className="shrink-0 rounded-sm p-0.5 text-muted-foreground/35 transition-colors hover:bg-cinnabar/10 hover:text-cinnabar disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          <div className="mt-2 space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2">
+            <Input
+              value={newRumorText}
+              onChange={(event) => setNewRumorText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  addRumor()
+                }
+              }}
+              disabled={rumorDisabled}
+              placeholder="投放一条新传闻……"
+              className="h-7 text-[10.5px]"
+            />
+            <div className="flex items-center gap-1.5">
+              <Input
+                value={newRumorDays}
+                onChange={(event) => setNewRumorDays(event.target.value)}
+                disabled={rumorDisabled}
+                inputMode="numeric"
+                aria-label="传闻有效天数"
+                className="h-7 w-14 text-center font-mono text-[10.5px]"
+              />
+              <span className="text-[9px] text-muted-foreground/45">天</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={addRumor}
+                disabled={rumorDisabled}
+                className="ml-auto h-7 gap-1 px-2 text-[10.5px]"
+              >
+                {rumorSaving ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Plus className="size-3" />
+                )}
+                投放
+              </Button>
+            </div>
+          </div>
+        </section>
       </div>
 
       <div className="shrink-0 border-t border-border/60 p-3">

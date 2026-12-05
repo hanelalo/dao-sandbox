@@ -86,7 +86,10 @@
 - [x] **信息隔离**：角色上下文绝不注入 `scene.hidden_truth` / `hidden_opportunities` / `secret_keywords`；`inventory` 置于动态置底 User 层，避免破坏 Prompt Caching；新增 `pytest` 断言 `scene.hidden_truth` 不出现在渲染后的角色上下文
 - [x] **前端适配**：开台弹窗补齐隐藏真相、秘密关键词、局部布景、本场倒计时与「落日残碑」快捷配置；X 光面板支持 `inventory` 增删改；世界面板改为规则 / 宏观时钟 / 势力 / 公开传闻；舞台顶部展示场景倒计时
 - [x] **代码审查修复**：补齐 `CharacterPatch.inventory`（X 光保存不再 422）；inventory 改为换行分隔，避免物品名中的逗号被拆碎；公开传闻 allowlist 改用「旧传闻 + 已广播触发/揭示」，阻止未公开机缘名自我授权；广播 `referee_result` 增加私密事件正文检查；`local_state` / `ticking_clocks` 移入置底动态消息以保护前缀缓存；旧存档校验失败时给出重置提示
-- [x] **验收**：`pytest -v` **214 passed**；`ruff check app tests scripts`、`mypy` 零报错；`npm run build` 通过
+- [x] **公开传闻生命周期**：`public_rumors` 升级为 `RumorItem[]`（`id` / `content` / `created_day` / `expires_day`）；`timeskip` 确定性清理过期传闻；`settle` 余波单返回 `obsolete_rumor_ids` 与 `new_rumors(ttl_days)`；裁判单轮 `new_public_rumors` 自动补 ID 与 14 天保质期；`MacroState` 校验 id/content 唯一与到期日合法
+- [x] **传闻前端管理**：左侧「市井传闻」展示剩余天数、`×` 下架与内容+天数快捷投放；软着陆弹窗默认勾选建议下架的旧传闻，并支持编辑新增传闻与有效天数；世界设定编辑器保留已有 ID/生命周期，新增行默认 14 天
+- [x] **世界规则净化**：`world_rules` 移除特定秘境的通讯限制，统一为全书底层物理法则；“秘境内传音符彻底失效、灵力消耗加倍”归入开台弹窗的 `scene.override_rules`
+- [x] **验收**：`pytest -v` **220 passed**；`ruff check app tests scripts`、`mypy` 零报错；`npm run build` 通过
 
 ### 🚫 V1.0 明确不做（Out of Scope）
 - ❌ 任何数据库（SQLite / Postgres / Redis / Vector DB）

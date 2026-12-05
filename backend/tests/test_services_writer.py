@@ -11,6 +11,7 @@ from app.core.state_manager import StateManager
 from app.schemas.agent_io import AftermathOutput, WriterOutput
 from app.schemas.api import WriterRenderRequest
 from app.schemas.scene import Scene, SceneEvent
+from app.schemas.world import RumorItem
 from app.services.errors import (
     InvalidOperationError,
     ResourceNotFoundError,
@@ -103,7 +104,7 @@ async def test_character_pov_aftermath_excludes_global_summary(
     scene.status = "SETTLED"
     scene.aftermath = AftermathOutput(
         summary="全知总结：赵无极暗中盘算如何除掉两人。",
-        public_rumors=["石室传出剑鸣。"],
+        new_rumors=[{"content": "石室传出剑鸣。", "ttl_days": 14}],
         character_notes=[
             {"character_id": "char_lin", "note": "左臂留下剑伤。"},
             {"character_id": "char_zhao", "note": "袖口沾上毒粉。"},
@@ -111,7 +112,14 @@ async def test_character_pov_aftermath_excludes_global_summary(
     )
     temp_state.save_scene(scene)
     world = temp_state.load_world()
-    world.macro_state.public_rumors.append("石室传出剑鸣。")
+    world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_sword",
+            content="石室传出剑鸣。",
+            created_day=1,
+            expires_day=15,
+        )
+    )
     temp_state.save_world(world)
     services, gateway = _services(
         temp_state,
@@ -140,7 +148,7 @@ async def test_omniscient_pov_includes_global_summary(
     scene.status = "SETTLED"
     scene.aftermath = AftermathOutput(
         summary="全知总结：赵无极暗中盘算如何除掉两人。",
-        public_rumors=["石室传出剑鸣。"],
+        new_rumors=[{"content": "石室传出剑鸣。", "ttl_days": 14}],
         character_notes=[
             {"character_id": "char_lin", "note": "左臂留下剑伤。"},
             {"character_id": "char_zhao", "note": "袖口沾上毒粉。"},

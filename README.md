@@ -117,9 +117,10 @@ npm run dev
 
 初始剧本「落日残碑」位于 `backend/data/`：
 
-- `world.json`：世界基调、世界常识、宏观时钟、大势力格局与公开传闻（不含本场秘密）；
+- `world.json`：世界基调、世界常识、宏观时钟、大势力格局与结构化公开传闻（`id` / `content` / `created_day` / `expires_day`，不含本场秘密）；
 - `characters/char_lin.json`、`char_zhao.json`、`char_su.json`：三名初始角色（含各自 `inventory`）。
 - 本场隐藏真相、局部布景与副本倒计时属于场景，通过「开启新场景 / 副本」时填写；可用「填入落日残碑秘境」一键带入初始配置。
+- 公开传闻带生命周期：快进超过 `expires_day` 会自动清理；喊卡余波单会建议下架旧传闻并生成带有效天数的新传闻。左侧「市井传闻」面板可随时删除或手动投放。
 
 ---
 
@@ -183,7 +184,7 @@ cd frontend && npm run dev
 
 - **运行时存档目录**：`backend/data/`（`world.json`、`timeline.json`、`characters/`、`scenes/`、`chapters/`、`snapshots/`、`.transactions/`）。
 - **固定初始剧本基线**：`backend/fixtures/initial/`，供测试与离线脚本使用，不参与运行时读写。
-- **Schema 版本提示（2026-12-05）**：世界 / 场景职责重构不向后兼容旧的 `world.json` 与 `scenes/*.json`（`objective_world`、`dynamic_state`、`state_diff.key_items/character_status`）。升级后若启动报“存档校验失败”，请先备份 `backend/data/`，再按下方方式一重置。
+- **Schema 版本提示（2026-12-05）**：世界 / 场景职责重构与传闻生命周期不向后兼容旧的 `world.json` 与 `scenes/*.json`（`objective_world`、`dynamic_state`、`state_diff.key_items/character_status`、字符串形式的 `public_rumors` / `aftermath.public_rumors`）。升级后若启动报“存档校验失败”，请先备份 `backend/data/`，再按下方方式一重置。
 - 单文件写入为 `.tmp` + `os.replace` 原子替换；`next_turn / settle / timeskip / inject` 的多文件变更由 `StateManager.commit()` 以事务提交（先备份、再写 COMMITTED、崩溃后启动时自动回滚）。
 - `GET /api/world` 与作家室读取使用一致性读快照，不会读到“角色已更新、场景未更新”的半提交状态。
 - 备份 / 回滚直接使用 Git 或复制目录即可，无需数据库。

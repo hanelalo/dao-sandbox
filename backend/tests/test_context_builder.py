@@ -7,7 +7,7 @@ import pytest
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.schemas.character import Character
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
-from app.schemas.world import World
+from app.schemas.world import RumorItem, World
 
 
 def _joined(messages: list[dict[str, str]]) -> str:
@@ -480,7 +480,14 @@ def test_public_rumor_secret_keyword_is_not_implicitly_allowed(
     scene: Scene,
 ) -> None:
     poisoned_world = world.model_copy(deep=True)
-    poisoned_world.macro_state.public_rumors.append("石室其实是养蛊场。")
+    poisoned_world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_poison",
+            content="石室其实是养蛊场。",
+            created_day=1,
+            expires_day=15,
+        )
+    )
 
     with pytest.raises(ContextIsolationError, match="场景设定"):
         context_builder.build_character_messages(
@@ -497,7 +504,14 @@ def test_public_rumor_opportunity_name_is_allowed(
     scene: Scene,
 ) -> None:
     public_world = world.model_copy(deep=True)
-    public_world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
+    public_world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_opportunity",
+            content="有人看见残缺剑意石碑。",
+            created_day=1,
+            expires_day=15,
+        )
+    )
 
     messages = context_builder.build_character_messages(
         public_world,
@@ -505,6 +519,27 @@ def test_public_rumor_opportunity_name_is_allowed(
         scene,
     )
     assert "有人看见残缺剑意石碑" in _joined(messages)
+
+
+def test_expired_public_rumor_is_not_injected_into_character_context(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+    scene: Scene,
+) -> None:
+    later_world = world.model_copy(deep=True)
+    later_world.clock.current_day = 20
+
+    messages = context_builder.build_character_messages(
+        later_world,
+        characters["char_lin"],
+        scene,
+    )
+    joined = _joined(messages)
+
+    # rumor_001 第 15 天到期，rumor_002 第 30 天到期。
+    assert "三日前落日山脉剑气冲霄" not in joined
+    assert "青云宗已派内门精英封锁落日谷" in joined
 
 
 def test_unrevealed_opportunity_name_in_history_is_blocked(

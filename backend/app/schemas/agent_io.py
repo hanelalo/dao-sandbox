@@ -13,9 +13,11 @@ from app.schemas.common import (
     ClockId,
     NonEmptyStr,
     OpportunityId,
+    RumorId,
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.world import RumorProposal
 
 
 def _validate_character_id_keys(keys: object, field_name: str) -> None:
@@ -176,22 +178,32 @@ class AftermathSummaryOutput(StrictModel):
 
 
 class PublicRumorsOutput(StrictModel):
-    """aftermath：仅基于公开历史的传闻生成结果。"""
+    """aftermath：仅基于公开历史的传闻生命周期建议。
 
-    public_rumors: list[NonEmptyStr] = Field(default_factory=list)
+    - `obsolete_rumor_ids`：因本场事件完结或被证伪而建议下架的旧传闻；
+    - `new_rumors`：本场引发的新传闻草案（含建议保质期 `ttl_days`）。
+    """
+
+    obsolete_rumor_ids: list[RumorId] = Field(default_factory=list)
+    new_rumors: list[RumorProposal] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_rumors(self) -> PublicRumorsOutput:
-        if len(self.public_rumors) != len(set(self.public_rumors)):
-            raise ValueError("public_rumors 中存在重复传闻")
+        ids = self.obsolete_rumor_ids
+        if len(ids) != len(set(ids)):
+            raise ValueError("obsolete_rumor_ids 中存在重复传闻 ID")
+        contents = [rumor.content for rumor in self.new_rumors]
+        if len(contents) != len(set(contents)):
+            raise ValueError("new_rumors 中存在重复传闻")
         return self
 
 
 class AftermathOutput(StrictModel):
-    """settle：战后余波单（世界公开传闻 + 角色代价备注）。"""
+    """settle：战后余波单（传闻下架/新增建议 + 角色代价备注）。"""
 
     summary: NonEmptyStr
-    public_rumors: list[NonEmptyStr] = Field(default_factory=list)
+    obsolete_rumor_ids: list[RumorId] = Field(default_factory=list)
+    new_rumors: list[RumorProposal] = Field(default_factory=list)
     character_notes: list[AftermathCharacterNote] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -199,8 +211,12 @@ class AftermathOutput(StrictModel):
         ids = [note.character_id for note in self.character_notes]
         if len(ids) != len(set(ids)):
             raise ValueError("character_notes 中存在重复角色")
-        if len(self.public_rumors) != len(set(self.public_rumors)):
-            raise ValueError("public_rumors 中存在重复传闻")
+        obsolete = self.obsolete_rumor_ids
+        if len(obsolete) != len(set(obsolete)):
+            raise ValueError("obsolete_rumor_ids 中存在重复传闻 ID")
+        contents = [rumor.content for rumor in self.new_rumors]
+        if len(contents) != len(set(contents)):
+            raise ValueError("new_rumors 中存在重复传闻")
         return self
 
 

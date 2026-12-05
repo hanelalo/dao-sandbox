@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping, Sequence
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
@@ -9,7 +10,7 @@ from app.core.state_manager import StateManager
 from app.schemas.agent_io import RefereeStateDiff, RelationshipUpdate
 from app.schemas.character import Character
 from app.schemas.scene import Scene
-from app.schemas.world import World
+from app.schemas.world import DEFAULT_RUMOR_TTL_DAYS, RumorItem, World
 from app.services.errors import (
     InvalidOperationError,
     OperationConflictError,
@@ -267,7 +268,7 @@ def apply_referee_state_diff(
     - `inventory_add` 会去重追加，`inventory_remove` 必须真实持有；
     - `ticking_clocks` 只能调整本场已有倒计时的剩余小时数；
     - `scene_local_state` 浅合并进当前场景；
-    - `new_public_rumors` 去重写入天下公告板。
+    - `new_public_rumors` 转为带默认保质期的 `RumorItem` 写入天下公告板。
     """
     participant_set = set(scene.participants)
     updated_world = world.model_copy(deep=True)
@@ -314,8 +315,21 @@ def apply_referee_state_diff(
             )
         clock.remaining_hours = remaining_hours
 
-    for rumor in diff.new_public_rumors:
-        if rumor not in updated_world.macro_state.public_rumors:
-            updated_world.macro_state.public_rumors.append(rumor)
+    existing_contents = {
+        rumor.content for rumor in updated_world.macro_state.public_rumors
+    }
+    current_day = updated_world.clock.current_day
+    for content in diff.new_public_rumors:
+        if content in existing_contents:
+            continue
+        updated_world.macro_state.public_rumors.append(
+            RumorItem(
+                id=f"rumor_{uuid.uuid4().hex[:8]}",
+                content=content,
+                created_day=current_day,
+                expires_day=current_day + DEFAULT_RUMOR_TTL_DAYS,
+            )
+        )
+        existing_contents.add(content)
 
     return updated_world, updated_characters, updated_scene

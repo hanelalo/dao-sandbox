@@ -264,11 +264,13 @@ class WriterService:
             if own_notes:
                 lines.append(f"【你付出的代价】{'；'.join(own_notes)}")
         # 只有用户通过 PATCH /api/world 确认过的传闻才进入成文素材。
-        confirmed = set(world.macro_state.public_rumors)
+        confirmed = {
+            rumor.content for rumor in world.macro_state.public_rumors
+        }
         rumors = [
-            rumor
-            for rumor in aftermath.public_rumors
-            if rumor in confirmed
+            proposal.content
+            for proposal in aftermath.new_rumors
+            if proposal.content in confirmed
         ]
         if rumors:
             lines.append("【公开传闻】")

@@ -156,9 +156,11 @@ async def _settle_and_approve(
     print(f"[余波综述] {settlement.aftermath.summary}")
     for note in settlement.aftermath.character_notes:
         print(f"  - {note.character_id}：{note.note}")
-    print("[公开传闻]")
-    for rumor in settlement.aftermath.public_rumors:
-        print(f"  - {rumor}")
+    print("[公开传闻建议]")
+    for rumor_id in settlement.aftermath.obsolete_rumor_ids:
+        print(f"  下架：{rumor_id}")
+    for proposal in settlement.aftermath.new_rumors:
+        print(f"  新增（{proposal.ttl_days} 天）：{proposal.content}")
 
     print("[蜕变建议]")
     for character_id, proposal in settlement.evolution_proposals.items():
@@ -273,7 +275,7 @@ async def run(
                     "石室中央石台上放着一只玉瓶，三人同时抵达；"
                     "西北角落立着一块落满灰尘的焦黑残碑。"
                 ),
-                override_rules="秘境内传音符失效；灵力消耗加倍。",
+                override_rules="秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
                 hidden_truth=(
                     "落日秘境是上古剑修设下的养蛊场："
                     "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"

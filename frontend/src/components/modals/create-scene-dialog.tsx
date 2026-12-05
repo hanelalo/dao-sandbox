@@ -201,7 +201,7 @@ export function CreateSceneDialog() {
     setConflict(
       '石室中央石台上放着一只玉瓶（筑基丹），西北角落立着一块落满灰尘的焦黑残碑；三人同时抵达，大门正缓慢渗入毒瘴。',
     )
-    setRules('秘境内传音符失效；灵力消耗加倍。')
+    setRules('秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。')
     setHiddenTruth(
       '落日秘境并非善意传承，而是上古剑修设下的养蛊场：' +
         '1. 石室中央的【筑基丹】表面涂有无色慢性散功毒，服用后会灵力紊乱；' +
@@ -467,7 +467,7 @@ export function CreateSceneDialog() {
                   id="scene-rules"
                   value={rules}
                   onChange={(event) => setRules(event.target.value)}
-                  placeholder="例：秘境内传音符失效；灵力消耗加倍。"
+                  placeholder="例：秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。"
                   className="min-h-[52px]"
                 />
               </div>

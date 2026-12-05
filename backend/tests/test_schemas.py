@@ -19,7 +19,7 @@ from app.schemas.agent_io import (
 )
 from app.schemas.character import Character
 from app.schemas.scene import Scene
-from app.schemas.world import World
+from app.schemas.world import RumorItem, World
 
 SAMPLE_SCENE = {
     "scene_id": "scene_001",
@@ -28,7 +28,7 @@ SAMPLE_SCENE = {
     "location": "秘境石室",
     "participants": ["char_lin", "char_zhao"],
     "initial_conflict": "石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴",
-    "override_rules": "秘境内传音符失效；灵力消耗加倍",
+    "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
     "hidden_truth": "石室中央的筑基丹涂有慢性散功毒；出口阵法只能承受两人。",
     "secret_keywords": ["散功毒", "传送阵"],
     "local_state": {
@@ -358,11 +358,74 @@ def test_scene_rejects_duplicate_triggered_opportunity() -> None:
 
 
 def test_aftermath_outputs_reject_duplicate_rumors() -> None:
-    with pytest.raises(ValidationError, match="public_rumors"):
-        AftermathOutput(summary="余波。", public_rumors=["传闻", "传闻"])
+    duplicate = [
+        {"content": "传闻", "ttl_days": 14},
+        {"content": "传闻", "ttl_days": 7},
+    ]
+    with pytest.raises(ValidationError, match="new_rumors"):
+        AftermathOutput(summary="余波。", new_rumors=duplicate)
 
-    with pytest.raises(ValidationError, match="public_rumors"):
-        PublicRumorsOutput(public_rumors=["传闻", "传闻"])
+    with pytest.raises(ValidationError, match="new_rumors"):
+        PublicRumorsOutput(new_rumors=duplicate)
+
+    with pytest.raises(ValidationError, match="obsolete_rumor_ids"):
+        PublicRumorsOutput(
+            obsolete_rumor_ids=["rumor_001", "rumor_001"],
+        )
+
+
+def test_rumor_proposal_defaults_to_fourteen_days() -> None:
+    output = PublicRumorsOutput(new_rumors=[{"content": "新传闻。"}])
+    assert output.new_rumors[0].ttl_days == 14
+
+
+def test_rumor_item_requires_lifecycle_days() -> None:
+    with pytest.raises(ValidationError, match="expires_day"):
+        RumorItem(
+            id="rumor_bad",
+            content="旧闻。",
+            created_day=10,
+            expires_day=9,
+        )
+
+    with pytest.raises(ValidationError):
+        RumorItem(
+            id="bad_id",
+            content="旧闻。",
+            created_day=1,
+            expires_day=2,
+        )
+
+
+def test_macro_state_rejects_duplicate_rumor_ids() -> None:
+    with pytest.raises(ValidationError, match="重复 id"):
+        World.model_validate(
+            {
+                "meta": {
+                    "title": "测试",
+                    "tone": "冷峻",
+                    "theme": "信任",
+                },
+                "world_rules": "低魔写实修仙界。",
+                "clock": {"current_day": 1, "time_desc": "第1天"},
+                "macro_state": {
+                    "public_rumors": [
+                        {
+                            "id": "rumor_dup",
+                            "content": "传闻甲。",
+                            "created_day": 1,
+                            "expires_day": 10,
+                        },
+                        {
+                            "id": "rumor_dup",
+                            "content": "传闻乙。",
+                            "created_day": 1,
+                            "expires_day": 10,
+                        },
+                    ]
+                },
+            }
+        )
 
 
 def test_scene_rejects_duplicate_ticking_clock_ids() -> None:

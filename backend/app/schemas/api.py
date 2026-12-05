@@ -45,7 +45,7 @@ def _deep_merge(base: Any, patch: Any) -> Any:
 
     Pydantic 的 `exclude_unset=True` 会递归剔除未提交的嵌套字段，
     因此顶层展开 `{**base, **updates}` 会让未提交的嵌套字段回落到默认值。
-    这里逐层合并，保证「只改传闻」不会清空地点、物品或倒计时。
+    这里逐层合并，保证「只改传闻」不会清空势力格局或宏观时钟。
     """
     if isinstance(base, dict) and isinstance(patch, dict):
         if not patch:

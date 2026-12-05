@@ -16,6 +16,7 @@ from app.schemas.agent_io import (
     ReflectionOutput,
 )
 from app.schemas.scene import Scene, SceneEvent
+from app.schemas.world import RumorItem
 from app.services.errors import (
     InvalidOperationError,
     OperationConflictError,
@@ -91,7 +92,13 @@ def _summary(messages: list[dict[str, str]]) -> AftermathSummaryOutput:
 def _rumors(messages: list[dict[str, str]]) -> PublicRumorsOutput:
     del messages
     return PublicRumorsOutput(
-        public_rumors=["秘境石室传出剑意余波，散修与青云宗弟子对峙。"]
+        obsolete_rumor_ids=[],
+        new_rumors=[
+            {
+                "content": "秘境石室传出剑意余波，散修与青云宗弟子对峙。",
+                "ttl_days": 14,
+            }
+        ],
     )
 
 
@@ -140,9 +147,10 @@ async def test_settle_applies_reflection_and_generates_proposals(
     assert result.scene.status == "SETTLED"
     assert result.scene.override_rules is None
     assert result.scene.aftermath is not None
-    assert result.aftermath.public_rumors == [
+    assert [proposal.content for proposal in result.aftermath.new_rumors] == [
         "秘境石室传出剑意余波，散修与青云宗弟子对峙。"
     ]
+    assert result.aftermath.obsolete_rumor_ids == []
     assert set(result.evolution_proposals) == {"char_lin", "char_zhao"}
     assert set(result.progression_proposals) == {"char_lin"}
     proposal = result.progression_proposals["char_lin"]
@@ -323,7 +331,9 @@ async def test_public_rumor_cannot_leak_hidden_truth(
 ) -> None:
     _save_scene(temp_state, scene)
     leaked = PublicRumorsOutput(
-        public_rumors=["石室其实是上古剑修设下的养蛊场。"]
+        new_rumors=[
+            {"content": "石室其实是上古剑修设下的养蛊场。", "ttl_days": 14}
+        ]
     )
     services, _ = _services(
         temp_state,
@@ -383,7 +393,9 @@ async def test_public_rumor_cannot_repeat_private_event(
     scene: Scene,
 ) -> None:
     _save_scene(temp_state, scene)
-    leaked = PublicRumorsOutput(public_rumors=["小女子只求活命"])
+    leaked = PublicRumorsOutput(
+        new_rumors=[{"content": "小女子只求活命", "ttl_days": 14}]
+    )
     services, _ = _services(
         temp_state,
         _handlers(rumors=leaked),
@@ -437,7 +449,14 @@ async def test_settle_allows_globally_public_opportunity_name(
     scene: Scene,
 ) -> None:
     world = temp_state.load_world()
-    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_opportunity",
+            content="有人看见残缺剑意石碑。",
+            created_day=1,
+            expires_day=30,
+        )
+    )
     temp_state.save_world(world)
     _save_scene(temp_state, scene)
     services, _ = _services(temp_state, _handlers())
@@ -528,13 +547,61 @@ async def test_aftermath_filters_duplicate_rumors(
     _save_scene(temp_state, scene)
     existing = "秘境石室传出剑意余波，散修与青云宗弟子对峙。"
     world = temp_state.load_world()
-    world.macro_state.public_rumors.append(existing)
+    world.macro_state.public_rumors.append(
+        RumorItem(
+            id="rumor_existing",
+            content=existing,
+            created_day=1,
+            expires_day=30,
+        )
+    )
     temp_state.save_world(world)
     services, _ = _services(temp_state, _handlers())
 
     result = await services.settle.settle(scene.scene_id)
 
-    assert result.aftermath.public_rumors == []
+    assert result.aftermath.new_rumors == []
+
+
+async def test_settle_suggests_obsolete_and_new_rumors(
+    temp_state: StateManager,
+    scene: Scene,
+) -> None:
+    _save_scene(temp_state, scene)
+
+    def lifecycle_rumors(messages: list[dict[str, str]]) -> PublicRumorsOutput:
+        prompt = messages[0]["content"]
+        assert "rumor_001｜三日前落日山脉剑气冲霄" in prompt
+        assert "rumor_002｜青云宗已派内门精英封锁落日谷" in prompt
+        return PublicRumorsOutput(
+            obsolete_rumor_ids=["rumor_001", "rumor_ghost"],
+            new_rumors=[
+                {"content": "秘境崩塌，只有两人逃出落日谷。", "ttl_days": 7},
+                {
+                    "content": "青云宗已派内门精英封锁落日谷，严禁散修靠近。",
+                    "ttl_days": 14,
+                },
+            ],
+        )
+
+    services, _ = _services(
+        temp_state,
+        _handlers(rumors=lifecycle_rumors),
+    )
+
+    result = await services.settle.settle(scene.scene_id)
+
+    # 模型编造的旧 ID 被丢弃；与现存传闻重复的新传闻也不会重复上架。
+    assert result.aftermath.obsolete_rumor_ids == ["rumor_001"]
+    assert [
+        (proposal.content, proposal.ttl_days)
+        for proposal in result.aftermath.new_rumors
+    ] == [("秘境崩塌，只有两人逃出落日谷。", 7)]
+    # settle 仍不直接改世界，等待作者在前端确认。
+    assert [
+        rumor.id
+        for rumor in temp_state.load_world().macro_state.public_rumors
+    ] == ["rumor_001", "rumor_002"]
 
 
 async def test_settled_scene_cannot_settle_again(
