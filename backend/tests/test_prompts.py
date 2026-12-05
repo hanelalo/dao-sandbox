@@ -88,6 +88,7 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
         hidden_truth=world.objective_world.hidden_truth,
         dynamic_state=world.dynamic_state.model_dump(mode="json"),
         hidden_opportunities=[opportunity.model_dump(mode="json")],
+        triggered_opportunity_ids=["opp_0"],
         override_rules="秘境内传音符失效；灵力消耗加倍。",
         visible_history="林渊后退半步。",
         character_status={
@@ -106,6 +107,9 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
     assert "character_status" in text
     assert "左臂剑伤" in text
     assert "秘境内传音符失效" in text
+    assert "本场已触发的机缘 ID" in text
+    assert "opp_0" in text
+    assert "不得再次触发" in text
 
 
 def test_reflection_prompt_demands_cognitive_update_not_profile(

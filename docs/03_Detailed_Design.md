@@ -296,6 +296,7 @@ def atomic_save_json(filepath: Path, data: dict):
 6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。
 7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。`GET /api/world` 与作家读取不持锁（单机 V1 可接受）。
 8. **副本倒计时**：V1 统一由 `world.clock.ticking_clocks` 管理；创建场景暂不新增独立 countdown 字段（M2 明确不做）。
+9. **重复触发降级**：裁判 Prompt 会收到本场已触发的机缘 ID；若模型仍重复返回同一 ID，服务层记 warning 并把本轮的 `triggered_opportunity_id` 降级为 `null`，叙事照常落盘但不重复记录机缘；不属于本场的未知 ID 仍返回 422。后续叙事白名单会放行已触发机缘的名称、触发条件与奖励，以保证叙事连续；这是兼容真实模型复述规则文案的权衡。
 
 ## 5. 核心 Jinja2 Prompt 模板
 

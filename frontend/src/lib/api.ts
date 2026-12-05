@@ -17,7 +17,7 @@ import type {
 
 const RAW_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
-  'http://localhost:8000'
+  'http://localhost:9000'
 
 export const API_BASE = RAW_BASE.replace(/\/+$/, '')
 

@@ -755,10 +755,21 @@ async def test_hidden_opportunity_cannot_trigger_twice(
     )
     temp_state.save_scene(scene)
 
-    with pytest.raises(InvalidOperationError, match="重复触发"):
-        await _collect(
-            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
-        )
+    # 模型重复“触发”同一机缘时，本轮仍可落盘，但不得再次写入 ID：
+    # 已触发事实只能保留一次，后续同物象描写按普通叙事处理。
+    events = await _collect(
+        services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+    )
+    assert events[-1].name == "turn_done"
+
+    stored = temp_state.load_scene(scene.scene_id)
+    triggered = [
+        event
+        for event in stored.events
+        if event.triggered_opportunity_id == "opp_1"
+    ]
+    assert len(triggered) == 1
+    assert stored.events[-1].triggered_opportunity_id is None
 
 
 async def test_triggered_opportunity_must_belong_to_scene(

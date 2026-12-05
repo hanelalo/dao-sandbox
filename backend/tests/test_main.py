@@ -32,10 +32,13 @@ async def test_cors_allows_local_frontend() -> None:
         response = await client.options(
             "/api/health",
             headers={
-                "Origin": "http://localhost:3000",
+                "Origin": "http://localhost:9001",
                 "Access-Control-Request-Method": "GET",
             },
         )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert (
+        response.headers["access-control-allow-origin"]
+        == "http://localhost:9001"
+    )

@@ -21,11 +21,11 @@ from app.services.runtime import Services, build_services
 
 APP_VERSION = "1.0.0"
 
+# 端口池 9000~9002：默认后端 9000、前端 9001，可用 start.sh 环境变量覆盖。
 ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+    f"http://{host}:{port}"
+    for host in ("localhost", "127.0.0.1")
+    for port in (9000, 9001, 9002)
 ]
 
 logger = logging.getLogger(__name__)

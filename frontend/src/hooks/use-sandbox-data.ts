@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import { useSandboxStore } from '@/store/sandbox-store'
 
 const BOOT_HINT =
-  '无法连接 FastAPI 后端。请先在 backend/ 下运行：uvicorn app.main:app --reload --port 8000'
+  '无法连接 FastAPI 后端。请先在 backend/ 下运行：uvicorn app.main:app --reload --port 9000'
 
 export function useSandboxData() {
   const hydrate = useSandboxStore((state) => state.hydrate)

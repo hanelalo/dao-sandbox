@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -31,6 +32,8 @@ from app.services.guards import (
     validate_visible_to,
 )
 from app.services.scene_locks import SceneLocks
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -180,6 +183,10 @@ class StageService:
             )
 
             referee = await self._resolve(world, actor, action, scene, characters)
+            # 真实模型偶尔会反复“触发”同一机缘。重复触发不改变已发生的事实，
+            # 将其降级为普通叙事，避免一轮可玩的戏因模型措辞而整轮失败；
+            # 未知 ID 仍由 validate_triggered_opportunity 硬性拒绝。
+            referee = self._normalize_repeat_opportunity(scene, referee)
             validate_triggered_opportunity(
                 scene, referee.triggered_opportunity_id
             )
@@ -345,6 +352,11 @@ class StageService:
                 opportunity.model_dump(mode="json")
                 for opportunity in scene.hidden_opportunities
             ],
+            triggered_opportunity_ids=[
+                event.triggered_opportunity_id
+                for event in scene.events
+                if event.triggered_opportunity_id is not None
+            ],
             override_rules=scene.override_rules or "无",
             character_status={
                 character_id: characters[character_id].status.model_dump(
@@ -410,11 +422,20 @@ class StageService:
         action: CharacterActionOutput,
         referee: RefereeOutput,
     ) -> None:
+        # 已经被本场广播触发的机缘，其名称/细节已经是公开线索；裁判可以
+        # 在后续叙事中继续引用，但不能因此再次写入 triggered_opportunity_id。
+        # 放行 trigger_condition / reward 是为了让降级轮叙事保持连续；
+        # 规则文案可能略显“裁判腔”，这是接受的权衡。
         allowed: list[str] = [
             *self._context.revealed_event_phrases(
                 scene,
                 broadcast_only=True,
-            )
+            ),
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                broadcast_only=True,
+                include_details=True,
+            ),
         ]
         if referee.triggered_opportunity_id is not None:
             opportunity = scene.opportunity(referee.triggered_opportunity_id)
@@ -451,6 +472,29 @@ class StageService:
                 forbidden_private_thoughts=forbidden,
                 location=f"裁判 {label}",
             )
+
+    @staticmethod
+    def _normalize_repeat_opportunity(
+        scene: Scene,
+        referee: RefereeOutput,
+    ) -> RefereeOutput:
+        opportunity_id = referee.triggered_opportunity_id
+        if opportunity_id is None:
+            return referee
+        repeated = any(
+            event.triggered_opportunity_id == opportunity_id
+            for event in scene.events
+        )
+        if not repeated:
+            return referee
+        logger.warning(
+            "裁判重复触发已触发的机缘 %s（场景 %s），本轮按普通行动处理",
+            opportunity_id,
+            scene.scene_id,
+        )
+        return referee.model_copy(
+            update={"triggered_opportunity_id": None}
+        )
 
     @staticmethod
     def _normalize_reveals(

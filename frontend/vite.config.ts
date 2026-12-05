@@ -5,8 +5,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   server: {
-    port: 3000,
-    // 后端 CORS 只放行 3000/5173；端口被占时直接失败，避免静默换端口。
+    port: 9001,
+    // 后端 CORS 已放行 9000~9002；端口被占时直接失败，避免静默换端口。
     strictPort: true,
   },
   resolve: {

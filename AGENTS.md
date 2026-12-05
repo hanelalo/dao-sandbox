@@ -15,7 +15,7 @@
 - **Backend**：`Python 3.11+`、`FastAPI`、`Pydantic v2`、`Jinja2`、`openai`（AsyncOpenAI 客户端）。
 - **Storage**：**纯本地 JSON / Markdown 文件存储**（位于 `backend/data/`），严禁引入 SQLite、PostgreSQL、Redis 或任何向量库。仅 `StateManager` 允许读写 `data/` 文件。
 - **Frontend**：**`TanStack Start` + `shadcn/ui` + `Tailwind CSS`**（TypeScript strict）。
-  - **架构边界**：TanStack Start 仅作为前端应用层使用（文件路由 + 客户端状态管理 + UI 渲染），**严禁**在 TanStack Server Functions 中编写文件读写或 LLM 调用；所有数据交互统一请求 FastAPI（`http://localhost:8000/api/...`）。
+  - **架构边界**：TanStack Start 仅作为前端应用层使用（文件路由 + 客户端状态管理 + UI 渲染），**严禁**在 TanStack Server Functions 中编写文件读写或 LLM 调用；所有数据交互统一请求 FastAPI（`http://localhost:9000/api/...`）。
   - UI 组件优先基于 `shadcn/ui` 构建（Drawer、Dialog、Tabs、Badge、Toast 等），保持三栏工作台克制质感。
 
 ## 3. 不可违背的工程红线
@@ -36,10 +36,11 @@
    - 前端自动播放期间点击“暂停”或“投放天道事件”，必须等待当前轮 `turn_done` 落盘后再执行后续操作，避免状态写冲突。
 
 ## 4. 常用开发与验证命令
+- **一键启动 / 停止**（在仓库根目录执行）：`./start.sh`（前台一起启停）；`./start.sh start|stop|status [all|backend|frontend]` 支持后台一起或单独管理前后端。端口默认后端 `9000`、前端 `9001`，可用 `BACKEND_PORT` / `FRONTEND_PORT` 在 `9000~9002` 内覆盖。
 - **后端**（在 `backend/` 下执行）：
   - 运行测试：`pytest -v`（测试必须使用 `tmp_path` 临时目录，不污染 `backend/data/` 存档）
   - 静态检查：`ruff check app tests`；`mypy`
-  - 启动服务：`uvicorn app.main:app --reload --port 8000`
+  - 启动服务：`uvicorn app.main:app --reload --port 9000`
 - **前端**（在 `frontend/` 下执行）：
   - 类型检查与构建：`npm run build`
   - 启动开发服务器：`npm run dev`
