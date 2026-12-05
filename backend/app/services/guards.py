@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.state_manager import StateManager
 from app.schemas.agent_io import RefereeStateDiff, RelationshipUpdate
 from app.schemas.character import Character
@@ -129,6 +130,93 @@ def validate_evolution_targets(
         )
         result.append(character_id)
     return result
+
+
+def _hidden_names(scenes: Sequence[Scene]) -> list[str]:
+    result: list[str] = []
+    for scene in scenes:
+        for opportunity in scene.hidden_opportunities:
+            cleaned = opportunity.name.strip()
+            if cleaned and cleaned not in result:
+                result.append(cleaned)
+    return result
+
+
+def _private_thoughts(
+    context: ContextBuilder,
+    scenes: Sequence[Scene],
+    *,
+    exclude_character_id: str | None = None,
+) -> list[str]:
+    result: list[str] = []
+    for scene in scenes:
+        for thought in context.other_private_thoughts(
+            scene,
+            exclude_character_id=exclude_character_id,
+        ):
+            cleaned = thought.strip()
+            if cleaned and cleaned not in result:
+                result.append(cleaned)
+    return result
+
+
+def validate_scene_setup(
+    context: ContextBuilder,
+    state: StateManager,
+    world: World,
+    scene: Scene,
+) -> None:
+    """建场时拒绝会进入角色上下文的秘密或他人内心。"""
+    existing = state.list_scenes()
+    try:
+        context.assert_scene_setup_safe(
+            world,
+            scene,
+            forbidden_private_thoughts=_private_thoughts(context, existing),
+            extra_secret_phrases=_hidden_names(existing),
+        )
+    except ContextIsolationError as exc:
+        raise InvalidOperationError(str(exc)) from exc
+
+
+def validate_world_visible_fields(
+    context: ContextBuilder,
+    state: StateManager,
+    world: World,
+) -> None:
+    """世界 PATCH / PUT 时拒绝会进入角色上下文的秘密或他人内心。"""
+    scenes = state.list_scenes()
+    try:
+        context.assert_world_visible_fields_safe(
+            world,
+            hidden_names=_hidden_names(scenes),
+            forbidden_private_thoughts=_private_thoughts(context, scenes),
+        )
+    except ContextIsolationError as exc:
+        raise InvalidOperationError(str(exc)) from exc
+
+
+def validate_character_visible_fields(
+    context: ContextBuilder,
+    state: StateManager,
+    world: World,
+    character: Character,
+) -> None:
+    """X 光保存时拒绝会进入该角色上下文的秘密或他人内心。"""
+    scenes = state.list_scenes()
+    try:
+        context.assert_character_visible_fields_safe(
+            world,
+            character,
+            hidden_names=_hidden_names(scenes),
+            forbidden_private_thoughts=_private_thoughts(
+                context,
+                scenes,
+                exclude_character_id=character.id,
+            ),
+        )
+    except ContextIsolationError as exc:
+        raise InvalidOperationError(str(exc)) from exc
 
 
 def apply_referee_state_diff(

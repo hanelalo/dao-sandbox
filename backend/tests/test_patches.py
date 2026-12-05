@@ -35,3 +35,18 @@ def test_character_patch_empty_relationships_clears_only_that_field(
     assert updated.relationships == {}
     assert updated.evolving_profile == lin.evolving_profile
     assert updated.progression == lin.progression
+
+
+def test_character_patch_removes_only_named_relationship(
+    characters: dict[str, Character],
+) -> None:
+    lin = characters["char_lin"]
+    patch = CharacterPatch.model_validate(
+        {"relationship_removals": ["char_su"]}
+    )
+
+    updated = patch.apply(lin)
+
+    assert "char_su" not in updated.relationships
+    assert updated.relationships["char_zhao"] == lin.relationships["char_zhao"]
+    assert updated.private_memory == lin.private_memory

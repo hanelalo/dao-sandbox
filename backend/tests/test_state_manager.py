@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.state_manager import StateError, StateManager
+from app.core.state_manager import StateError, StateManager, StateWrites
 from app.schemas.character import Character, ImmutableCore
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline, TimelineEntry
@@ -29,6 +29,211 @@ def test_initial_data_loads_through_state_manager(data_dir: Path) -> None:
         "char_zhao",
         "char_su",
     }
+
+
+def _scene_for_transaction() -> Scene:
+    return Scene(
+        scene_id="scene_tx",
+        mode="NORMAL",
+        location="事务石室",
+        participants=["char_lin", "char_zhao"],
+        initial_conflict="两人同时踏入石室。",
+    )
+
+
+def test_commit_writes_multiple_files_as_one_transaction(
+    tmp_path: Path,
+    world: World,
+    characters: dict[str, Character],
+) -> None:
+    manager = StateManager(tmp_path)
+    manager.save_world(world)
+    lin = characters["char_lin"]
+    manager.save_character(lin)
+
+    updated_world = world.model_copy(deep=True)
+    updated_world.meta.title = "事务标题"
+    updated_lin = lin.model_copy(deep=True)
+    updated_lin.location = "事务地点"
+
+    manager.commit(
+        StateWrites(
+            world=updated_world,
+            characters=[updated_lin],
+            scene=_scene_for_transaction(),
+        )
+    )
+
+    assert manager.load_world().meta.title == "事务标题"
+    assert manager.load_character("char_lin").location == "事务地点"
+    assert manager.load_scene("scene_tx") == _scene_for_transaction()
+    assert not manager.transactions_dir.exists()
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_commit_rolls_back_partial_multi_file_write(
+    tmp_path: Path,
+    world: World,
+    characters: dict[str, Character],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager = StateManager(tmp_path)
+    manager.save_world(world)
+    lin = characters["char_lin"]
+    manager.save_character(lin)
+    original_world = manager.world_path.read_text(encoding="utf-8")
+    original_lin = manager.character_path("char_lin").read_text(encoding="utf-8")
+
+    updated_world = world.model_copy(deep=True)
+    updated_world.meta.title = "不应落盘"
+    updated_lin = lin.model_copy(deep=True)
+    updated_lin.location = "不应落盘"
+
+    original_write = StateManager._atomic_write_json
+    calls = {"count": 0}
+
+    def flaky_write(path: Path, payload: object) -> None:
+        calls["count"] += 1
+        # 第 1 次是 PENDING manifest，第 2 次写 world，第 3 次写角色时失败。
+        if calls["count"] == 3:
+            raise OSError("simulated mid-commit failure")
+        original_write(path, payload)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(
+        StateManager,
+        "_atomic_write_json",
+        staticmethod(flaky_write),
+    )
+
+    with pytest.raises(OSError, match="mid-commit"):
+        manager.commit(
+            StateWrites(
+                world=updated_world,
+                characters=[updated_lin],
+                scene=_scene_for_transaction(),
+            )
+        )
+
+    assert manager.world_path.read_text(encoding="utf-8") == original_world
+    assert (
+        manager.character_path("char_lin").read_text(encoding="utf-8")
+        == original_lin
+    )
+    assert not manager.scene_path("scene_tx").exists()
+    assert not manager.transactions_dir.exists()
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_pending_journal_is_rolled_back_on_next_open(
+    tmp_path: Path,
+    world: World,
+    characters: dict[str, Character],
+) -> None:
+    manager = StateManager(tmp_path)
+    manager.save_world(world)
+    lin = characters["char_lin"]
+    manager.save_character(lin)
+    original_world = manager.world_path.read_bytes()
+    original_lin = manager.character_path("char_lin").read_bytes()
+
+    tx_dir = manager.transactions_dir / "tx_crash"
+    backup_dir = tx_dir / "backup"
+    backup_dir.mkdir(parents=True)
+    (backup_dir / "world.json").write_bytes(original_world)
+    (backup_dir / "characters").mkdir()
+    (backup_dir / "characters" / "char_lin.json").write_bytes(original_lin)
+    manifest = {
+        "state": "PENDING",
+        "entries": [
+            {
+                "path": "world.json",
+                "existed": True,
+                "backup": ".transactions/tx_crash/backup/world.json",
+            },
+            {
+                "path": "characters/char_lin.json",
+                "existed": True,
+                "backup": (
+                    ".transactions/tx_crash/backup/characters/char_lin.json"
+                ),
+            },
+            {
+                "path": "scenes/scene_crash.json",
+                "existed": False,
+                "backup": None,
+            },
+        ],
+    }
+    (tx_dir / "manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+
+    # 模拟 apply 到一半：world 已改写、新场景文件已出现。
+    partial_world = world.model_copy(deep=True)
+    partial_world.meta.title = "半提交"
+    manager.save_world(partial_world)
+    scene = Scene(
+        scene_id="scene_crash",
+        mode="NORMAL",
+        location="半提交",
+        participants=["char_lin"],
+        initial_conflict="半提交",
+    )
+    manager.scene_path("scene_crash").parent.mkdir(parents=True, exist_ok=True)
+    manager.scene_path("scene_crash").write_text(
+        json.dumps(scene.model_dump(mode="json")),
+        encoding="utf-8",
+    )
+
+    recovered = StateManager(tmp_path)
+
+    assert recovered.load_world().meta.title == world.meta.title
+    assert recovered.load_character("char_lin") == lin
+    assert not recovered.scene_path("scene_crash").exists()
+    assert not recovered.transactions_dir.exists()
+
+
+def test_committed_journal_is_cleaned_without_rollback(
+    tmp_path: Path,
+    world: World,
+) -> None:
+    manager = StateManager(tmp_path)
+    manager.save_world(world)
+    tx_dir = manager.transactions_dir / "tx_committed"
+    tx_dir.mkdir(parents=True)
+    (tx_dir / "manifest.json").write_text(
+        json.dumps({"state": "COMMITTED", "entries": []}),
+        encoding="utf-8",
+    )
+
+    StateManager(tmp_path)
+
+    assert not tx_dir.exists()
+    assert not manager.transactions_dir.exists()
+
+
+def test_commit_rejects_immutable_core_change(
+    tmp_path: Path,
+    characters: dict[str, Character],
+) -> None:
+    manager = StateManager(tmp_path)
+    lin = characters["char_lin"]
+    manager.save_character(lin)
+    changed = lin.model_copy(
+        update={
+            "immutable_core": ImmutableCore(
+                name="林渊·改",
+                origin=lin.immutable_core.origin,
+                core_obsession=lin.immutable_core.core_obsession,
+            )
+        }
+    )
+
+    with pytest.raises(StateError, match="immutable_core"):
+        manager.commit(StateWrites(characters=[changed]))
+
+    assert manager.load_character("char_lin").immutable_core == lin.immutable_core
 
 
 def test_world_roundtrip_without_tmp_residue(tmp_path: Path, world: World) -> None:

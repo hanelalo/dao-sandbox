@@ -34,40 +34,43 @@ class WriterService:
         if len(request.scene_ids) != len(set(request.scene_ids)):
             raise InvalidOperationError("scene_ids 中存在重复场景")
 
-        scenes = [
-            load_scene_or_404(self._state, scene_id)
-            for scene_id in request.scene_ids
-        ]
-        for scene in scenes:
-            if scene.status != "SETTLED":
-                raise InvalidOperationError(
-                    f"场景 {scene.scene_id} 尚未结算，不能进入成文"
-                )
-
-        pov_character = self._resolve_pov(request.pov_char_id, scenes)
-        world = self._state.load_world()
-        if pov_character is None:
-            reveal_phrases = [
-                phrase
-                for scene in scenes
-                for phrase in self._context.revealed_event_phrases(scene)
+        # 场景、世界与 POV 角色必须在同一个读快照里取，避免读到结算/快进的
+        # 半提交状态。LLM 调用前释放锁，不阻塞读接口。
+        with self._state.consistent_read():
+            scenes = [
+                load_scene_or_404(self._state, scene_id)
+                for scene_id in request.scene_ids
             ]
-        else:
-            reveal_phrases = [
-                *pov_character.revealed_phrases,
-                *[
+            for scene in scenes:
+                if scene.status != "SETTLED":
+                    raise InvalidOperationError(
+                        f"场景 {scene.scene_id} 尚未结算，不能进入成文"
+                    )
+
+            pov_character = self._resolve_pov(request.pov_char_id, scenes)
+            world = self._state.load_world()
+            if pov_character is None:
+                reveal_phrases = [
                     phrase
                     for scene in scenes
-                    for phrase in self._context.revealed_event_phrases(
-                        scene,
-                        character_id=pov_character.id,
-                    )
-                ],
-            ]
-        scenes_text = "\n\n".join(
-            self._scene_block(world, scene, pov_character)
-            for scene in scenes
-        )
+                    for phrase in self._context.revealed_event_phrases(scene)
+                ]
+            else:
+                reveal_phrases = [
+                    *pov_character.revealed_phrases,
+                    *[
+                        phrase
+                        for scene in scenes
+                        for phrase in self._context.revealed_event_phrases(
+                            scene,
+                            character_id=pov_character.id,
+                        )
+                    ],
+                ]
+            scenes_text = "\n\n".join(
+                self._scene_block(world, scene, pov_character)
+                for scene in scenes
+            )
         prompt = self._context.render(
             "writer_render.j2",
             tone=world.meta.tone,

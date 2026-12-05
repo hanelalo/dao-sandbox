@@ -10,7 +10,7 @@ from typing import Any
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
-from app.core.state_manager import StateManager
+from app.core.state_manager import StateManager, StateWrites
 from app.schemas.agent_io import (
     CharacterActionOutput,
     PickActorOutput,
@@ -28,6 +28,7 @@ from app.services.guards import (
     load_character_or_404,
     load_scene_or_404,
     select_actor,
+    validate_scene_setup,
     validate_triggered_opportunity,
     validate_visible_to,
 )
@@ -67,8 +68,21 @@ class StageService:
             character = load_character_or_404(self._state, character_id)
             ensure_alive(character, label="场景参与者")
 
+        active_scenes = [
+            existing
+            for existing in self._state.list_scenes()
+            if existing.status == "ACTIVE"
+        ]
+        if active_scenes:
+            raise OperationConflictError(
+                f"已有进行中的场景 {active_scenes[0].scene_id}，"
+                "请先喊卡结算后再开启新场景"
+            )
+
         scene_id = request.scene_id or f"scene_{uuid.uuid4().hex[:8]}"
         scene = request.to_scene(scene_id)
+        world = self._state.load_world()
+        validate_scene_setup(self._context, self._state, world, scene)
         try:
             self._state.create_scene(scene)
         except FileExistsError as exc:
@@ -113,6 +127,7 @@ class StageService:
                 visible_to=list(visible_to) if visible_to is not None else None,
                 revealed_phrases=reveals,
             )
+            updated_characters: dict[str, Character] = {}
             if reveals:
                 recipients = (
                     list(scene.participants)
@@ -127,9 +142,15 @@ class StageService:
                     for phrase in reveals:
                         if phrase not in character.revealed_phrases:
                             character.revealed_phrases.append(phrase)
-                    self._state.save_character(character)
+                    updated_characters[character.id] = character
             scene.events = [*scene.events, event]
-            self._state.save_scene(scene)
+            # 天道揭示与场景事件必须一起生效，避免只写入一半。
+            self._state.commit(
+                StateWrites(
+                    characters=list(updated_characters.values()),
+                    scene=scene,
+                )
+            )
             return event
 
     # ------------------------------------------------------------------ 推演
@@ -226,11 +247,14 @@ class StageService:
 
             scene.events = [*scene.events, event]
 
-            # 以下写入全部为同步原子操作，避免在落盘中途被取消产生半状态。
-            for character in updated_characters.values():
-                self._state.save_character(character)
-            self._state.save_world(updated_world)
-            self._state.save_scene(scene)
+            # 角色、世界与场景作为单个事务落盘；进程中途崩溃会回滚到本轮之前。
+            self._state.commit(
+                StateWrites(
+                    world=updated_world,
+                    characters=list(updated_characters.values()),
+                    scene=scene,
+                )
+            )
 
             payload = NextTurnPayload(
                 event=event,

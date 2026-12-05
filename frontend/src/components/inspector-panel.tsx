@@ -81,9 +81,14 @@ function toForm(character: Character): InspectorForm {
 
 function toPatch(form: InspectorForm, character: Character): CharacterPatch {
   const relationships: Record<string, Relationship> = {}
+  const relationshipRemovals: string[] = []
   for (const [id, relation] of Object.entries(form.relationships)) {
     const impression = relation.impression.trim()
-    if (impression.length === 0 && relation.trust === 0) continue
+    if (impression.length === 0 && relation.trust === 0) {
+      // 只删除原本存在的单个关系；不要误删其他标签页刚加入的关系。
+      if (character.relationships[id]) relationshipRemovals.push(id)
+      continue
+    }
     relationships[id] = {
       trust: relation.trust,
       impression: impression || '（尚未形成清晰印象）',
@@ -121,6 +126,7 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
       current_goal: form.goal.trim(),
     },
     relationships,
+    relationship_removals: relationshipRemovals,
     revealed_phrases: splitPhrases(form.revealedPhrases),
     private_memory: form.privateMemory
       .split(/\r?\n/)
@@ -626,6 +632,9 @@ function InspectorBody({
             <Link2 className="size-3" />
             关系网
           </div>
+          <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+            信任归零且印象留空，保存时会删除该条关系。
+          </p>
           {otherCharacters.map((other) => {
             const relation = form.relationships[other.id] ?? {
               trust: 0,

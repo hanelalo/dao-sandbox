@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 
 from app.core.context_builder import ContextBuilder
 from app.core.llm_gateway import LLMGateway
-from app.core.state_manager import StateManager
+from app.core.state_manager import StateManager, StateWrites
 from app.schemas.agent_io import DailyBriefOutput
 from app.schemas.api import TimeskipPayload
 from app.schemas.character import Character
@@ -120,11 +120,14 @@ class DailyService:
                 update={"entries": [*timeline.entries, entry]}
             )
 
-            # 同步落盘阶段，全程持有全局写锁，避免覆盖并发 PATCH。
-            for character in updated_characters.values():
-                self._state.save_character(character)
-            self._state.save_world(updated_world)
-            self._state.save_timeline(updated_timeline)
+            # 角色、世界与时间轴作为单个事务落盘；崩溃时不会重复累加经验。
+            self._state.commit(
+                StateWrites(
+                    world=updated_world,
+                    characters=list(updated_characters.values()),
+                    timeline=updated_timeline,
+                )
+            )
 
             return TimeskipPayload(
                 timeline_entry=entry,

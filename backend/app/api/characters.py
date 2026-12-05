@@ -7,7 +7,10 @@ from fastapi import APIRouter
 from app.api.deps import ServicesDep
 from app.schemas.api import CharacterPatch
 from app.schemas.character import Character
-from app.services.guards import load_character_or_404
+from app.services.guards import (
+    load_character_or_404,
+    validate_character_visible_fields,
+)
 
 router = APIRouter(prefix="/api", tags=["characters"])
 
@@ -21,6 +24,12 @@ async def patch_character(
     async with services.locks.write_lock():
         current = load_character_or_404(services.state, character_id)
         updated = patch.apply(current)
+        validate_character_visible_fields(
+            services.context,
+            services.state,
+            services.state.load_world(),
+            updated,
+        )
         allow_immutable_change = (
             patch.immutable_core is not None
             and patch.immutable_core != current.immutable_core

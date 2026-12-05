@@ -35,6 +35,7 @@ export function LeftPanel() {
 
   const locations = Object.entries(world?.dynamic_state.locations ?? {})
   const rumors = world?.dynamic_state.public_rumors ?? []
+  const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
 
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/55">
@@ -260,9 +261,21 @@ export function LeftPanel() {
           variant="default"
           className="w-full justify-start"
           onClick={() => openCreateScene()}
+          disabled={busy || hasActiveScene}
+          title={
+            busy
+              ? '当前有操作在进行，请稍后再开启新场景'
+              : hasActiveScene
+                ? '当前有进行中的场景，请先喊卡结算'
+                : undefined
+          }
         >
           <Plus className="size-3.5" />
-          开启新场景 / 副本
+          {busy
+            ? '操作进行中……'
+            : hasActiveScene
+              ? '进行中场景：先喊卡结算'
+              : '开启新场景 / 副本'}
         </Button>
         <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/40">
           角色档案由初始剧本定义，V1 通过 X 光抽屉即时微调。

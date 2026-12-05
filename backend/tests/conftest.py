@@ -14,7 +14,9 @@ from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
 from app.schemas.world import World
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DATA_DIR = BACKEND_DIR / "data"
+# 测试与离线脚本使用固定的初始剧本基线，绝不读取运行时的 backend/data/。
+# 这样正常游玩、快进或结算后，测试结果仍然稳定。
+DATA_DIR = BACKEND_DIR / "fixtures" / "initial"
 
 
 @pytest.fixture(scope="session")
@@ -45,7 +47,7 @@ def context_builder() -> ContextBuilder:
 
 @pytest.fixture
 def temp_state(tmp_path: Path, data_dir: Path) -> StateManager:
-    """把初始存档复制到 tmp_path，测试绝不触碰 backend/data。"""
+    """把固定初始基线复制到 tmp_path，测试绝不触碰 backend/data。"""
     target = tmp_path / "data"
     shutil.copytree(
         data_dir,

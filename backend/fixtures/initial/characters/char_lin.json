@@ -1,0 +1,49 @@
+{
+  "id": "char_lin",
+  "location": "秘境石室",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "immutable_core": {
+    "name": "林渊",
+    "origin": "边陲凡人村落出身，幼年村子被路过修士斗法余波夷为平地，靠捡尸踏入仙途",
+    "core_obsession": "绝不再像凡人时期那样，把生死交到别人手里"
+  },
+  "evolving_profile": {
+    "identity": "底层散修",
+    "temperament": "极度谨慎、多疑惜命、擅长示弱装蠢、睚眦必报",
+    "abilities": [
+      "基础敛息术（能隐藏部分修为波动）",
+      "实用派快剑（招式狠辣，专攻下三路）",
+      "基础阵法皮毛（能辨认残缺禁制）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "炼气后期（九层）",
+    "exp_progress": 100,
+    "bottleneck": {
+      "locked": true,
+      "requirement": "获得筑基丹，或经历一次生死边缘的剑意顿悟"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门弟子都是吃人不吐骨头的伪君子，筑基丹是底层散修唯一逆天改命的机会，但在绝对实力面前硬抢必死，必须借力打力。",
+    "current_goal": "在不与赵无极正面死磕的前提下，设法夺取筑基丹并活着离开秘境"
+  },
+  "relationships": {
+    "char_zhao": {
+      "trust": -40,
+      "impression": "青云宗内门精英，修为和法器都碾压我，傲慢但极度危险"
+    },
+    "char_su": {
+      "trust": -10,
+      "impression": "看似柔弱的小家族采药女，但能独自活到石室，绝对没表面那么简单"
+    }
+  },
+  "private_memory": [
+    "【第1天】我卡在炼气九层整整两年，寿元无多。听闻落日秘境开启，我避开青云宗封锁，从狗洞般的空间裂缝潜了进来。"
+  ]
+}

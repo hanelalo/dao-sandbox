@@ -249,13 +249,13 @@ async def test_state_diff_cannot_touch_non_participant(
             RefereeOutput: _referee(
                 state_diff=RefereeStateDiff(
                     character_status={
-                        "char_zhao": CharacterStatusChange(hp="重伤")
+                        "char_su": CharacterStatusChange(hp="重伤")
                     }
                 )
             ),
         },
     )
-    scene = _create_scene(services, participants=["char_lin"])
+    scene = _create_scene(services, participants=["char_lin", "char_zhao"])
 
     with pytest.raises(InvalidOperationError, match="非在场角色"):
         await _collect(
@@ -263,7 +263,7 @@ async def test_state_diff_cannot_touch_non_participant(
         )
 
     assert temp_state.load_scene(scene.scene_id).events == []
-    assert temp_state.load_character("char_zhao").status.hp == "健康"
+    assert temp_state.load_character("char_su").status.hp == "健康"
 
 
 async def test_referee_output_leaking_secret_is_not_persisted(
@@ -476,7 +476,7 @@ async def test_short_trigger_condition_does_not_block_actor_action(
             scene_id="scene_short",
             mode="DUNGEON",
             location="秘境石室",
-            participants=["char_lin"],
+            participants=["char_lin", "char_zhao"],
             initial_conflict="角落立着一块石碑。",
             hidden_opportunities=[
                 HiddenOpportunity(
@@ -661,6 +661,7 @@ async def test_inject_cannot_copy_cross_scene_private_thought(
             visible_to=["char_su"],
         )
     )
+    scene_a.status = "SETTLED"
     temp_state.save_scene(scene_a)
     scene_b = _create_scene(services, scene_id="scene_b")
 
@@ -721,6 +722,8 @@ async def test_character_revealed_phrase_persists_across_scenes(
     lin = temp_state.load_character("char_lin")
     lin.private_memory.append("我终于确认这里其实是养蛊场。")
     temp_state.save_character(lin)
+    scene_a.status = "SETTLED"
+    temp_state.save_scene(scene_a)
 
     scene_b = _create_scene(services, scene_id="scene_b")
     events = await _collect(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.agent_io import (
     AftermathOutput,
@@ -78,6 +78,8 @@ class WorldPatch(StrictModel):
 
     def apply(self, world: World) -> World:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
+        if not updates:
+            return world.model_copy(deep=True)
         return World.model_validate(
             _deep_merge(world.model_dump(mode="python"), updates)
         )
@@ -93,14 +95,22 @@ class CharacterPatch(StrictModel):
     progression: Progression | None = None
     cognitive_card: CognitiveCard | None = None
     relationships: dict[str, Relationship] | None = None
+    # 深合并无法删除单个字典键；用显式列表删除指定关系。
+    relationship_removals: list[CharacterId] = Field(default_factory=list)
     private_memory: list[NonEmptyStr] | None = None
     revealed_phrases: list[NonEmptyStr] | None = None
 
     def apply(self, character: Character) -> Character:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
-        return Character.model_validate(
-            _deep_merge(character.model_dump(mode="python"), updates)
-        )
+        removals = updates.pop("relationship_removals", [])
+        base = character.model_dump(mode="python")
+        merged = _deep_merge(base, updates) if updates else base
+        if removals:
+            relationships = merged.get("relationships")
+            if isinstance(relationships, dict):
+                for character_id in removals:
+                    relationships.pop(character_id, None)
+        return Character.model_validate(merged)
 
 
 class CreateSceneRequest(StrictModel):
@@ -111,6 +121,13 @@ class CreateSceneRequest(StrictModel):
     initial_conflict: NonEmptyStr
     override_rules: TrimmedStr | None = None
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_participant_count(self) -> CreateSceneRequest:
+        # 余韵小剧场允许 1 人 NORMAL；副本至少 2 人。
+        if self.mode == "DUNGEON" and len(self.participants) < 2:
+            raise ValueError("副本模式至少需要 2 名参与者")
+        return self
 
     def to_scene(self, scene_id: str) -> Scene:
         return Scene(

@@ -157,22 +157,29 @@ class ContextBuilder:
         *,
         allowed_phrases: Iterable[str] = (),
         forbidden_private_thoughts: Iterable[str] = (),
+        extra_secret_phrases: Iterable[str] = (),
         location: str = "模型输出",
     ) -> None:
         """输出侧安检：任何角色/公开文本都不得复述世界真相或他人内心。
 
         `scene` 为 None 时只检查 hidden_truth 与 secret_keywords；
         传入 scene 时同时检查隐藏机缘等静态秘密。`allowed_phrases` 用于
-        放行本场已触发机缘的名称等「已经公开的线索」。
+        放行本场已触发机缘的名称等「已经公开的线索」。`extra_secret_phrases`
+        用于把其他场景的隐藏机缘名也纳入检查（跨场景复用时按公开传闻放行）。
         """
         phrases = (
             self._hard_secret_phrases(world, scene)
             if scene is not None
             else self._never_allowed_phrases(world)
         )
+        phrases = self._dedupe([*phrases, *extra_secret_phrases])
         allowed = [
             *allowed_phrases,
-            *self.public_revealed_phrases(world, scene),
+            *self.public_revealed_phrases(
+                world,
+                scene,
+                extra_phrases=extra_secret_phrases,
+            ),
         ]
         self._raise_if_contains_unless_allowed(
             text,
@@ -287,6 +294,140 @@ class ContextBuilder:
             self._never_allowed_phrases(world),
             location,
         )
+
+    def assert_scene_setup_safe(
+        self,
+        world: World,
+        scene: Scene,
+        *,
+        forbidden_private_thoughts: Iterable[str] = (),
+        extra_secret_phrases: Iterable[str] = (),
+    ) -> None:
+        """建场时检查角色可见的场景字段，避免第 1 轮才 500。"""
+        forbidden = list(forbidden_private_thoughts)
+        extra = list(extra_secret_phrases)
+        fields = (
+            ("地点", scene.location),
+            ("初始冲突", scene.initial_conflict),
+            ("临时规则", scene.override_rules or ""),
+        )
+        for field_name, value in fields:
+            if not value:
+                continue
+            try:
+                self.assert_text_safe(
+                    value,
+                    world,
+                    scene,
+                    forbidden_private_thoughts=forbidden,
+                    extra_secret_phrases=extra,
+                    location=f"场景{field_name}",
+                )
+            except ContextIsolationError as exc:
+                raise ContextIsolationError(
+                    f"场景{field_name}包含未公开的秘密或他人内心；"
+                    "请改用角色可见的物象描述，或先通过 inject 合法揭示。"
+                ) from exc
+
+    def assert_world_visible_fields_safe(
+        self,
+        world: World,
+        *,
+        hidden_names: Iterable[str] = (),
+        forbidden_private_thoughts: Iterable[str] = (),
+    ) -> None:
+        """检查会进入角色上下文的 world 字段。
+
+        `meta.tone`、`clock.time_desc`、倒计时名称会进入角色 Prompt；
+        `public_rumors` 会进入场景介绍与日常简报。key_items / locations
+        不注入角色上下文，因此不在此检查。
+        """
+        hidden = list(hidden_names)
+        forbidden = list(forbidden_private_thoughts)
+        for label, text in (
+            ("世界基调", world.meta.tone),
+            ("时间描述", world.clock.time_desc),
+            *[
+                (f"倒计时名称[{clock.id}]", clock.name)
+                for clock in world.clock.ticking_clocks
+            ],
+        ):
+            self.assert_agent_output_safe(
+                text,
+                world,
+                None,
+                extra_secret_phrases=hidden,
+                forbidden_private_thoughts=forbidden,
+                location=label,
+            )
+        # 公开传闻允许合法发布机缘名，但不得含世界真相、秘密关键词或他人内心。
+        for index, rumor in enumerate(world.dynamic_state.public_rumors):
+            self.assert_agent_output_safe(
+                rumor,
+                world,
+                None,
+                forbidden_private_thoughts=forbidden,
+                location=f"公开传闻[{index}]",
+            )
+
+    def assert_character_visible_fields_safe(
+        self,
+        world: World,
+        character: Character,
+        *,
+        hidden_names: Iterable[str] = (),
+        forbidden_private_thoughts: Iterable[str] = (),
+    ) -> None:
+        """检查会进入角色自身上下文的字段，避免 X 光保存后下一轮才爆。"""
+        known = self.character_known_phrases(character)
+        hidden = list(hidden_names)
+        forbidden = list(forbidden_private_thoughts)
+        fields: list[tuple[str, str]] = [
+            ("姓名", character.immutable_core.name),
+            ("出身", character.immutable_core.origin),
+            ("执念", character.immutable_core.core_obsession),
+            ("身份", character.evolving_profile.identity),
+            ("气场", character.evolving_profile.temperament),
+            *[
+                (f"能力[{index}]", value)
+                for index, value in enumerate(
+                    character.evolving_profile.abilities
+                )
+            ],
+            *[
+                (f"特质[{index}]", value)
+                for index, value in enumerate(character.evolving_profile.traits)
+            ],
+            ("境界", character.progression.tier),
+            ("破境条件", character.progression.bottleneck.requirement),
+            ("主观世界观", character.cognitive_card.subjective_worldview),
+            ("当前目标", character.cognitive_card.current_goal),
+            ("所在地", character.location),
+            ("生命状态", character.status.hp),
+            *[
+                (f"负面状态[{index}]", value)
+                for index, value in enumerate(character.status.debuffs)
+            ],
+            *[
+                (f"关系印象[{other_id}]", relation.impression)
+                for other_id, relation in character.relationships.items()
+            ],
+            *[
+                (f"私有记忆[{index}]", value)
+                for index, value in enumerate(character.private_memory)
+            ],
+        ]
+        for label, text in fields:
+            self.assert_agent_output_safe(
+                text,
+                world,
+                None,
+                allowed_phrases=character.revealed_phrases,
+                known_phrases=known,
+                extra_secret_phrases=hidden,
+                forbidden_private_thoughts=forbidden,
+                location=f"{character.immutable_core.name} 的{label}",
+            )
 
     @staticmethod
     def revealed_event_phrases(

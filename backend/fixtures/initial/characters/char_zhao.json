@@ -1,0 +1,50 @@
+{
+  "id": "char_zhao",
+  "location": "秘境石室",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "immutable_core": {
+    "name": "赵无极",
+    "origin": "青云宗内门长老的嫡传弟子，自幼被当作宗门利刃培养",
+    "core_obsession": "以无可置疑的实力守住宗门颜面，绝不允许任何人踩到自己头上"
+  },
+  "evolving_profile": {
+    "identity": "青云宗内门精英弟子",
+    "temperament": "傲慢自负、城府极深、视散修为蝼蚁，习惯用规矩与实力压人",
+    "abilities": [
+      "青云剑诀（筑基期圆满）",
+      "御风身法",
+      "灵识探查"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "筑基初期",
+    "exp_progress": 45,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "积累筑基期修为，冲击筑基中期"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "散修不过是宗门大业的垫脚石；苏晚来路不明，柔弱只是伪装；秘境中的机缘理应归青云宗所有。",
+    "current_goal": "取走筑基丹，查清苏晚底细，并确保林渊活着走不出秘境。"
+  },
+  "relationships": {
+    "char_lin": {
+      "trust": -50,
+      "impression": "装弱扮怂的底层散修，眼神像狼，留不得"
+    },
+    "char_su": {
+      "trust": -5,
+      "impression": "自称采药女，气息柔弱却敢独闯秘境，底细可疑"
+    }
+  },
+  "private_memory": [
+    "【第1天】我奉宗门之命进入落日秘境取回筑基丹，外门弟子已封锁谷口。",
+    "【第1天】石室里遇见散修林渊与采药女苏晚。两人修为都不足为惧，但毒瘴合拢的速度比我预想更快。"
+  ]
+}

@@ -175,8 +175,8 @@ async def _settle_and_approve(
         print(
             f"  - {character_id}：{proposal.current.tier} "
             f"({proposal.current.exp_progress}/100) -> "
-            f"{proposal.proposed.tier} "
-            f"({proposal.proposed.exp_progress}/100)"
+            f"破境后境界（由作者填写，"
+            f"{proposal.proposed.exp_progress}/100）"
         )
 
     # 模拟前端审批：作者确认后通过 PATCH 落盘。这里直接在服务层保存。
@@ -186,7 +186,10 @@ async def _settle_and_approve(
         state.save_character(character)
     for character_id, proposal in settlement.progression_proposals.items():
         character = state.load_character(character_id)
-        character.progression = proposal.proposed
+        # 模拟前端审批：破境必须由作者填写新的境界名，不能沿用旧 tier。
+        proposed = proposal.proposed.model_copy(deep=True)
+        proposed.tier = f"{proposed.tier}·破境"
+        character.progression = proposed
         state.save_character(character)
 
     return (

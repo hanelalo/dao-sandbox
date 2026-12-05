@@ -318,12 +318,28 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   selectCharacter: (characterId) => set({ selectedCharId: characterId }),
 
-  openCreateScene: (prefill) =>
+  openCreateScene: (prefill) => {
+    // V1 为单舞台：已有 ACTIVE 场景时必须先喊卡，避免角色同时出现在两场。
+    const state = get()
+    if (
+      state.isGenerating ||
+      state.isSettling ||
+      state.isInjecting ||
+      state.isTimeskipping
+    ) {
+      toast.info('当前有操作在进行，请稍后再开启新场景')
+      return
+    }
+    if (state.scenes.some((scene) => scene.status === 'ACTIVE')) {
+      toast.info('已有进行中的场景，请先喊卡结算后再开启新场景')
+      return
+    }
     set({
       createSceneOpen: true,
       createScenePrefill: prefill ?? null,
       isAutoPlaying: false,
-    }),
+    })
+  },
 
   closeCreateScene: () =>
     set({ createSceneOpen: false, createScenePrefill: null }),

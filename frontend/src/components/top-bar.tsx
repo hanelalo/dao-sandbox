@@ -34,6 +34,12 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const setActiveView = useSandboxStore((state) => state.setActiveView)
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
   const scenes = useSandboxStore((state) => state.scenes)
+  const isGenerating = useSandboxStore((state) => state.isGenerating)
+  const isSettling = useSandboxStore((state) => state.isSettling)
+  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  // 长请求期间禁止刷新与开作家室，避免读半提交状态或并发长请求。
+  const busy = isGenerating || isSettling || isInjecting || isTimeskipping
 
   const clocks = world?.clock.ticking_clocks ?? []
   const activeScene = scenes.find((scene) => scene.status === 'ACTIVE')
@@ -148,8 +154,8 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
           variant="ghost"
           size="icon-sm"
           onClick={onRefresh}
-          disabled={refreshing}
-          title="重新读取存档"
+          disabled={refreshing || busy}
+          title={busy ? '推演 / 结算 / 快进进行中，暂不能刷新' : '重新读取存档'}
         >
           <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} />
         </Button>
@@ -158,6 +164,8 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
           variant="outline"
           size="sm"
           onClick={() => setWriterOpen(true)}
+          disabled={busy}
+          title={busy ? '推演 / 结算 / 快进进行中，暂不能进入作家室' : undefined}
           className="gap-1.5"
         >
           <BookOpen className="size-3.5" />

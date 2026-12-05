@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
-from app.core.state_manager import StateManager
+from app.core.state_manager import StateManager, StateWrites
 from app.schemas.agent_io import (
     AftermathOutput,
     AftermathSummaryOutput,
@@ -135,15 +135,18 @@ class SettleService:
             )
 
             # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
-            for character in updated_characters.values():
-                self._state.save_character(character)
-
             # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
             # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
             scene.status = "SETTLED"
             scene.override_rules = None
             scene.aftermath = aftermath
-            self._state.save_scene(scene)
+            # 角色复盘与场景状态必须一起生效，避免“记忆已写、场景仍 ACTIVE”。
+            self._state.commit(
+                StateWrites(
+                    characters=list(updated_characters.values()),
+                    scene=scene,
+                )
+            )
 
             return SettlePayload(
                 scene=scene,

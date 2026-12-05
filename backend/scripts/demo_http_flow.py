@@ -166,9 +166,11 @@ async def _run_flow(client: httpx.AsyncClient) -> str:
         assert response.status_code == 200, response.text
 
     for character_id, proposal in payload["progression_proposals"].items():
+        # 模拟前端审批：破境必须由作者填写新的境界名，不能沿用旧 tier。
+        proposed = {**proposal["proposed"], "tier": "破境后境界"}
         response = await client.patch(
             f"/api/characters/{character_id}",
-            json={"progression": proposal["proposed"]},
+            json={"progression": proposed},
         )
         assert response.status_code == 200, response.text
     print("[6/9] PATCH 角色：蜕变与破境建议已审批")

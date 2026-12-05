@@ -65,6 +65,21 @@
   - **存档基线**：联调期间曾有一次使用默认数据目录的真实快进写入 `backend/data/`（第 8 天、倒计时归零、角色经验与记忆变化）；验收前已恢复初始存档（第 1 天 / 72h），删除 `backend/data/timeline.json`，仅保留 `残缺剑意石碑 → 焦黑残碑` 的有意改名，并复跑 **190 passed**。
   - **复核补充（2026-12-05）**：README 修正脚本说明（`demo_http_flow` 始终使用离线桩，真实模型用 `demo_flow --real`）；新增「重复触发 + 裁判复述机缘名/条件/奖励」集成测试，覆盖降级轮白名单；`daily_brief.j2` 的 80 字限制明确为软约束。
 
+### Milestone 5：V1.0 稳定性收口（Phase 5）
+- [x] **测试与脚本基线解耦**：新增 `backend/fixtures/initial/` 固定初始剧本；`pytest`、`demo_flow`、`demo_http_flow`、`playtest` 均从该基线复制，不再读取运行时 `backend/data/`，正常游玩不会破坏测试结果
+- [x] **多文件事务与读一致性**：`StateManager.commit()` 对 `next_turn / settle / timeskip / inject` 的角色、世界、场景、时间轴做事务提交；journal 先备份后写入，启动时自动回滚未完成事务；`GET /api/world` 与作家室使用一致性读快照
+- [x] **写入时秘密安检**：世界 PATCH/PUT、建场与角色 PATCH 在落盘前检查会进入角色上下文的字段（tone / time_desc / 倒计时名 / 公开传闻 / 场景设置 / 角色字段），命中 hidden truth、secret_keywords、他人 private_thought 或未公开机缘名时返回 422
+- [x] **单舞台 / 参与者互斥**：同一时间只允许一个 `ACTIVE` 场景；前端禁用新建入口并提示先喊卡；副本模式至少 2 名参与者（普通场景/余韵允许 1 名）
+- [x] **公开传闻 private_thought 检查**：`PATCH/PUT /api/world` 与 `inject` 一致，扫描全部场景的他人内心，禁止把角色内心复制成公开传闻
+- [x] **破境建议必须填写新境界**：结算审批弹窗要求批准破境时填写与当前不同的 `tier`，避免“已破境但境界名未变”
+- [x] **单条关系删除**：`CharacterPatch.relationship_removals` + X 光保存，支持只删除指定关系而不清空整个关系网
+- [x] **busy 时禁用刷新与作家室**：推演 / 结算 / 注入 / 快进期间禁止重新读取存档与打开作家室，避免读半提交状态或并发长请求
+- [x] **文档一致性**：README 重置流程、测试基线、DUNGEON 人数、422/409 提示、目录结构与 `.gitignore` 同步更新
+- [ ] **副本倒计时语义**：场景内 `ticking_clocks` 不流逝、归零不触发事件；V1 暂不处理，记录于 `docs/open_questions.md`
+- [ ] **快照保留策略**：`snapshots/` 无限增长；记录于 `docs/open_questions.md`
+- **验收标准（DoD）**：`pytest`、`ruff`、`mypy`、`npm run build` 全部通过；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）以固定基线跑通；`backend/data/` 不被测试污染。
+- **完成记录（2026-12-05）**：后端 `pytest` **202 passed**；`ruff check app tests scripts` 与 `mypy` 通过；`npm run build` 通过；`demo_flow`、`demo_http_flow`、`playtest --offline` 均以固定基线跑通。新增 `docs/open_questions.md` 记录倒计时语义、快照增长、断线幂等、世界编辑器 last-write-wins 等后续决策项。
+
 ### 🚫 V1.0 明确不做（Out of Scope）
 - ❌ 任何数据库（SQLite / Postgres / Redis / Vector DB）
 - ❌ 多房间/多地点并行推演与场外高精度模拟

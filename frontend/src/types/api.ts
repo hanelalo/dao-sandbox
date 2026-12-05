@@ -248,20 +248,23 @@ export interface SettleRequest {
 }
 
 export interface WorldPatch {
-  meta?: Partial<WorldMeta>
-  objective_world?: Partial<ObjectiveWorld>
-  clock?: Partial<WorldClock>
+  // 后端 WorldPatch 对 meta / objective_world / clock 使用完整子模型；
+  // dynamic_state 的子字段都有默认值，因此允许局部提交（如只改传闻）。
+  meta?: WorldMeta
+  objective_world?: ObjectiveWorld
+  clock?: WorldClock
   dynamic_state?: Partial<DynamicState>
 }
 
 export interface CharacterPatch {
   location?: string
-  status?: Partial<CharacterStatus>
+  status?: CharacterStatus
   immutable_core?: ImmutableCore
   evolving_profile?: EvolvingProfile
   progression?: Progression
   cognitive_card?: CognitiveCard
   relationships?: Record<string, Relationship>
+  relationship_removals?: string[]
   private_memory?: string[]
   revealed_phrases?: string[]
 }

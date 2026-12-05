@@ -29,12 +29,13 @@ dao-sandbox/
 │   │   │   ├── reflection.j2
 │   │   │   └── evolution.j2
 │   │   └── api/                    # FastAPI 路由控制器
-│   └── data/                       # 运行时存档目录（建议独立 git init）
-│       ├── world.json
-│       ├── timeline.json
-│       ├── characters/             # char_{id}.json
-│       ├── scenes/                 # scene_{id}.json
-│       └── chapters/               # chapter_{id}.md
+│   ├── data/                       # 运行时存档目录（建议独立 git init）
+│   │   ├── world.json
+│   │   ├── timeline.json
+│   │   ├── characters/             # char_{id}.json
+│   │   ├── scenes/                 # scene_{id}.json
+│   │   └── chapters/               # chapter_{id}.md
+│   └── fixtures/initial/           # 固定初始剧本基线（测试 / 离线脚本种子）
 └── frontend/                       # TanStack Start + TypeScript strict + shadcn/ui + Tailwind
 ```
 
@@ -157,18 +158,20 @@ dao-sandbox/
 
 | 方法 | 路径 | 功能说明 | 关键入参 / 出参 |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}` |
-| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`public_rumors` 写入前去重 |
+| `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}`；使用一致性读快照 |
+| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`public_rumors` 写入前去重，并对 tone / time_desc / 倒计时名 / 传闻做写入时安检 |
 | `PUT` | `/api/world` | **世界设定编辑器：整体覆写世界** | 入参：完整 `World` JSON；不深合并，字典/列表按提交内容整体替换；`public_rumors` 写入前去重并做秘密安检（供前端世界设定弹窗使用） |
-| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典 |
+| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `relationship_removals` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典；`relationship_removals` 只删除指定关系 |
 | `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟与 `timeline_entry` |
-| `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘 |
+| `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘；副本至少 2 人；已有 ACTIVE 场景时返回 409；角色可见设置命中秘密时返回 422 |
 | `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；SSE 事件见 §3.1 |
 | `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[], reveal_phrases?: string[]}`；写入客观事件；未声明的秘密返回 422 |
 | `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` / `progression_proposals` |
 | `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；`pov_char_id="omniscient"` 表示上帝视角；出参：`{chapter_id, title, markdown, path}` |
 
 > `PATCH /api/characters/{id}` 若修改 `immutable_core`，属于天道手动编辑例外，服务层必须调用 `StateManager.save_character(..., allow_immutable_core_change=True)`；普通结算 / Agent 路径不得使用该参数，否则 StateManager 直接拒绝落盘。
+>
+> **写入时安检**：世界 / 场景 / 角色保存前会检查会进入角色上下文的字段，命中 hidden truth、secret_keywords、他人 `private_thought` 或未公开机缘名时返回 422，不再等到下一轮推演才失败。`PATCH/PUT /api/world` 的公开传闻与 `inject` 一致，会扫描全部场景的他人内心；允许通过公开传闻自然发布已公开的机缘名。
 
 ### 3.1 SSE 事件 data 结构
 
@@ -277,14 +280,35 @@ async def settle_scene(scene_id: str, trigger_evolution_ids: list[str] = []):
     }
 ```
 
-### 4.3 `StateManager` 原子落盘
+### 4.3 `StateManager` 原子落盘与多文件事务
+
+单文件写入仍是 `.tmp` + `os.fsync` + `os.replace`。一次业务操作涉及多个文件时，使用
+`StateWrites` 事务：
+
 ```python
-def atomic_save_json(filepath: Path, data: dict):
-    tmp_path = filepath.with_suffix(".tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, filepath)
+state.commit(
+    StateWrites(
+        world=updated_world,
+        characters=list(updated_characters.values()),
+        scene=scene,
+    )
+)
 ```
+
+`commit()` 的落盘顺序：
+
+1. 在 `data/.transactions/<txid>/backup/` 备份所有目标文件（不存在的目标记录为 `existed=false`）；
+2. 原子写入 `manifest.json`（`state=PENDING`）；
+3. 逐文件 `.tmp` + `os.replace`；
+4. 原子写入 `manifest.json`（`state=COMMITTED`），然后删除事务目录。
+
+进程若在第 2~4 步之间崩溃，下次 `StateManager` 初始化时发现 `PENDING` journal，会把
+目标文件恢复为备份内容并删除本事务新建的文件；`COMMITTED` journal 则直接清理。这样
+`next_turn / settle / timeskip / inject` 不会留下“角色已更新、场景未更新”的半提交。
+
+读侧使用同一把短锁：`GET /api/world` 调用 `read_overview()`，作家室调用
+`consistent_read()`，保证多文件读取看到的是同一个提交点。短锁只在同步 I/O 阶段持有，
+不跨越 LLM await。
 
 ### 4.4 输出侧隔离、余波确认与并发写锁（M2 实现）
 
@@ -292,11 +316,13 @@ def atomic_save_json(filepath: Path, data: dict):
 2. **角色侧安检（`assert_agent_output_safe`）**：角色 `thought / action_intent / speech`、复盘/蜕变/日常/作家角色 POV 的输入与输出使用更宽松的词表——只把 `hidden_truth + secret_keywords + 机缘名称` 作为禁词，不把 `trigger_condition/reward` 当作角色可能“说漏嘴”的内容，避免短规则误伤自然动作；角色自身**声明字段**（不含 `private_memory`）加入 `known_phrases` 放行。记忆中的秘密必须通过 `Character.revealed_phrases`、本场揭示或公开机缘名授权，不能把私有记忆当成万能 allowlist。
 3. **全局公开 allowlist**：`public_revealed_phrases` 只放行已出现在 `world.dynamic_state.public_rumors` 中的**机缘名**，解决跨场景复用同一机缘时“已公开线索再次被当秘密”的问题；hidden truth / secret keywords 不会被公开传闻隐式放行。
 4. **天道揭示**：`inject` 新增 `reveal_phrases`；未声明的秘密或他人内心返回 422，显式声明的短语写入 `SceneEvent.revealed_phrases`，并持久化到可见角色的 `Character.revealed_phrases`（跨场景保留），只对该角色放行。建议声明最小必要短语（关键词或短句）；若声明长句，其中的子串只有在长句完整出现时才放行。
-5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`，作者在前端确认后通过 `PATCH /api/world` 写入（写入时去重）；PATCH 会拒绝包含 hidden truth / secret keywords 的传闻，秘密关键词必须走 `inject.reveal_phrases`。
-6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。
-7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。`GET /api/world` 与作家读取不持锁（单机 V1 可接受）。
-8. **副本倒计时**：V1 统一由 `world.clock.ticking_clocks` 管理；创建场景暂不新增独立 countdown 字段（M2 明确不做）。
+5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`，作者在前端确认后通过 `PATCH /api/world` 写入（写入时去重）；PATCH 会拒绝包含 hidden truth / secret keywords 的传闻，并扫描全部场景的他人 `private_thought`，秘密关键词必须走 `inject.reveal_phrases`。
+6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。审批弹窗要求填写与当前不同的新境界名，避免“已破境但境界名未变”。
+7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。多文件落盘由 `StateManager.commit()` 事务保证；`GET /api/world` 与作家读取使用一致性读快照，不与写事务交错。
+8. **副本倒计时**：V1 统一由 `world.clock.ticking_clocks` 管理；创建场景暂不新增独立 countdown 字段。场景内倒计时不流逝、归零不自动触发，属于 `docs/open_questions.md` 记录的开放问题。
 9. **重复触发降级**：裁判 Prompt 会收到本场已触发的机缘 ID；若模型仍重复返回同一 ID，服务层记 warning 并把本轮的 `triggered_opportunity_id` 降级为 `null`，叙事照常落盘但不重复记录机缘；不属于本场的未知 ID 仍返回 422。后续叙事白名单会放行已触发机缘的名称、触发条件与奖励，以保证叙事连续；这是兼容真实模型复述规则文案的权衡。
+10. **写入时预检**：世界 PATCH/PUT、建场、角色 PATCH 在落盘前调用 `ContextBuilder` 的同一套安检，检查 tone / time_desc / 倒计时名 / 公开传闻 / 场景可见设置 / 角色可见字段，命中秘密或他人内心时返回 422 且不写入。
+11. **单舞台**：V1 同一时间只允许一个 `ACTIVE` 场景；`create_scene` 发现已有 ACTIVE 场景时返回 409。副本模式至少 2 人，普通场景/余韵小剧场允许 1 人。
 
 ## 5. 核心 Jinja2 Prompt 模板
 

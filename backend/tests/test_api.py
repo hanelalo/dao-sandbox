@@ -502,6 +502,163 @@ async def test_inject_secret_requires_explicit_reveal(
         assert response.json()["revealed_phrases"] == ["养蛊场"]
 
 
+async def test_create_scene_rejects_secret_in_visible_setup(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        response = await client.post(
+            "/api/scenes",
+            json={
+                **SCENE_BODY,
+                "scene_id": "scene_leak_truth",
+                "initial_conflict": "石室中央的【筑基丹】表面涂有无色慢性散功毒",
+            },
+        )
+        assert response.status_code == 422
+        assert not temp_state.scene_path("scene_leak_truth").exists()
+
+        response = await client.post(
+            "/api/scenes",
+            json={
+                **SCENE_BODY,
+                "scene_id": "scene_leak_opp",
+                "location": "残缺剑意石碑",
+            },
+        )
+        assert response.status_code == 422
+        assert not temp_state.scene_path("scene_leak_opp").exists()
+
+
+async def test_create_scene_rejects_second_active_scene(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        first = await client.post(
+            "/api/scenes",
+            json={**SCENE_BODY, "scene_id": "scene_first"},
+        )
+        assert first.status_code == 201
+
+        second = await client.post(
+            "/api/scenes",
+            json={**SCENE_BODY, "scene_id": "scene_second"},
+        )
+        assert second.status_code == 409
+        assert not temp_state.scene_path("scene_second").exists()
+
+        first_scene = temp_state.load_scene("scene_first")
+        first_scene.status = "SETTLED"
+        temp_state.save_scene(first_scene)
+
+        third = await client.post(
+            "/api/scenes",
+            json={**SCENE_BODY, "scene_id": "scene_third"},
+        )
+        assert third.status_code == 201
+
+
+async def test_dungeon_scene_requires_two_participants(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    async with _client(services) as client:
+        response = await client.post(
+            "/api/scenes",
+            json={
+                **SCENE_BODY,
+                "scene_id": "scene_solo_dungeon",
+                "participants": ["char_lin"],
+            },
+        )
+        assert response.status_code == 422
+
+        normal_body = {
+            **SCENE_BODY,
+            "scene_id": "scene_solo_normal",
+            "mode": "NORMAL",
+            "participants": ["char_lin"],
+        }
+        normal_body.pop("hidden_opportunities", None)
+        response = await client.post("/api/scenes", json=normal_body)
+        assert response.status_code == 201
+
+
+async def test_patch_world_rejects_secret_in_clock_name(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    before = temp_state.load_world()
+    async with _client(services) as client:
+        response = await client.patch(
+            "/api/world",
+            json={
+                "clock": {
+                    "current_day": 1,
+                    "time_desc": "第1天 戌时",
+                    "ticking_clocks": [
+                        {
+                            "id": "clk_bad",
+                            "name": "养蛊场崩塌",
+                            "remaining_hours": 72,
+                        }
+                    ],
+                }
+            },
+        )
+        assert response.status_code == 422
+
+    assert (
+        temp_state.load_world().clock.ticking_clocks
+        == before.clock.ticking_clocks
+    )
+
+
+async def test_patch_world_rejects_private_thought_in_public_rumor(
+    temp_state: StateManager,
+    scene: Scene,
+) -> None:
+    temp_state.save_scene(scene)
+    services, _ = _services(temp_state)
+    thought = "赵无极的秘密心里话：先稳住二人，再逐个除掉。"
+    async with _client(services) as client:
+        response = await client.patch(
+            "/api/world",
+            json={"dynamic_state": {"public_rumors": [thought]}},
+        )
+        assert response.status_code == 422
+
+    assert thought not in temp_state.load_world().dynamic_state.public_rumors
+
+
+async def test_patch_character_rejects_secret_in_private_memory(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(temp_state)
+    memory = "我确认这里其实是养蛊场。"
+    async with _client(services) as client:
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={"private_memory": [memory]},
+        )
+        assert response.status_code == 422
+        assert memory not in temp_state.load_character(
+            "char_lin"
+        ).private_memory
+
+        # 同一 PATCH 里显式声明 revealed_phrases 后，该记忆才被授权落盘。
+        response = await client.patch(
+            "/api/characters/char_lin",
+            json={
+                "private_memory": [memory],
+                "revealed_phrases": ["养蛊场"],
+            },
+        )
+        assert response.status_code == 200
+        assert memory in temp_state.load_character("char_lin").private_memory
+
+
 async def test_patch_world_dedupes_public_rumors(
     temp_state: StateManager,
 ) -> None:

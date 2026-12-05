@@ -38,7 +38,9 @@ from app.schemas.scene import HiddenOpportunity
 from app.services.runtime import build_services
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-SEED_DATA_DIR = BACKEND_DIR / "data"
+# 使用固定的初始剧本基线，避免真实游玩改写 backend/data/ 后，
+# 离线 demo / playtest 从非初始局面开始。
+SEED_DATA_DIR = BACKEND_DIR / "fixtures" / "initial"
 IGNORE = shutil.ignore_patterns(
     "snapshots",
     "scenes",

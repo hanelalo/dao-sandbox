@@ -187,6 +187,14 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
         toast.error(`${charName(id)} 的破境境界与瓶颈条件不能为空`)
         return
       }
+      const currentTier =
+        settleData.progression_proposals[id]?.current.tier.trim() ?? ''
+      if (progression.tier.trim() === currentTier) {
+        toast.error(
+          `${charName(id)} 的破境建议需要填写新的境界名（不能与当前相同）`,
+        )
+        return
+      }
       patches.set(id, { ...patches.get(id), progression })
     }
 
@@ -735,6 +743,9 @@ function ProgressionCard({
           <div className="text-[9px] uppercase tracking-[0.2em] text-gold/60">
             破境后 · 待批准
           </div>
+          <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+            必须填写与当前不同的新境界名，不能沿用旧境界。
+          </p>
           <Input
             value={edit.tier}
             onChange={(event) =>

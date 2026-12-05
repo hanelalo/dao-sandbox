@@ -9,9 +9,11 @@ __pycache__/
 # Secrets & local config
 .env
 backend/.env
+frontend/.env
 
 # Local runtime artifacts
 backend/data/snapshots/
+backend/data/.transactions/
 *.tmp
 
 # Frontend (Phase 3+)
