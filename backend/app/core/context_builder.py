@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import ChoiceLoader, Environment, FileSystemLoader, StrictUndefined
 
+from app.core.secret_text import (
+    contains_secret,
+    normalize_secret_text,
+)
 from app.schemas.agent_io import PickActorParticipant
 from app.schemas.character import Character
 from app.schemas.common import ChatMessage
+from app.schemas.lore import LoreEntry
 from app.schemas.scene import Scene, SceneEvent
 from app.schemas.world import RumorItem, World
 
@@ -21,6 +27,8 @@ MEMORY_WINDOW = 15
 
 _SECRET_CLAUSE_SEPARATORS = re.compile(r"[。；;：:\n，,、]+")
 _SECRET_CLAUSE_PREFIX = re.compile(r"^\s*\d+[.、]\s*")
+
+logger = logging.getLogger(__name__)
 
 
 class ContextIsolationError(RuntimeError):
@@ -39,14 +47,33 @@ class ContextBuilder:
       排除无人可见与仅部分角色可见的事件）。
     """
 
-    def __init__(self, prompts_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        prompts_dir: Path | None = None,
+        override_dir: Path | None = None,
+    ) -> None:
         self.prompts_dir = (prompts_dir or PROMPTS_DIR).resolve()
-        self._env = Environment(
-            loader=FileSystemLoader(str(self.prompts_dir)),
+        self.override_dir = (
+            override_dir.expanduser().resolve() if override_dir else None
+        )
+        self._env = self._build_env()
+
+    def _build_env(self) -> Environment:
+        loaders: list[FileSystemLoader] = []
+        if self.override_dir is not None:
+            loaders.append(FileSystemLoader(str(self.override_dir)))
+        loaders.append(FileSystemLoader(str(self.prompts_dir)))
+        env = Environment(
+            loader=ChoiceLoader(loaders),
             autoescape=False,
             undefined=StrictUndefined,
         )
-        self._env.filters["json_pretty"] = self._json_pretty
+        env.filters["json_pretty"] = self._json_pretty
+        return env
+
+    def reload_prompts(self) -> None:
+        """Prompt 覆盖保存后重建 Environment，清除模板缓存。"""
+        self._env = self._build_env()
 
     def render(self, template_name: str, **context: Any) -> str:
         return self._env.get_template(template_name).render(**context).strip()
@@ -58,6 +85,8 @@ class ContextBuilder:
         scene: Scene,
         *,
         known_names: Mapping[str, str] | None = None,
+        lore_entries: Iterable[LoreEntry] = (),
+        all_scenes: Iterable[Scene] | None = None,
     ) -> list[ChatMessage]:
         """按“静态 → 场景级 → 逐轮递增 → 每轮动态”的顺序拼装。
 
@@ -68,6 +97,11 @@ class ContextBuilder:
            `[char_id, ...]` 为显式子集；
         4. `character.inventory` 属于场内会变化的动态状态，放在末尾
            动态 User 消息中，避免破坏前缀缓存。
+
+        `all_scenes` 应包含**全部场景**：Lorebook 是跨场景的全局词条，
+        只传当前场景会漏掉其他场景的秘密。生产调用方必须传入
+        `StateManager.list_scenes()`；`None` 仅保留给不涉及 Lorebook 的
+        测试/旧调用，不应在生产路径使用。
         """
         if character.id not in scene.participants:
             raise ValueError(
@@ -79,6 +113,23 @@ class ContextBuilder:
         memory_block = "\n".join(recent_memory) if recent_memory else "（暂无）"
         scene_intro = self._format_scene_intro(world, scene, names)
         history_text = self.format_visible_history(character, scene)
+        # 纵深防御：即使词条来自导入/旧存档而绕过了写入安检，也绝不把
+        # 任一场景的隐藏真相、秘密关键词或隐藏机缘细节注入角色动态尾部。
+        scene_pool = self._scene_pool(scene, all_scenes)
+        safe_lore_entries = self.filter_character_lore_entries(
+            world,
+            character,
+            scene_pool,
+            list(lore_entries),
+            forbidden_private_thoughts=[
+                thought
+                for item in scene_pool
+                for thought in self.other_private_thoughts(
+                    item,
+                    exclude_character_id=character.id,
+                )
+            ],
+        )
 
         system_prompt = self.render(
             "character_system.j2",
@@ -96,6 +147,7 @@ class ContextBuilder:
             local_state_text=self._format_local_state(scene.local_state),
             ticking_clocks=scene.ticking_clocks,
             known_names=names,
+            lore_entries=safe_lore_entries,
         )
 
         messages: list[ChatMessage] = [
@@ -193,8 +245,7 @@ class ContextBuilder:
             location,
         )
         for thought in forbidden_private_thoughts:
-            cleaned = thought.strip()
-            if cleaned and cleaned in text:
+            if contains_secret(text, thought):
                 raise ContextIsolationError(
                     f"{location}即将泄露他人的 private_thought"
                 )
@@ -254,8 +305,7 @@ class ContextBuilder:
             location,
         )
         for thought in forbidden_private_thoughts:
-            cleaned = thought.strip()
-            if cleaned and cleaned in text:
+            if contains_secret(text, thought):
                 raise ContextIsolationError(
                     f"{location}即将泄露他人的 private_thought"
                 )
@@ -369,11 +419,52 @@ class ContextBuilder:
             location,
         )
         for thought in forbidden_private_thoughts:
-            cleaned = thought.strip()
-            if cleaned and cleaned in text:
+            if contains_secret(text, thought):
                 raise ContextIsolationError(
                     f"{location}即将泄露他人的 private_thought"
                 )
+
+    def assert_no_hidden_opportunity_details(
+        self,
+        text: str,
+        scenes: Iterable[Scene] = (),
+        *,
+        allowed_phrases: Iterable[str] = (),
+        location: str = "公开文本",
+    ) -> None:
+        """公开文本不得复述隐藏机缘的触发条件或奖励。
+
+        机缘名称由 `assert_no_world_secret` 单独处理；这里只拦截
+        `trigger_condition` / `reward`，避免把短名称误当细节。
+        `allowed_phrases` 传入已广播触发/已显式揭示的细节。
+        """
+        phrases = self._dedupe(
+            [
+                phrase
+                for scene in scenes
+                for phrase in self.scene_opportunity_detail_phrases(scene)
+            ]
+        )
+        self._raise_if_contains_unless_allowed(
+            text,
+            phrases,
+            allowed_phrases,
+            location,
+        )
+
+    @classmethod
+    def scene_opportunity_detail_phrases(cls, scene: Scene) -> list[str]:
+        """隐藏机缘的触发条件与奖励（仅长度 >= 3，降低短词误伤）。"""
+        phrases: list[str] = []
+        for opportunity in scene.hidden_opportunities:
+            for value in (
+                opportunity.trigger_condition,
+                opportunity.reward,
+            ):
+                cleaned = value.strip()
+                if len(cleaned) >= 3:
+                    phrases.append(cleaned)
+        return cls._dedupe(phrases)
 
     def assert_scene_setup_safe(
         self,
@@ -453,8 +544,7 @@ class ContextBuilder:
             self._raise_if_contains(text, truth, label)
             self._raise_if_contains_unless_allowed(text, hidden, allowed, label)
             for thought in forbidden:
-                cleaned = thought.strip()
-                if cleaned and cleaned in text:
+                if contains_secret(text, thought):
                     raise ContextIsolationError(
                         f"{label}即将泄露他人的 private_thought"
                     )
@@ -872,13 +962,160 @@ class ContextBuilder:
         )
 
         for event in scene.events:
-            thought = (event.private_thought or "").strip()
-            if event.actor_id != character.id and thought and thought in joined:
+            thought = event.private_thought or ""
+            if (
+                event.actor_id != character.id
+                and contains_secret(joined, thought)
+            ):
                 raise ContextIsolationError(
                     f"角色上下文即将泄露 {event.actor_id} 的 private_thought"
                 )
         # 注意：该 guard 是兜底而非知识管理。若 M2 让角色合法获知某段隐藏
         # 真相，应通过独立 allowlist 放行，而不是放宽这里的子串检查。
+
+    @staticmethod
+    def _scene_pool(
+        scene: Scene | None,
+        all_scenes: Iterable[Scene] | None,
+    ) -> list[Scene]:
+        by_id: dict[str, Scene] = {}
+        if all_scenes is not None:
+            for item in all_scenes:
+                by_id[item.scene_id] = item
+        if scene is not None:
+            by_id.setdefault(scene.scene_id, scene)
+        return list(by_id.values())
+
+    @classmethod
+    def filter_character_lore_entries(
+        cls,
+        world: World,
+        character: Character | None,
+        scenes: Iterable[Scene],
+        entries: Iterable[LoreEntry],
+        *,
+        forbidden_private_thoughts: Iterable[str] = (),
+    ) -> list[LoreEntry]:
+        """过滤会向角色/公开文本泄露任一场景硬秘密的公共词条。
+
+        写入时 `LoreService` 已拒绝此类词条；导入/恢复的旧存档可能绕过
+        写入安检，因此在注入前再做一次纵深防御。这里不抛错，只丢弃危险
+        词条并记 warning，避免一条脏数据让整轮推演 500。
+
+        `scenes` 必须是**所有**相关场景；调用方不得只传当前场景，否则
+        跨场景的 hidden_truth / 机缘细节仍可能被注入。
+        """
+        scene_list = list(scenes)
+        strict = cls._dedupe(
+            [
+                phrase
+                for item in scene_list
+                for phrase in cls._scene_hidden_phrases(item)
+            ]
+        )
+        opportunity_phrases = cls._dedupe(
+            [
+                *[
+                    opportunity.name
+                    for item in scene_list
+                    for opportunity in item.hidden_opportunities
+                ],
+                *[
+                    phrase
+                    for item in scene_list
+                    for phrase in cls.scene_opportunity_detail_phrases(item)
+                ],
+            ]
+        )
+        strict_allowed: list[str] = []
+        opportunity_allowed: list[str] = []
+        if character is not None:
+            strict_allowed.extend(character.revealed_phrases)
+            opportunity_allowed.extend(
+                cls.character_known_phrases(character)
+            )
+        for item in scene_list:
+            if character is not None:
+                strict_allowed.extend(
+                    cls.revealed_event_phrases(
+                        item,
+                        character_id=character.id,
+                    )
+                )
+                opportunity_allowed.extend(
+                    cls.revealed_opportunity_phrases(
+                        item,
+                        character_id=character.id,
+                        include_details=True,
+                    )
+                )
+                opportunity_allowed.extend(
+                    cls.revealed_event_phrases(
+                        item,
+                        character_id=character.id,
+                    )
+                )
+            else:
+                strict_allowed.extend(
+                    cls.revealed_event_phrases(
+                        item,
+                        broadcast_only=True,
+                    )
+                )
+                opportunity_allowed.extend(
+                    cls.revealed_opportunity_phrases(
+                        item,
+                        broadcast_only=True,
+                        include_details=True,
+                    )
+                )
+                opportunity_allowed.extend(
+                    cls.revealed_event_phrases(
+                        item,
+                        broadcast_only=True,
+                    )
+                )
+            strict_allowed.extend(
+                cls.public_revealed_phrases(world, item)
+            )
+            opportunity_allowed.extend(
+                cls.public_revealed_phrases(world, item)
+            )
+        safe: list[LoreEntry] = []
+        for entry in entries:
+            if entry.visibility != "public":
+                continue
+            texts = [
+                "\n".join([entry.title, *entry.keywords, entry.content]),
+                "".join([entry.title, *entry.keywords, entry.content]),
+            ]
+            offender: str | None = None
+            for text in texts:
+                offender = cls._first_unallowed_phrase(
+                    text,
+                    strict,
+                    strict_allowed,
+                ) or cls._first_unallowed_phrase(
+                    text,
+                    opportunity_phrases,
+                    opportunity_allowed,
+                )
+                if offender is not None:
+                    break
+            if offender is None:
+                for thought in forbidden_private_thoughts:
+                    if any(contains_secret(text, thought) for text in texts):
+                        offender = thought
+                        break
+            if offender is not None:
+                logger.warning(
+                    "已过滤会泄露秘密的 Lorebook 词条 %s：命中 %s",
+                    entry.id,
+                    offender[:16],
+                )
+                continue
+            safe.append(entry)
+        return safe
 
     @classmethod
     def _hidden_truth_phrases(cls, hidden_truth: str) -> list[str]:
@@ -971,11 +1208,47 @@ class ContextBuilder:
         phrases: list[str],
         location: str,
     ) -> None:
+        normalized_text = normalize_secret_text(text)
         for phrase in phrases:
-            if phrase in text:
+            needle = normalize_secret_text(phrase)
+            if needle and needle in normalized_text:
                 raise ContextIsolationError(
                     f"{location}即将泄露秘密片段：{phrase[:16]}…"
                 )
+
+    @classmethod
+    def _first_unallowed_phrase(
+        cls,
+        text: str,
+        phrases: Iterable[str],
+        allowed_phrases: Iterable[str],
+    ) -> str | None:
+        normalized_text = normalize_secret_text(text)
+        normalized_allowed = {
+            normalized
+            for normalized in (
+                normalize_secret_text(item)
+                for item in cls._dedupe(list(allowed_phrases))
+            )
+            if normalized
+        }
+        for phrase in phrases:
+            needle = normalize_secret_text(phrase)
+            if not needle:
+                continue
+            if needle in normalized_allowed:
+                continue
+            if needle not in normalized_text:
+                continue
+            # 只有当一个更长的 allowed 短语确实出现在文本中时，才允许
+            # 其中的子串（例如已公开传闻里的关键词、已触发机缘的奖励）。
+            if any(
+                needle in item and item in normalized_text
+                for item in normalized_allowed
+            ):
+                continue
+            return phrase
+        return None
 
     @classmethod
     def _raise_if_contains_unless_allowed(
@@ -985,19 +1258,14 @@ class ContextBuilder:
         allowed_phrases: Iterable[str],
         location: str,
     ) -> None:
-        allowed = cls._dedupe(list(allowed_phrases))
-        allowed_set = set(allowed)
-        for phrase in phrases:
-            if phrase in allowed_set:
-                continue
-            if phrase not in text:
-                continue
-            # 只有当一个更长的 allowed 短语确实出现在文本中时，才允许
-            # 其中的子串（例如已公开传闻里的关键词、已触发机缘的奖励）。
-            if any(phrase in item and item in text for item in allowed):
-                continue
+        offender = cls._first_unallowed_phrase(
+            text,
+            phrases,
+            allowed_phrases,
+        )
+        if offender is not None:
             raise ContextIsolationError(
-                f"{location}即将泄露秘密片段：{phrase[:16]}…"
+                f"{location}即将泄露秘密片段：{offender[:16]}…"
             )
 
     @staticmethod

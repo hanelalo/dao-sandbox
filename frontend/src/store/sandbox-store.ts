@@ -6,6 +6,7 @@ import type {
   CharActedData,
   Character,
   InjectRequest,
+  Lorebook,
   NextTurnPayload,
   RumorItem,
   Scene,
@@ -13,6 +14,7 @@ import type {
   SettlePayload,
   StageErrorData,
   TimelineEntry,
+  UsageSummary,
   World,
   WorldOverview,
 } from '@/types/api'
@@ -85,6 +87,17 @@ interface SandboxState {
   writerOpen: boolean
   worldConfigOpen: boolean
 
+  /* systemSlice (V1.5) */
+  systemMenuOpen: boolean
+  historyOpen: boolean
+  usageOpen: boolean
+  lorebookOpen: boolean
+  templateOpen: boolean
+  promptEditorOpen: boolean
+  lorebook: Lorebook
+  turnUsage: UsageSummary | null
+  timeskipUsage: UsageSummary | null
+
   hydrate: (overview: WorldOverview) => void
   setLoadError: (message: string | null) => void
   setLoading: (loading: boolean) => void
@@ -115,6 +128,14 @@ interface SandboxState {
   closeSettle: () => void
   setWriterOpen: (value: boolean) => void
   setWorldConfigOpen: (value: boolean) => void
+  setSystemMenuOpen: (value: boolean) => void
+  setHistoryOpen: (value: boolean) => void
+  setUsageOpen: (value: boolean) => void
+  setLorebookOpen: (value: boolean) => void
+  setTemplateOpen: (value: boolean) => void
+  setPromptEditorOpen: (value: boolean) => void
+  setLorebook: (lorebook: Lorebook) => void
+  setTimeskipUsage: (usage: UsageSummary | null) => void
 }
 
 export const useSandboxStore = create<SandboxState>()((set, get) => ({
@@ -147,6 +168,16 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   writerOpen: false,
   worldConfigOpen: false,
 
+  systemMenuOpen: false,
+  historyOpen: false,
+  usageOpen: false,
+  lorebookOpen: false,
+  templateOpen: false,
+  promptEditorOpen: false,
+  lorebook: { entries: [] },
+  turnUsage: null,
+  timeskipUsage: null,
+
   hydrate: (overview) =>
     set((state) => {
       const orderedScenes = sortScenes(overview.scenes)
@@ -167,6 +198,10 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
             b.start_day - a.start_day ||
             b.created_at.localeCompare(a.created_at),
         ),
+        lorebook: overview.lorebook ?? { entries: [] },
+        // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
+        turnUsage: null,
+        timeskipUsage: null,
         loading: false,
         loadError: null,
         currentSceneId: currentStillExists
@@ -255,6 +290,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       isAutoPlaying: false,
       forcedNextActorId: null,
       pendingInject: null,
+      turnUsage: null,
     })
     if (hadQueuedInject) {
       toast.info('已切换场景，排队的天道事件已取消')
@@ -305,6 +341,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
           created_day: currentDay,
           expires_day: currentDay + 14,
         }))
+      const usage = payload.usage ?? null
       const world =
         state.world && localRumors.length > 0
           ? {
@@ -332,6 +369,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         forcedNextActorId: forced?.status.alive
           ? state.forcedNextActorId
           : null,
+        turnUsage: usage,
       }
     }),
 
@@ -371,6 +409,24 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   setWorldConfigOpen: (value) =>
     set({ worldConfigOpen: value, isAutoPlaying: false }),
+
+  setSystemMenuOpen: (value) => set({ systemMenuOpen: value }),
+  setHistoryOpen: (value) =>
+    set({ historyOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+  setUsageOpen: (value) =>
+    set({ usageOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+  setLorebookOpen: (value) =>
+    set({ lorebookOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+  setTemplateOpen: (value) =>
+    set({ templateOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+  setPromptEditorOpen: (value) =>
+    set({
+      promptEditorOpen: value,
+      systemMenuOpen: false,
+      isAutoPlaying: false,
+    }),
+  setLorebook: (lorebook) => set({ lorebook }),
+  setTimeskipUsage: (usage) => set({ timeskipUsage: usage }),
 }))
 
 /* ------------------------------ selectors ------------------------------- */

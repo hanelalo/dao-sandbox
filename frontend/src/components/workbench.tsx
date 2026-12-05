@@ -8,7 +8,12 @@ import { MacroTimeline } from '@/components/macro-timeline'
 import { MicroStage } from '@/components/micro-stage'
 import { TopBar } from '@/components/top-bar'
 import { CreateSceneDialog } from '@/components/modals/create-scene-dialog'
+import { HistoryDialog } from '@/components/modals/history-dialog'
+import { LorebookDialog } from '@/components/modals/lorebook-dialog'
+import { PromptEditorDialog } from '@/components/modals/prompt-editor-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
+import { TemplateDialog } from '@/components/modals/template-dialog'
+import { UsageDialog } from '@/components/modals/usage-dialog'
 import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
 import { WriterRoomDialog } from '@/components/modals/writer-room-dialog'
 import { useSandboxData } from '@/hooks/use-sandbox-data'
@@ -116,6 +121,11 @@ export function Workbench() {
       <SettleDialog />
       <WorldConfigDialog />
       <WriterRoomDialog />
+      <UsageDialog />
+      <HistoryDialog />
+      <LorebookDialog />
+      <TemplateDialog />
+      <PromptEditorDialog />
     </div>
   )
 }

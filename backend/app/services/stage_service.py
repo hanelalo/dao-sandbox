@@ -12,6 +12,7 @@ from typing import Any
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
 from app.core.state_manager import StateManager, StateWrites
+from app.core.usage_tracker import OperationHandle, UsageTracker
 from app.schemas.agent_io import (
     CharacterActionOutput,
     PickActorOutput,
@@ -33,6 +34,8 @@ from app.services.guards import (
     validate_triggered_opportunity,
     validate_visible_to,
 )
+from app.services.history_service import HistoryService
+from app.services.lore_service import LoreService
 from app.services.scene_locks import SceneLocks
 
 logger = logging.getLogger(__name__)
@@ -54,11 +57,17 @@ class StageService:
         context: ContextBuilder,
         gateway: LLMGateway,
         locks: SceneLocks,
+        usage: UsageTracker | None = None,
+        history: HistoryService | None = None,
+        lore: LoreService | None = None,
     ) -> None:
         self._state = state
         self._context = context
         self._gateway = gateway
         self._locks = locks
+        self._usage = usage
+        self._history = history
+        self._lore = lore or LoreService(state=state, context=context)
 
     # ------------------------------------------------------------------ 创建
     def create_scene(self, request: CreateSceneRequest) -> Scene:
@@ -69,9 +78,10 @@ class StageService:
             character = load_character_or_404(self._state, character_id)
             ensure_alive(character, label="场景参与者")
 
+        existing_scenes = self._state.list_scenes()
         active_scenes = [
             existing
-            for existing in self._state.list_scenes()
+            for existing in existing_scenes
             if existing.status == "ACTIVE"
         ]
         if active_scenes:
@@ -84,10 +94,29 @@ class StageService:
         scene = request.to_scene(scene_id)
         world = self._state.load_world()
         validate_scene_setup(self._context, self._state, world, scene)
+        # 新场景的隐藏真相 / 机缘可能让之前合法的公开词条变成泄露源；
+        # 落盘前用“现有场景 + 新场景”重新跑一遍词条安检。
+        lorebook = self._state.load_lorebook()
+        self._lore.validate_entries(
+            world,
+            [*existing_scenes, scene],
+            lorebook.entries,
+            [rumor.content for rumor in world.macro_state.public_rumors],
+        )
+        # 首次操作前确保数据仓库已存在，避免新建场景被算进 initial 基线。
+        if self._history is not None:
+            self._history.ensure_repo()
         try:
             self._state.create_scene(scene)
         except FileExistsError as exc:
             raise OperationConflictError(f"场景已存在：{scene_id}") from exc
+        if self._history is not None:
+            self._history.commit(
+                "create_scene",
+                summary=scene.location,
+                scene_id=scene.scene_id,
+                day=world.clock.current_day,
+            )
         return scene
 
     # ------------------------------------------------------------------ 干预
@@ -101,6 +130,8 @@ class StageService:
         async with self._locks.write_lock():
             scene = load_scene_or_404(self._state, scene_id)
             ensure_scene_active(scene)
+            if self._history is not None:
+                self._history.ensure_repo()
             validate_visible_to(scene, visible_to)
             world = self._state.load_world()
             reveals = self._normalize_reveals(reveal_phrases, event_text)
@@ -152,6 +183,13 @@ class StageService:
                     scene=scene,
                 )
             )
+            if self._history is not None:
+                self._history.commit(
+                    "inject",
+                    summary=event_text.strip().splitlines()[0][:60],
+                    scene_id=scene.scene_id,
+                    day=world.clock.current_day,
+                )
             return event
 
     # ------------------------------------------------------------------ 推演
@@ -165,110 +203,134 @@ class StageService:
             scene = load_scene_or_404(self._state, scene_id)
             ensure_scene_active(scene)
 
-            world = self._state.load_world()
-            characters = self._load_participants(scene)
-            known_names = {
-                character.id: character.immutable_core.name
-                for character in self._state.list_characters()
-            }
-            turn = self._next_turn(scene)
-
-            actor = await self._pick_actor(
-                world,
-                scene,
-                characters,
-                forced_actor_id,
-            )
-            yield StageEvent(
-                "actor_picked",
-                {
-                    "scene_id": scene.scene_id,
-                    "turn": turn,
-                    "actor_id": actor.id,
-                    "actor_name": actor.immutable_core.name,
-                },
-            )
-
-            action = await self._act(world, actor, scene, known_names)
-            self._validate_actor_output(world, scene, actor, action)
-            yield StageEvent(
-                "char_acted",
-                {
-                    "scene_id": scene.scene_id,
-                    "turn": turn,
-                    "actor_id": actor.id,
-                    "actor_name": actor.immutable_core.name,
-                    "thought": action.thought,
-                    "action_intent": action.action_intent,
-                    "speech": action.speech,
-                },
-            )
-
-            referee = await self._resolve(world, actor, action, scene, characters)
-            # 真实模型偶尔会反复“触发”同一机缘。重复触发不改变已发生的事实，
-            # 将其降级为普通叙事，避免一轮可玩的戏因模型措辞而整轮失败；
-            # 未知 ID 仍由 validate_triggered_opportunity 硬性拒绝。
-            referee = self._normalize_repeat_opportunity(scene, referee)
-            validate_triggered_opportunity(
-                scene, referee.triggered_opportunity_id
-            )
-            self._validate_referee_output(scene, world, action, referee)
-            (
-                updated_world,
-                updated_characters,
-                updated_scene,
-            ) = apply_referee_state_diff(
-                world,
-                characters,
-                scene,
-                referee.state_diff,
-            )
-
-            event = SceneEvent(
-                turn=turn,
-                type="CHARACTER_TURN",
-                actor_id=actor.id,
-                actor_name=actor.immutable_core.name,
-                private_thought=action.thought,
-                action_intent=action.action_intent,
-                speech=action.speech,
-                referee_result=referee.referee_result,
-                visible_to=None,
-                state_diff=referee.state_diff,
-                triggered_opportunity_id=referee.triggered_opportunity_id,
-            )
-            if referee.triggered_opportunity_id is not None:
-                opportunity = updated_scene.opportunity(
-                    referee.triggered_opportunity_id
+            handle: OperationHandle | None = None
+            if self._usage is not None:
+                handle = self._usage.start_operation(
+                    "next_turn",
+                    scene_id=scene_id,
                 )
-                if opportunity is not None:
-                    # 本场广播的机缘名会进入所有在场角色的持久知识表，
-                    # 供后续场景的隔离安检放行；trigger/reward 仍属于裁判规则。
-                    for character in updated_characters.values():
-                        if opportunity.name not in character.revealed_phrases:
-                            character.revealed_phrases.append(
+            try:
+                world = self._state.load_world()
+                characters = self._load_participants(scene)
+                known_names = {
+                    character.id: character.immutable_core.name
+                    for character in self._state.list_characters()
+                }
+                turn = self._next_turn(scene)
+
+                actor = await self._pick_actor(
+                    world,
+                    scene,
+                    characters,
+                    forced_actor_id,
+                )
+                yield StageEvent(
+                    "actor_picked",
+                    {
+                        "scene_id": scene.scene_id,
+                        "turn": turn,
+                        "actor_id": actor.id,
+                        "actor_name": actor.immutable_core.name,
+                    },
+                )
+
+                action = await self._act(world, actor, scene, known_names)
+                self._validate_actor_output(world, scene, actor, action)
+                yield StageEvent(
+                    "char_acted",
+                    {
+                        "scene_id": scene.scene_id,
+                        "turn": turn,
+                        "actor_id": actor.id,
+                        "actor_name": actor.immutable_core.name,
+                        "thought": action.thought,
+                        "action_intent": action.action_intent,
+                        "speech": action.speech,
+                    },
+                )
+
+                referee = await self._resolve(
+                    world,
+                    actor,
+                    action,
+                    scene,
+                    characters,
+                )
+                # 真实模型偶尔会反复“触发”同一机缘。重复触发不改变已发生的
+                # 事实，将其降级为普通叙事，避免一轮可玩的戏因模型措辞而
+                # 整轮失败；未知 ID 仍由 validate_triggered_opportunity 拒绝。
+                referee = self._normalize_repeat_opportunity(scene, referee)
+                validate_triggered_opportunity(
+                    scene, referee.triggered_opportunity_id
+                )
+                self._validate_referee_output(scene, world, action, referee)
+                (
+                    updated_world,
+                    updated_characters,
+                    updated_scene,
+                ) = apply_referee_state_diff(
+                    world,
+                    characters,
+                    scene,
+                    referee.state_diff,
+                )
+
+                event = SceneEvent(
+                    turn=turn,
+                    type="CHARACTER_TURN",
+                    actor_id=actor.id,
+                    actor_name=actor.immutable_core.name,
+                    private_thought=action.thought,
+                    action_intent=action.action_intent,
+                    speech=action.speech,
+                    referee_result=referee.referee_result,
+                    visible_to=None,
+                    state_diff=referee.state_diff,
+                    triggered_opportunity_id=referee.triggered_opportunity_id,
+                )
+                if referee.triggered_opportunity_id is not None:
+                    opportunity = updated_scene.opportunity(
+                        referee.triggered_opportunity_id
+                    )
+                    if opportunity is not None:
+                        # 本场广播的机缘名会进入所有在场角色的持久知识表，
+                        # 供后续场景的隔离安检放行；trigger/reward 属于裁判规则。
+                        for character in updated_characters.values():
+                            if (
                                 opportunity.name
-                            )
+                                not in character.revealed_phrases
+                            ):
+                                character.revealed_phrases.append(
+                                    opportunity.name
+                                )
 
-            updated_scene.events = [*updated_scene.events, event]
+                updated_scene.events = [*updated_scene.events, event]
 
-            # 角色、世界与场景作为单个事务落盘；进程中途崩溃会回滚到本轮之前。
-            self._state.commit(
-                StateWrites(
-                    world=updated_world,
-                    characters=list(updated_characters.values()),
-                    scene=updated_scene,
+                # 角色、世界与场景作为单个事务落盘；崩溃会回滚到本轮之前。
+                self._state.commit(
+                    StateWrites(
+                        world=updated_world,
+                        characters=list(updated_characters.values()),
+                        scene=updated_scene,
+                    )
                 )
-            )
 
-            payload = NextTurnPayload(
-                event=event,
-                scene=updated_scene,
-                characters=[
-                    updated_characters[character_id]
-                    for character_id in updated_scene.participants
-                ],
-            )
+                payload = NextTurnPayload(
+                    event=event,
+                    scene=updated_scene,
+                    characters=[
+                        updated_characters[character_id]
+                        for character_id in updated_scene.participants
+                    ],
+                    usage=(
+                        self._usage.summary_for(handle)
+                        if self._usage is not None and handle is not None
+                        else None
+                    ),
+                )
+            finally:
+                if self._usage is not None and handle is not None:
+                    await self._usage.finish_operation(handle)
             yield StageEvent("turn_done", payload.model_dump(mode="json"))
 
     # ------------------------------------------------------------------ 内部
@@ -332,6 +394,8 @@ class StageService:
             PickActorOutput,
             tier="fast",
             temperature=0.2,
+            operation="pick_actor",
+            scene_id=scene.scene_id,
         )
         return select_actor(
             scene,
@@ -347,11 +411,14 @@ class StageService:
         scene: Scene,
         known_names: Mapping[str, str],
     ) -> CharacterActionOutput:
+        lore_entries = self._lore.select_for_character(world, actor, scene)
         messages = self._context.build_character_messages(
             world,
             actor,
             scene,
             known_names=known_names,
+            lore_entries=lore_entries,
+            all_scenes=self._state.list_scenes(),
         )
         plain_messages: list[dict[str, str]] = [
             {"role": message["role"], "content": message["content"]}
@@ -362,6 +429,9 @@ class StageService:
             CharacterActionOutput,
             tier="strong",
             temperature=0.8,
+            operation="char_act",
+            scene_id=scene.scene_id,
+            character_id=actor.id,
         )
 
     async def _resolve(
@@ -372,8 +442,10 @@ class StageService:
         scene: Scene,
         characters: Mapping[str, Character],
     ) -> RefereeOutput:
+        lore_entries = self._lore.select_for_referee(world, scene, characters)
         prompt = self._context.render(
             "referee_resolve.j2",
+            lore_entries=lore_entries,
             world_rules=world.world_rules,
             hidden_truth=scene.hidden_truth or "本场无额外隐藏真相。",
             local_state=scene.local_state,
@@ -410,6 +482,9 @@ class StageService:
             RefereeOutput,
             tier="strong",
             temperature=0.2,
+            operation="referee",
+            scene_id=scene.scene_id,
+            character_id=actor.id,
         )
 
     def _validate_actor_output(

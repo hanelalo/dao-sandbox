@@ -29,8 +29,10 @@ from app.schemas.common import (
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.lore import Lorebook
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
 from app.schemas.timeline import Timeline, TimelineEntry
+from app.schemas.usage import UsageSummary
 from app.schemas.world import (
     MacroState,
     TickingClock,
@@ -66,6 +68,7 @@ class WorldOverview(StrictModel):
     characters: list[Character]
     scenes: list[Scene] = Field(default_factory=list)
     timeline: Timeline = Field(default_factory=Timeline)
+    lorebook: Lorebook = Field(default_factory=Lorebook)
 
 
 class WorldPatch(StrictModel):
@@ -182,6 +185,7 @@ class NextTurnPayload(StrictModel):
     event: SceneEvent
     scene: Scene
     characters: list[Character]
+    usage: UsageSummary | None = None
 
 
 class SettlePayload(StrictModel):
@@ -194,6 +198,7 @@ class SettlePayload(StrictModel):
     progression_proposals: dict[CharacterId, ProgressionProposal] = Field(
         default_factory=dict
     )
+    usage: UsageSummary | None = None
 
 
 class TimeskipPayload(StrictModel):
@@ -202,6 +207,7 @@ class TimeskipPayload(StrictModel):
     characters: list[Character]
     # 快进会推进当前 ACTIVE 场景的 ticking_clocks，前端据此同步舞台倒计时。
     scenes: list[Scene] = Field(default_factory=list)
+    usage: UsageSummary | None = None
 
 
 class WriterPayload(StrictModel):
@@ -209,6 +215,7 @@ class WriterPayload(StrictModel):
     title: NonEmptyStr
     markdown: NonEmptyStr
     path: str
+    usage: UsageSummary | None = None
 
 
 __all__ = [

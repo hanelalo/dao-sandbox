@@ -208,6 +208,7 @@ export interface WorldOverview {
   characters: Character[]
   scenes: Scene[]
   timeline: Timeline
+  lorebook: Lorebook
 }
 
 export interface EvolutionProposal {
@@ -229,6 +230,8 @@ export interface NextTurnPayload {
   event: SceneEvent
   scene: Scene
   characters: Character[]
+  /** 本轮所有 LLM 调用的消耗；旧后端可能省略。 */
+  usage?: UsageSummary | null
 }
 
 export interface SettlePayload {
@@ -237,6 +240,7 @@ export interface SettlePayload {
   aftermath: AftermathOutput
   evolution_proposals: Record<string, EvolutionProposal>
   progression_proposals: Record<string, ProgressionProposal>
+  usage?: UsageSummary | null
 }
 
 export interface TimeskipPayload {
@@ -245,6 +249,7 @@ export interface TimeskipPayload {
   characters: Character[]
   /** 快进会推进当前 ACTIVE 场景的 ticking_clocks。 */
   scenes: Scene[]
+  usage?: UsageSummary | null
 }
 
 export interface WriterPayload {
@@ -252,6 +257,7 @@ export interface WriterPayload {
   title: string
   markdown: string
   path: string
+  usage?: UsageSummary | null
 }
 
 export interface CreateSceneRequest {
@@ -337,3 +343,251 @@ export type StageStreamEvent =
   | { name: 'char_acted'; data: CharActedData }
   | { name: 'turn_done'; data: NextTurnPayload }
   | { name: 'error'; data: StageErrorData }
+
+/* ------------------------------- V1.5 Usage ------------------------------ */
+
+export type PricingStatus = 'configured' | 'partial' | 'unconfigured'
+export type UsagePeriod = 'today' | '7d' | '30d' | 'all'
+export type UsageGroupBy = 'day' | 'model' | 'operation' | 'scene'
+
+export interface OperationUsage {
+  calls: number
+  total_tokens: number
+  cost_usd: number
+}
+
+export interface UsageSummary {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cached_tokens: number
+  cache_hit_rate: number
+  cost_usd: number
+  currency: string
+  pricing_status: PricingStatus
+  by_operation: Record<string, OperationUsage>
+}
+
+export interface UsageBucket {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cached_tokens: number
+  cost_usd: number
+  last_active?: string | null
+}
+
+export interface UsageRecord {
+  id: string
+  timestamp: string
+  operation: string
+  tier: 'strong' | 'fast'
+  model: string
+  scene_id: string | null
+  character_id: string | null
+  call_index: number
+  validation_attempt: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  cached_tokens: number
+  cache_hit_rate: number
+  duration_ms: number
+  pricing_status: 'configured' | 'unconfigured'
+  cost_usd: number | null
+  usage_available: boolean
+}
+
+export interface UsageReport {
+  summary: UsageSummary
+  period: UsagePeriod
+  group_by: UsageGroupBy
+  groups: Record<string, UsageBucket>
+}
+
+export interface PricingModelInfo {
+  name: string
+  input_per_1m: number
+  cached_input_per_1m: number
+  output_per_1m: number
+}
+
+export interface PricingStatusResponse {
+  configured: boolean
+  currency: string
+  models: PricingModelInfo[]
+  path: string
+}
+
+/* ------------------------------ V1.5 Lorebook ---------------------------- */
+
+export type LoreVisibility = 'public' | 'referee_only'
+
+export interface LoreEntry {
+  id: string
+  title: string
+  keywords: string[]
+  content: string
+  priority: number
+  enabled: boolean
+  visibility: LoreVisibility
+  tags: string[]
+  created_day: number | null
+  updated_at: string | null
+}
+
+export interface Lorebook {
+  entries: LoreEntry[]
+}
+
+export interface LoreEntryDraft {
+  id?: string
+  title: string
+  keywords: string[]
+  content: string
+  priority: number
+  enabled: boolean
+  visibility: LoreVisibility
+  tags: string[]
+  created_day?: number | null
+}
+
+export interface LorePreviewRequest {
+  corpus?: string
+  scene_id?: string
+  character_id?: string
+  allow_referee_only?: boolean
+}
+
+export interface LorePreviewResult {
+  entries: LoreEntry[]
+  total_chars: number
+  truncated: boolean
+  corpus_chars: number
+}
+
+/* ------------------------------ V1.5 Prompts ----------------------------- */
+
+export interface PromptInfo {
+  name: string
+  label: string
+  description: string
+  is_override: boolean
+  updated_at: string | null
+}
+
+export interface PromptDetail extends PromptInfo {
+  default_text: string
+  override_text: string | null
+  effective_text: string
+  variables: string[]
+  forbidden_variables: string[]
+  required_tokens: string[]
+  warnings: string[]
+}
+
+export interface PromptPreviewResult {
+  rendered: string
+  warnings: string[]
+  variables: string[]
+}
+
+/* ----------------------------- V1.5 Templates ---------------------------- */
+
+export interface TemplateManifest {
+  id: string
+  name: string
+  description: string
+  schema_version: string
+  source_app_version: string
+  created_at: string
+  tags: string[]
+  builtin: boolean
+}
+
+export interface TemplateSummary {
+  id: string
+  name: string
+  description: string
+  schema_version: string
+  source_app_version: string
+  created_at: string
+  tags: string[]
+  builtin: boolean
+  character_count: number
+  scene_count: number
+}
+
+export interface TemplateDetail {
+  manifest: TemplateManifest
+  world_title: string
+  world_tone: string
+  character_count: number
+  scene_count: number
+  has_timeline: boolean
+  has_lorebook: boolean
+}
+
+export interface TemplateCreateRequest {
+  id: string
+  name: string
+  description?: string
+  include_history?: boolean
+  overwrite?: boolean
+  tags?: string[]
+}
+
+export interface TemplateActivateRequest {
+  confirm: boolean
+}
+
+/* ------------------------------ V1.5 History ----------------------------- */
+
+export interface CommitInfo {
+  sha: string
+  short_sha: string
+  summary: string
+  operation: string
+  scene_id: string | null
+  day: number | null
+  schema_version: string | null
+  prompt_rev: string | null
+  extra: Record<string, string>
+  committed_at: string
+}
+
+export interface BranchInfo {
+  name: string
+  sha: string
+  short_sha: string
+  is_current: boolean
+}
+
+export interface HistoryOverview {
+  commits: CommitInfo[]
+  branches: BranchInfo[]
+  current_branch: string | null
+  dirty: boolean
+  dirty_files: string[]
+  git_available: boolean
+}
+
+export interface RestoreResult {
+  restored_commit: string
+  new_commit: string | null
+  branch: string | null
+}
+
+export interface CommitDiffFile {
+  path: string
+  status: string
+  additions: number | null
+  deletions: number | null
+}
+
+export interface CommitDiffResult {
+  sha: string
+  files: CommitDiffFile[]
+}

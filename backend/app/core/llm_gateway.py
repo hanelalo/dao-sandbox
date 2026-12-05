@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Literal, TypeVar
 
@@ -18,6 +19,7 @@ from openai import (
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings, get_settings
+from app.core.usage_tracker import UsageTracker
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +53,13 @@ class LLMGateway:
         settings: Settings | None = None,
         client: Any | None = None,
         sleep: Callable[[float], Awaitable[None]] | None = None,
+        usage_tracker: UsageTracker | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._sleep = sleep or asyncio.sleep
         self._owns_client = client is None
         self._client = client
+        self.usage_tracker = usage_tracker
 
     async def _ensure_client(self) -> Any:
         """首次 LLM 调用时再校验 API Key 并创建客户端。
@@ -98,6 +102,9 @@ class LLMGateway:
         temperature: float | None = 0.7,
         max_tokens: int | None = None,
         max_validation_retries: int = 2,
+        operation: str = "unknown",
+        scene_id: str | None = None,
+        character_id: str | None = None,
     ) -> TModel:
         """调用模型并强制返回 `response_model` 实例。
 
@@ -149,6 +156,10 @@ class LLMGateway:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     max_validation_retries=max_validation_retries,
+                    tier=tier,
+                    operation=operation,
+                    scene_id=scene_id,
+                    character_id=character_id,
                 )
             except APIError as exc:
                 if (
@@ -178,6 +189,10 @@ class LLMGateway:
         temperature: float | None,
         max_tokens: int | None,
         max_validation_retries: int,
+        tier: ModelTier,
+        operation: str,
+        scene_id: str | None,
+        character_id: str | None,
     ) -> TModel:
         conversation = list(messages)
         last_error: Exception | None = None
@@ -194,7 +209,19 @@ class LLMGateway:
             if max_tokens is not None:
                 request["max_tokens"] = max_tokens
 
+            started = time.perf_counter()
             response = await client.chat.completions.create(**request)
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            self._record_usage(
+                response,
+                tier=tier,
+                model=model,
+                operation=operation,
+                scene_id=scene_id,
+                character_id=character_id,
+                validation_attempt=validation_attempt + 1,
+                duration_ms=duration_ms,
+            )
             last_output = self._extract_content(response)
 
             try:
@@ -226,6 +253,70 @@ class LLMGateway:
             last_output=last_output,
             last_error=last_error,
         ) from last_error
+
+    def _record_usage(
+        self,
+        response: Any,
+        *,
+        tier: ModelTier,
+        model: str,
+        operation: str,
+        scene_id: str | None,
+        character_id: str | None,
+        validation_attempt: int,
+        duration_ms: int,
+    ) -> None:
+        tracker = self.usage_tracker
+        if tracker is None:
+            return
+        usage = self._response_usage(response)
+        available = usage is not None
+        prompt_tokens = self._usage_int(usage, "prompt_tokens")
+        completion_tokens = self._usage_int(usage, "completion_tokens")
+        cached_tokens = self._cached_tokens(usage)
+        tracker.record(
+            operation=operation,
+            tier=tier,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cached_tokens=cached_tokens,
+            duration_ms=duration_ms,
+            validation_attempt=validation_attempt,
+            usage_available=available,
+            scene_id=scene_id,
+            character_id=character_id,
+        )
+
+    @staticmethod
+    def _response_usage(response: Any) -> Any | None:
+        if isinstance(response, Mapping):
+            return response.get("usage")
+        return getattr(response, "usage", None)
+
+    @classmethod
+    def _usage_int(cls, usage: Any, name: str) -> int:
+        if usage is None:
+            return 0
+        if isinstance(usage, Mapping):
+            value = usage.get(name)
+        else:
+            value = getattr(usage, name, None)
+        return value if isinstance(value, int) and value > 0 else 0
+
+    @classmethod
+    def _cached_tokens(cls, usage: Any) -> int:
+        if usage is None:
+            return 0
+        if isinstance(usage, Mapping):
+            details = usage.get("prompt_tokens_details")
+        else:
+            details = getattr(usage, "prompt_tokens_details", None)
+        cached = cls._usage_int(details, "cached_tokens")
+        if cached:
+            return cached
+        # 兼容部分厂商使用的 cache_read_input_tokens 命名。
+        return cls._usage_int(usage, "cache_read_input_tokens")
 
     def _select_model(self, tier: ModelTier) -> str:
         if tier == "strong":

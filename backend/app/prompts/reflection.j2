@@ -4,6 +4,13 @@
 
 你的底层执念：{{ core.core_obsession }}
 
+{% if lore_entries is defined and lore_entries %}
+【你已知的相关世界设定】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 【你当前的认知与处境】
 - 主观世界观：{{ cognitive.subjective_worldview }}
 - 当前目标：{{ cognitive.current_goal }}

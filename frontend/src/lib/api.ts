@@ -1,13 +1,34 @@
 import type {
+  BranchInfo,
   Character,
   CharacterPatch,
+  CommitDiffResult,
+  CommitInfo,
   CreateSceneRequest,
+  HistoryOverview,
   InjectRequest,
+  Lorebook,
+  LoreEntry,
+  LoreEntryDraft,
+  LorePreviewRequest,
+  LorePreviewResult,
+  PricingStatusResponse,
+  PromptDetail,
+  PromptInfo,
+  PromptPreviewResult,
+  RestoreResult,
   Scene,
   SceneEvent,
   SettlePayload,
   SettleRequest,
+  TemplateCreateRequest,
+  TemplateDetail,
+  TemplateSummary,
   TimeskipPayload,
+  UsageGroupBy,
+  UsagePeriod,
+  UsageRecord,
+  UsageReport,
   World,
   WorldOverview,
   WorldPatch,
@@ -83,6 +104,64 @@ async function request<T>(
   return (await response.json()) as T
 }
 
+async function requestBlob(
+  path: string,
+  init: RequestInit = {},
+): Promise<Blob> {
+  const response = await fetch(`${API_BASE}${path}`, init)
+  if (!response.ok) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      // 非 JSON 错误体。
+    }
+    throw new ApiError(
+      response.status,
+      extractDetail(payload, `请求失败（HTTP ${response.status}）`),
+    )
+  }
+  return response.blob()
+}
+
+async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    body: form,
+  })
+  if (!response.ok) {
+    let payload: unknown = null
+    try {
+      payload = await response.json()
+    } catch {
+      // 非 JSON 错误体。
+    }
+    throw new ApiError(
+      response.status,
+      extractDetail(payload, `请求失败（HTTP ${response.status}）`),
+    )
+  }
+  return (await response.json()) as T
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
+function jsonBody(payload: unknown): RequestInit {
+  return {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }
+}
+
 export const api = {
   getWorld(): Promise<WorldOverview> {
     return request<WorldOverview>('/api/world')
@@ -145,5 +224,182 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  /* ------------------------------- V1.5 usage ------------------------------ */
+  usage(period: UsagePeriod, groupBy: UsageGroupBy): Promise<UsageReport> {
+    const query = new URLSearchParams({ period, group_by: groupBy })
+    return request<UsageReport>(`/api/usage?${query.toString()}`)
+  },
+
+  usageRecent(limit = 50): Promise<UsageRecord[]> {
+    return request<UsageRecord[]>(`/api/usage/recent?limit=${limit}`)
+  },
+
+  usagePricing(): Promise<PricingStatusResponse> {
+    return request<PricingStatusResponse>('/api/usage/pricing')
+  },
+
+  /* ------------------------------- V1.5 lore ------------------------------- */
+  getLorebook(): Promise<Lorebook> {
+    return request<Lorebook>('/api/lorebook')
+  },
+
+  createLoreEntry(draft: LoreEntryDraft): Promise<LoreEntry> {
+    return request<LoreEntry>('/api/lorebook/entries', jsonBody(draft))
+  },
+
+  updateLoreEntry(id: string, draft: LoreEntryDraft): Promise<LoreEntry> {
+    return request<LoreEntry>(
+      `/api/lorebook/entries/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(draft) },
+    )
+  },
+
+  deleteLoreEntry(id: string): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/api/lorebook/entries/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  replaceLorebook(lorebook: Lorebook): Promise<Lorebook> {
+    return request<Lorebook>('/api/lorebook', {
+      method: 'PUT',
+      body: JSON.stringify(lorebook),
+    })
+  },
+
+  previewLore(payload: LorePreviewRequest): Promise<LorePreviewResult> {
+    return request<LorePreviewResult>('/api/lorebook/preview', jsonBody(payload))
+  },
+
+  /* ------------------------------ V1.5 prompts ----------------------------- */
+  getPrompts(): Promise<PromptInfo[]> {
+    return request<PromptInfo[]>('/api/prompts')
+  },
+
+  getPrompt(name: string): Promise<PromptDetail> {
+    return request<PromptDetail>(`/api/prompts/${encodeURIComponent(name)}`)
+  },
+
+  savePrompt(name: string, content: string): Promise<PromptDetail> {
+    return request<PromptDetail>(
+      `/api/prompts/${encodeURIComponent(name)}`,
+      { method: 'PUT', body: JSON.stringify({ content }) },
+    )
+  },
+
+  restorePrompt(name: string): Promise<PromptDetail> {
+    return request<PromptDetail>(
+      `/api/prompts/${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  previewPrompt(
+    name: string,
+    content?: string,
+  ): Promise<PromptPreviewResult> {
+    return request<PromptPreviewResult>(
+      `/api/prompts/${encodeURIComponent(name)}/preview`,
+      jsonBody(content === undefined ? {} : { content }),
+    )
+  },
+
+  /* ----------------------------- V1.5 templates ---------------------------- */
+  getTemplates(): Promise<TemplateSummary[]> {
+    return request<TemplateSummary[]>('/api/templates')
+  },
+
+  getTemplate(id: string): Promise<TemplateDetail> {
+    return request<TemplateDetail>(
+      `/api/templates/${encodeURIComponent(id)}`,
+    )
+  },
+
+  saveTemplate(payload: TemplateCreateRequest): Promise<TemplateSummary> {
+    return request<TemplateSummary>('/api/templates', jsonBody(payload))
+  },
+
+  deleteTemplate(id: string): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/api/templates/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  exportTemplate(id: string): Promise<Blob> {
+    return requestBlob(`/api/templates/${encodeURIComponent(id)}/export`)
+  },
+
+  exportCurrent(): Promise<Blob> {
+    return requestBlob('/api/templates/current/export')
+  },
+
+  importTemplate(file: File, overwrite: boolean): Promise<TemplateSummary> {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('overwrite', overwrite ? 'true' : 'false')
+    return requestForm<TemplateSummary>('/api/templates/import', form)
+  },
+
+  activateTemplate(id: string): Promise<WorldOverview> {
+    return request<WorldOverview>(
+      `/api/templates/${encodeURIComponent(id)}/activate`,
+      jsonBody({ confirm: true }),
+    )
+  },
+
+  /* ------------------------------ V1.5 history ----------------------------- */
+  getHistory(): Promise<HistoryOverview> {
+    return request<HistoryOverview>('/api/history')
+  },
+
+  manualCommit(summary?: string): Promise<CommitInfo> {
+    return request<CommitInfo>(
+      '/api/history/commits',
+      jsonBody({ summary: summary ?? null }),
+    )
+  },
+
+  restoreCommit(
+    commitSha: string,
+    branchName?: string,
+  ): Promise<RestoreResult> {
+    return request<RestoreResult>(
+      '/api/history/restore',
+      jsonBody({
+        commit_sha: commitSha,
+        branch_name: branchName ?? null,
+      }),
+    )
+  },
+
+  createBranch(name: string, fromCommit: string): Promise<BranchInfo> {
+    return request<BranchInfo>(
+      '/api/history/branches',
+      jsonBody({ name, from_commit: fromCommit }),
+    )
+  },
+
+  switchBranch(name: string): Promise<RestoreResult> {
+    return request<RestoreResult>(
+      `/api/history/branches/${encodeURIComponent(name)}/switch`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
+  },
+
+  deleteBranch(name: string, force = false): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(
+      `/api/history/branches/${encodeURIComponent(name)}`,
+      { method: 'DELETE', body: JSON.stringify({ force }) },
+    )
+  },
+
+  commitDiff(sha: string): Promise<CommitDiffResult> {
+    return request<CommitDiffResult>(
+      `/api/history/commits/${encodeURIComponent(sha)}/diff`,
+    )
   },
 }

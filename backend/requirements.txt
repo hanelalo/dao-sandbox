@@ -5,3 +5,5 @@ pydantic-settings>=2.5,<3.0
 jinja2>=3.1,<4.0
 openai>=1.40,<3.0
 python-dotenv>=1.0,<2.0
+# V1.5 模板 zip 导入使用 multipart/form-data。
+python-multipart>=0.0.9,<1.0

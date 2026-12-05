@@ -1,0 +1,25 @@
+{
+  "currency": "USD",
+  "models": {
+    "gpt-4o": {
+      "input_per_1m": 2.5,
+      "cached_input_per_1m": 1.25,
+      "output_per_1m": 10.0
+    },
+    "gpt-4o-mini": {
+      "input_per_1m": 0.15,
+      "cached_input_per_1m": 0.075,
+      "output_per_1m": 0.6
+    },
+    "deepseek-chat": {
+      "input_per_1m": 0.27,
+      "cached_input_per_1m": 0.07,
+      "output_per_1m": 1.1
+    },
+    "deepseek-reasoner": {
+      "input_per_1m": 0.55,
+      "cached_input_per_1m": 0.14,
+      "output_per_1m": 2.19
+    }
+  }
+}

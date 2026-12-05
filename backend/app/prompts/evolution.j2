@@ -7,6 +7,13 @@
 【本场核心经历】
 {{ visible_log }}
 
+{% if lore_entries is defined and lore_entries %}
+【你已知的相关世界设定】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 请评估该角色是否发生了不可逆的身份、气场或格局质变。只输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
 {
   "identity": "蜕变后的社会身份",

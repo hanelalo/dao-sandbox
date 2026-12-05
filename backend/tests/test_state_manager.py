@@ -317,11 +317,12 @@ def test_corrupt_world_json_raises_state_error(tmp_path: Path) -> None:
         manager.load_world()
 
 
-def test_create_scene_snapshots_before_first_write(
+def test_create_scene_no_longer_snapshots_automatically(
     tmp_path: Path,
     world: World,
     characters: dict[str, Character],
 ) -> None:
+    """V1.5 ADR-V15-07：场景前保护改由事务 + Git 提交承担。"""
     manager = StateManager(tmp_path)
     manager.save_world(world)
     for character in characters.values():
@@ -338,26 +339,16 @@ def test_create_scene_snapshots_before_first_write(
 
     assert path == manager.scene_path("scene_001")
     assert manager.load_scene("scene_001") == scene
-
-    snapshots = sorted(manager.snapshots_dir.iterdir())
-    assert len(snapshots) == 1
-    snapshot = snapshots[0]
-    assert (snapshot / "world.json").read_text(encoding="utf-8") == (
-        manager.world_path.read_text(encoding="utf-8")
-    )
-    assert (snapshot / "characters" / "char_lin.json").is_file()
-
-    manifest = json.loads(
-        (snapshot / "manifest.json").read_text(encoding="utf-8")
-    )
-    assert manifest["reason"].startswith("before_scene_001")
-    assert "world.json" in manifest["files"]
-    assert "characters/char_lin.json" in manifest["files"]
-    assert "scenes/scene_001.json" not in manifest["files"]
+    assert not manager.snapshots_dir.exists()
 
     with pytest.raises(FileExistsError, match="已存在"):
         manager.create_scene(scene)
-    assert len(sorted(manager.snapshots_dir.iterdir())) == 1
+    assert not manager.snapshots_dir.exists()
+
+    # 手动快照仍可用，并包含 lorebook（若存在）。
+    snapshot = manager.snapshot("manual_probe")
+    assert (snapshot / "world.json").is_file()
+    assert (snapshot / "characters" / "char_lin.json").is_file()
 
 
 def test_snapshot_failure_cleans_partial_directory(
@@ -426,7 +417,7 @@ def test_concurrent_create_scene_has_single_winner(
     assert results.count("created") == 1
     assert results.count("exists") == workers - 1
     assert manager.load_scene("scene_race") == scene
-    assert len(list(manager.snapshots_dir.iterdir())) == 1
+    assert not manager.snapshots_dir.exists()
 
 
 def test_immutable_core_change_requires_manual_opt_in(

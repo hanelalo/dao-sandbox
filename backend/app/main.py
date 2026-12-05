@@ -12,14 +12,23 @@ from fastapi.responses import JSONResponse
 from openai import APIError
 from pydantic import ValidationError
 
-from app.api import characters, scenes, world, writer
+from app.api import (
+    characters,
+    history,
+    lore,
+    prompts,
+    scenes,
+    templates,
+    usage,
+    world,
+    writer,
+)
+from app.config import APP_VERSION
 from app.core.context_builder import ContextIsolationError
 from app.core.llm_gateway import LLMStructuredOutputError
 from app.core.state_manager import StateError
 from app.services.errors import ServiceError
 from app.services.runtime import Services, build_services
-
-APP_VERSION = "1.0.0"
 
 # 端口池 9000~9002：默认后端 9000、前端 9001，可用 start.sh 环境变量覆盖。
 ALLOWED_ORIGINS = [
@@ -34,6 +43,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     services: Services = build_services()
+    # 启动自检顺序见 docs/05 §13.5：目录/清单失败拒绝启动；
+    # Git 不可用只降级时光机，不影响其他功能。
+    services.state.ensure_dirs()
+    # 新克隆 / 手动清空 data/ 后自动恢复固定初始剧本，避免空目录无法引导。
+    services.state.seed_initial_if_missing()
+    services.state.ensure_manifest()
+    services.history.ensure_repo()
     app.state.services = services
     try:
         yield
@@ -67,6 +83,11 @@ def create_app() -> FastAPI:
     app.include_router(characters.router)
     app.include_router(scenes.router)
     app.include_router(writer.router)
+    app.include_router(usage.router)
+    app.include_router(history.router)
+    app.include_router(lore.router)
+    app.include_router(templates.router)
+    app.include_router(prompts.router)
 
     @app.get("/api/health", tags=["system"])
     async def health() -> dict[str, str]:

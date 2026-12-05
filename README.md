@@ -1,4 +1,4 @@
-# 天道沙盒（DaoSandbox）V1.0
+# 天道沙盒（DaoSandbox）V1.5
 
 本地部署的交互式多 Agent 故事推演沙盒。你扮演「天道 / 作者」，控制宏观节奏与变量投放；AI 角色在严格的信息隔离下自主演戏，必要时离线成文。
 
@@ -7,7 +7,7 @@
 - **软着陆结算**：喊卡后并发复盘，更新记忆 / 认知 / 关系；破境与质变只生成建议单，由你审批后落盘。
 - **离线作家室**：把已结算的场景日志按指定 POV 渲染为 Markdown 小说章节。
 
-> 当前仅实现 **V1.0**。数据库、RAG、多线并行、登录系统等 V1.5+ 特性均不在范围内。
+> 当前版本 **V1.5**：在 V1.0 核心闭环之上新增可视化时光机、Token / 成本仪表盘、Lorebook、剧本模板管理与 Prompt 热更新。数据库、RAG、多线并行、登录系统仍不在范围内；V1.5 设计基线见 `docs/05_V1.5_Design.md`。
 
 ---
 
@@ -124,6 +124,16 @@ npm run dev
 
 ---
 
+## 3.1 V1.5 工具入口（顶部「系统」菜单）
+
+- **世界观词条（Lorebook）**：维护关键词触发的世界设定。`public` 词条进入角色上下文，`referee_only` 只进入裁判/作者侧；写入与注入前都会拒绝隐藏真相、未公开机缘的 name/trigger/reward、秘密关键词与他人内心。匹配经受归一化处理（大小写、空白、中英文标点、字段拆分），避免绕过；新建场景时会用现有场景重校验已有词条。
+- **时光机**：查看数据 Git 提交与分支，回滚到任意提交或从提交开平行分支。破坏性操作有二次确认，并在执行前自动提交当前状态。
+- **消耗与成本**：查看今日 / 7 天 / 30 天 / 全部 Token、缓存命中与预估费用；单轮、快进、成文也会就地显示本次消耗。价格表位于 `backend/pricing.json`（可用 `PRICING_FILE` 覆盖）。
+- **剧本管理**：把当前世界保存为模板、导出 / 导入 zip、从模板开始新游戏。保存当前存档为模板前会执行与 Lorebook 相同的隔离安检（即使不包含历史场景）；导出是只读动作，导入 / 激活会再次校验。内置模板 `initial` 只读；激活会覆盖当前故事树，并自动备份与提交 Git（Git 不可用时仍执行磁盘备份并继续）。
+- **Prompt 热更新**：编辑 10 个 Jinja2 模板，保存后下一轮生效。保存前校验语法、变量白名单、禁变量、必需 JSON 字段与样张渲染；失败不会覆盖旧版本。
+
+---
+
 ## 4. 测试与验证
 
 ### 4.1 后端
@@ -182,27 +192,36 @@ cd frontend && npm run dev
 
 ## 6. 数据与重置
 
-- **运行时存档目录**：`backend/data/`（`world.json`、`timeline.json`、`characters/`、`scenes/`、`chapters/`、`snapshots/`、`.transactions/`）。
-- **固定初始剧本基线**：`backend/fixtures/initial/`，供测试与离线脚本使用，不参与运行时读写。
-- **Schema 版本提示（2026-12-05）**：世界 / 场景职责重构与传闻生命周期不向后兼容旧的 `world.json` 与 `scenes/*.json`（`objective_world`、`dynamic_state`、`state_diff.key_items/character_status`、字符串形式的 `public_rumors` / `aftermath.public_rumors`）。升级后若启动报“存档校验失败”，请先备份 `backend/data/`，再按下方方式一重置。
-- 单文件写入为 `.tmp` + `os.replace` 原子替换；`next_turn / settle / timeskip / inject` 的多文件变更由 `StateManager.commit()` 以事务提交（先备份、再写 COMMITTED、崩溃后启动时自动回滚）。
+- **运行时存档目录**：`backend/data/`：
+  - 故事状态（进入数据 Git）：`manifest.json`、`world.json`、`timeline.json`、`lorebook.json`、`characters/`、`scenes/`、`chapters/`；
+  - 工具与产物（不进入数据 Git）：`prompts/`、`templates/`、`exports/`、`backups/`、`snapshots/`、`imports/`、`usage.json`、`.transactions/`、`.git/`。
+- **固定初始剧本基线**：`backend/fixtures/initial/`，供测试、离线脚本与内置模板 `initial` 使用，运行时只读。
+- **新克隆 / 清空后自动引导**：后端启动时若 `world.json` 缺失且数据目录没有任何故事文件，`StateManager.seed_initial_if_missing()` 会从 `backend/fixtures/initial/` 原子复制初始剧本。只写缺失文件、绝不覆盖；若已有部分故事文件则跳过并记录 warning。因此 `rm -rf backend/data` 后直接重启后端即可，无需手动复制。
+- **数据 Git 仓库**：`backend/data/.git` 由后端启动时自动初始化，用于时光机。提交点包括建场、天道注入、喊停结算、宏观快进、手动保存、模板激活与回滚。恢复内容通过 `StateManager.replace_story_tree()` 事务写入，**不使用 `git checkout` / `reset --hard` / `clean`**。
+- **主仓库边界（V1.5 迁移）**：`backend/data/` 已加入根 `.gitignore`。若你的主仓库此前跟踪过运行时存档，请先备份，再执行一次（本仓库交付时未自动执行，避免影响工作区）：
+  ```bash
+  git rm -r --cached backend/data
+  git add .gitignore
+  ```
+  之后真实游玩数据只进入 `backend/data/.git`，不进入代码仓库。
+- **manifest 版本**：`data/manifest.json` 声明 `schema_version` / `app_version`。旧版 `1.x` 会在启动时迁移并备份到 `backups/migrate_*`；高于当前版本会拒绝启动并提示升级后端。
+- **快照策略**：V1.5 起 `create_scene` 不再自动生成全量快照；手动快照保留最近 10 个或 30 天。场景前保护由事务 journal + Git 提交承担。
+- 单文件写入为 `.tmp` + `os.replace` 原子替换；`next_turn / settle / timeskip / inject / 模板激活 / 时光机回滚` 的多文件变更由 `StateManager` 以事务提交（先备份、再写 COMMITTED、崩溃后启动时自动回滚）。
 - `GET /api/world` 与作家室读取使用一致性读快照，不会读到“角色已更新、场景未更新”的半提交状态。
-- 备份 / 回滚直接使用 Git 或复制目录即可，无需数据库。
 - 想重开一局：停止后端后执行：
 
 ```bash
-# 方式一：从固定初始基线完全重置（推荐）
-rm -rf backend/data/scenes backend/data/chapters \
-  backend/data/timeline.json backend/data/snapshots backend/data/.transactions
-mkdir -p backend/data/characters
-cp backend/fixtures/initial/world.json backend/data/world.json
-cp backend/fixtures/initial/characters/*.json backend/data/characters/
+# 方式一：从固定初始基线完全重置（推荐；同时清空数据 Git 历史）
+rm -rf backend/data
+# 下次启动会自动从 backend/fixtures/initial/ 引导 world.json / characters/，
+# 并创建 manifest.json 与 data/.git；也可手动复制基线文件。
 
-# 方式二：只回滚被 Git 跟踪的初始文件（不会删除运行时新增的场景/章节）
-git checkout -- backend/data
+# 方式二：保留 data/.git，仅把工作区恢复到某个检查点
+# 推荐在前端「系统 → 时光机」中回滚；不要在 data/ 上使用 git checkout/reset --hard。
 ```
 
-> `timeline.json`、`scenes/`、`chapters/` 与 `snapshots/` 是运行时文件，通常未跟踪；只执行 `git checkout` 不会清除它们。若想把某一局存档纳入 Git 版本管理，请自行提交对应文件。
+> `usage.json` 可随时删除，删除后仪表盘重新开始，不影响故事状态。
+> `prompts/`、`templates/`、`exports/`、`backups/`、`snapshots/`、`imports/` 永远不会被时光机回滚。
 >
 > 不要把 `.env`、真实 API Key 或运行时存档提交到公开仓库。
 
@@ -219,8 +238,16 @@ dao-sanbox/
 │   │   ├── prompts/      # Jinja2 Prompt 模板
 │   │   ├── schemas/      # Pydantic v2 数据模型
 │   │   └── services/     # 舞台 / 结算 / 日常 / 作家服务
-│   ├── data/             # 运行时存档（玩家真实游玩写入）
+│   ├── data/             # 运行时存档；data/.git 为独立故事仓库
+│   │   ├── .git/         # 时光机数据仓库（主仓库忽略 data/）
+│   │   ├── prompts/      # Prompt 覆盖层与 .history/
+│   │   ├── templates/    # 用户模板
+│   │   ├── exports/      # 导出 zip
+│   │   ├── backups/      # 模板激活 / 迁移备份
+│   │   ├── snapshots/    # 手动快照（保留最近 10 个 / 30 天）
+│   │   └── usage.json    # Token / 成本遥测（有界）
 │   ├── fixtures/initial/ # 固定初始剧本基线（测试 / 离线脚本种子）
+│   ├── pricing.json      # 模型价格表（可编辑）
 │   ├── scripts/          # 演示与试玩脚本
 │   └── tests/
 ├── frontend/             # TanStack Start + React + Tailwind + Zustand
@@ -253,6 +280,18 @@ V1 为单舞台：同一时间只允许一个 `ACTIVE` 场景。先对当前场�
 
 **角色 / 世界数据看起来没更新**  
 推演、结算、快进期间全局写锁会串行化写入；多文件变更以事务提交。前端在忙时会暂缓 X 光保存、刷新与作家室入口。等待当前轮 `turn_done` 后再刷新即可。
+
+**时光机显示「Git 不可用」**  
+后端未找到 `git` 可执行文件，或设置了 `DATA_GIT_ENABLED=false`。安装 Git 后重启即可；其他功能不受影响。不要手工在 `backend/data/` 上执行 `git checkout` / `reset --hard` / `clean`——请使用产品内时光机。
+
+**费用显示「未配置价格」**  
+在 `backend/pricing.json` 中为对应模型补充 `input_per_1m` / `cached_input_per_1m` / `output_per_1m`，或通过 `PRICING_FILE` 指向其他价格表。未知模型只显示 Token，不估算费用。
+
+**模板导入失败**  
+导入会拒绝路径穿越、绝对路径、符号链接、非 `.json` / `.md` 文件、超过 50MB 或 500 个文件的 zip，以及 `schema_version` 高于当前版本的模板。错误信息会指出具体原因，失败不会留下半成品。
+
+**Prompt 保存 422**  
+覆盖模板必须通过语法、变量白名单、角色可见模板禁变量、`required_tokens` 与样张渲染校验。错误会指出具体变量或行号；修正后旧版本仍可继续使用，也可点「恢复默认」。
 
 ---
 

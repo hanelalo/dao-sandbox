@@ -7,6 +7,13 @@
 
 {{ scenes_text }}
 
+{% if lore_entries is defined and lore_entries %}
+【已确认的世界设定】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 写作要求：
 1. 遵循“Show, don't tell”：用动作、细节、感官与潜台词呈现冲突，少用总结性议论。
 2. 严格保持 POV 限制：角色限知视角只能写该角色看到、听到、想到的内容；上帝视角才可以进入多人内心。

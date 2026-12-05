@@ -19,7 +19,7 @@ async def test_health_endpoint() -> None:
     assert response.json() == {
         "status": "ok",
         "service": "dao-sandbox",
-        "version": "1.0.0",
+        "version": "1.5.0",
     }
 
 

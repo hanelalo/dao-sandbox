@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
 from app.core.state_manager import StateManager, StateWrites
+from app.core.usage_tracker import OperationHandle, UsageTracker
 from app.schemas.agent_io import (
     AftermathOutput,
     AftermathSummaryOutput,
@@ -29,6 +30,8 @@ from app.services.guards import (
     validate_evolution_targets,
     validate_relationship_updates,
 )
+from app.services.history_service import HistoryService
+from app.services.lore_service import LoreService
 from app.services.scene_locks import SceneLocks
 
 
@@ -40,11 +43,17 @@ class SettleService:
         context: ContextBuilder,
         gateway: LLMGateway,
         locks: SceneLocks,
+        usage: UsageTracker | None = None,
+        history: HistoryService | None = None,
+        lore: LoreService | None = None,
     ) -> None:
         self._state = state
         self._context = context
         self._gateway = gateway
         self._locks = locks
+        self._usage = usage
+        self._history = history
+        self._lore = lore or LoreService(state=state, context=context)
 
     async def settle(
         self,
@@ -54,110 +63,135 @@ class SettleService:
         async with self._locks.write_lock():
             scene = load_scene_or_404(self._state, scene_id)
             ensure_scene_active(scene)
-
-            world = self._state.load_world()
-            characters = {
-                character_id: load_character_or_404(self._state, character_id)
-                for character_id in scene.participants
-            }
-            known_names = {
-                character.id: character.immutable_core.name
-                for character in self._state.list_characters()
-            }
-            forced_evolution = validate_evolution_targets(
-                scene,
-                characters,
-                trigger_evolution_ids,
-            )
-
-            alive_ids = [
-                character_id
-                for character_id in scene.participants
-                if characters[character_id].status.alive
-            ]
-            reflections = await asyncio.gather(
-                *[
-                    self._reflect(
-                        world,
-                        scene,
-                        characters[character_id],
-                        known_names,
+            if self._history is not None:
+                self._history.ensure_repo()
+            handle: OperationHandle | None = None
+            if self._usage is not None:
+                handle = self._usage.start_operation(
+                    "settle",
+                    scene_id=scene_id,
+                )
+            try:
+                world = self._state.load_world()
+                characters = {
+                    character_id: load_character_or_404(
+                        self._state, character_id
                     )
-                    for character_id in alive_ids
-                ]
-            )
-            for character_id, reflection in zip(
-                alive_ids, reflections, strict=True
-            ):
-                validate_relationship_updates(
-                    character_id,
+                    for character_id in scene.participants
+                }
+                known_names = {
+                    character.id: character.immutable_core.name
+                    for character in self._state.list_characters()
+                }
+                forced_evolution = validate_evolution_targets(
                     scene,
-                    reflection.relationship_updates,
+                    characters,
+                    trigger_evolution_ids,
                 )
 
-            evolution_ids = self._evolution_ids(
-                alive_ids,
-                reflections,
-                forced_evolution,
-            )
-            evolution_proposals: dict[str, EvolutionProposal] = {}
-            if evolution_ids:
-                results = await asyncio.gather(
+                alive_ids = [
+                    character_id
+                    for character_id in scene.participants
+                    if characters[character_id].status.alive
+                ]
+                reflections = await asyncio.gather(
                     *[
-                        self._evolve(
+                        self._reflect(
                             world,
                             scene,
                             characters[character_id],
+                            known_names,
                         )
-                        for character_id in evolution_ids
+                        for character_id in alive_ids
                     ]
                 )
-                evolution_proposals = dict(
-                    zip(evolution_ids, results, strict=True)
+                for character_id, reflection in zip(
+                    alive_ids, reflections, strict=True
+                ):
+                    validate_relationship_updates(
+                        character_id,
+                        scene,
+                        reflection.relationship_updates,
+                    )
+
+                evolution_ids = self._evolution_ids(
+                    alive_ids,
+                    reflections,
+                    forced_evolution,
+                )
+                evolution_proposals: dict[str, EvolutionProposal] = {}
+                if evolution_ids:
+                    results = await asyncio.gather(
+                        *[
+                            self._evolve(
+                                world,
+                                scene,
+                                characters[character_id],
+                            )
+                            for character_id in evolution_ids
+                        ]
+                    )
+                    evolution_proposals = dict(
+                        zip(evolution_ids, results, strict=True)
+                    )
+
+                progression_proposals = self._progression_proposals(
+                    characters,
+                    alive_ids,
+                    reflections,
+                )
+                aftermath = await self._aftermath(world, scene, characters)
+                self._validate_aftermath(world, scene, aftermath)
+
+                updated_characters = {
+                    character_id: character.model_copy(deep=True)
+                    for character_id, character in characters.items()
+                }
+                self._apply_reflections(
+                    updated_characters,
+                    alive_ids,
+                    reflections,
                 )
 
-            progression_proposals = self._progression_proposals(
-                characters,
-                alive_ids,
-                reflections,
-            )
-            aftermath = await self._aftermath(world, scene, characters)
-            self._validate_aftermath(world, scene, aftermath)
+                # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
+                # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
+                # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
+                scene.status = "SETTLED"
+                scene.override_rules = None
+                scene.aftermath = aftermath
+                # 角色复盘与场景状态必须一起生效，避免“记忆已写、场景仍 ACTIVE”。
+                self._state.commit(
+                    StateWrites(
+                        characters=list(updated_characters.values()),
+                        scene=scene,
+                    )
+                )
+                if self._history is not None:
+                    self._history.commit(
+                        "settle",
+                        summary=f"{scene.location} · {scene.initial_conflict[:24]}",
+                        scene_id=scene.scene_id,
+                        day=world.clock.current_day,
+                    )
 
-            updated_characters = {
-                character_id: character.model_copy(deep=True)
-                for character_id, character in characters.items()
-            }
-            self._apply_reflections(
-                updated_characters,
-                alive_ids,
-                reflections,
-            )
-
-            # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
-            # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
-            # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
-            scene.status = "SETTLED"
-            scene.override_rules = None
-            scene.aftermath = aftermath
-            # 角色复盘与场景状态必须一起生效，避免“记忆已写、场景仍 ACTIVE”。
-            self._state.commit(
-                StateWrites(
-                    characters=list(updated_characters.values()),
+                return SettlePayload(
                     scene=scene,
+                    updated_characters=[
+                        updated_characters[character_id]
+                        for character_id in scene.participants
+                    ],
+                    aftermath=aftermath,
+                    evolution_proposals=evolution_proposals,
+                    progression_proposals=progression_proposals,
+                    usage=(
+                        self._usage.summary_for(handle)
+                        if self._usage is not None and handle is not None
+                        else None
+                    ),
                 )
-            )
-
-            return SettlePayload(
-                scene=scene,
-                updated_characters=[
-                    updated_characters[character_id]
-                    for character_id in scene.participants
-                ],
-                aftermath=aftermath,
-                evolution_proposals=evolution_proposals,
-                progression_proposals=progression_proposals,
-            )
+            finally:
+                if self._usage is not None and handle is not None:
+                    await self._usage.finish_operation(handle)
 
     # ------------------------------------------------------------------ 内部
     @staticmethod
@@ -212,6 +246,11 @@ class SettleService:
         character: Character,
         known_names: Mapping[str, str],
     ) -> ReflectionOutput:
+        lore_entries = self._lore.select_for_reflection(
+            world,
+            character,
+            scene,
+        )
         prompt = self._context.render(
             "reflection.j2",
             core=character.immutable_core,
@@ -222,6 +261,7 @@ class SettleService:
             inventory=character.inventory,
             rels=character.relationships,
             known_names=known_names,
+            lore_entries=lore_entries,
         )
         allowed = [
             *self._context.revealed_opportunity_phrases(
@@ -255,6 +295,9 @@ class SettleService:
             ReflectionOutput,
             tier="fast",
             temperature=0.4,
+            operation="reflect",
+            scene_id=scene.scene_id,
+            character_id=character.id,
         )
         for label, text in (
             ("memory_summary", output.memory_summary),
@@ -288,11 +331,17 @@ class SettleService:
         scene: Scene,
         character: Character,
     ) -> EvolutionProposal:
+        lore_entries = self._lore.select_for_reflection(
+            world,
+            character,
+            scene,
+        )
         prompt = self._context.render(
             "evolution.j2",
             core=character.immutable_core,
             profile=character.evolving_profile.model_dump(mode="json"),
             visible_log=self._context.format_visible_history(character, scene),
+            lore_entries=lore_entries,
         )
         allowed = [
             *self._context.revealed_opportunity_phrases(
@@ -326,6 +375,9 @@ class SettleService:
             EvolutionProposal,
             tier="strong",
             temperature=0.7,
+            operation="evolution",
+            scene_id=scene.scene_id,
+            character_id=character.id,
         )
         for label, text in (
             ("identity", output.identity),
@@ -357,6 +409,7 @@ class SettleService:
         scene: Scene,
         characters: Mapping[str, Character],
     ) -> AftermathOutput:
+        summary_lore = self._lore.select_for_aftermath_summary(world, scene)
         summary_prompt = self._context.render(
             "aftermath_summary.j2",
             tone=world.meta.tone,
@@ -366,6 +419,7 @@ class SettleService:
             location=scene.location,
             initial_conflict=scene.initial_conflict,
             visible_history=self._context.format_referee_history(scene),
+            lore_entries=summary_lore,
             character_states={
                 character_id: {
                     "status": characters[character_id].status.model_dump(
@@ -377,6 +431,7 @@ class SettleService:
             },
         )
         active_rumors = self._context.active_public_rumors(world)
+        rumors_lore = self._lore.select_for_aftermath_rumors(world, scene)
         rumors_prompt = self._context.render(
             "aftermath_rumors.j2",
             tone=world.meta.tone,
@@ -388,16 +443,17 @@ class SettleService:
             location=scene.location,
             initial_conflict=scene.initial_conflict,
             public_history=self._context.format_public_history(scene),
+            lore_entries=rumors_lore,
         )
-        # 综述仅作者可见，允许私密事件与全部显式揭示；公开传闻只使用公开历史。
+        # 综述仅作者可见，允许私密事件、隐藏真相与全部显式揭示；
+        # 公开传闻只使用公开历史。综述输出仍受 `_validate_aftermath` 限制。
         all_reveals = self._context.revealed_event_phrases(scene)
+        hidden_truth = self._context.scene_hidden_truth_phrases(scene)
         self._context.assert_text_safe(
             summary_prompt,
             world,
-            allowed_phrases=all_reveals,
-            extra_secret_phrases=self._context.scene_hidden_truth_phrases(
-                scene
-            ),
+            allowed_phrases=[*all_reveals, *hidden_truth],
+            extra_secret_phrases=hidden_truth,
             location="余波综述 Prompt",
         )
         self._context.assert_text_safe(
@@ -426,12 +482,16 @@ class SettleService:
                 AftermathSummaryOutput,
                 tier="strong",
                 temperature=0.6,
+                operation="aftermath_summary",
+                scene_id=scene.scene_id,
             ),
             self._gateway.complete_structured(
                 [{"role": "user", "content": rumors_prompt}],
                 PublicRumorsOutput,
                 tier="strong",
                 temperature=0.4,
+                operation="aftermath_rumors",
+                scene_id=scene.scene_id,
             ),
         )
         existing_by_id = {

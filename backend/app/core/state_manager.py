@@ -13,17 +13,31 @@ import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from app.config import get_settings
+from app.config import (
+    APP_VERSION,
+    FIXTURES_DIR,
+    SCHEMA_VERSION,
+    get_settings,
+)
 from app.schemas.character import Character
-from app.schemas.common import CHAPTER_ID_RE, CHARACTER_ID_RE, SCENE_ID_RE
+from app.schemas.common import (
+    CHAPTER_ID_RE,
+    CHARACTER_ID_RE,
+    PROMPT_NAME_RE,
+    SCENE_ID_RE,
+    TEMPLATE_ID_RE,
+)
+from app.schemas.lore import Lorebook
+from app.schemas.manifest import DataManifest, parse_version
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
+from app.schemas.usage import UsageLedger
 from app.schemas.world import World
 
 logger = logging.getLogger(__name__)
@@ -32,6 +46,14 @@ _LEGACY_SCHEMA_HINT = (
     "若存档来自旧版 schema（世界 / 场景生命周期重构前），"
     "请先备份 backend/data/，再按 README 的重置流程恢复初始剧本。"
 )
+
+_STORY_SINGLE_FILES = frozenset(
+    {"manifest.json", "world.json", "timeline.json", "lorebook.json"}
+)
+_STORY_DIRS = frozenset({"characters", "scenes", "chapters"})
+_PROMPT_HISTORY_DIR = ".history"
+_TEMPLATE_STAGING_PREFIX = ".staging_"
+_TEMPLATE_TRASH_PREFIX = ".trash_"
 
 # 同一进程内按目标路径串行化写入；RLock 允许 create_scene -> save_scene 重入。
 _PATH_LOCKS: dict[Path, threading.RLock] = {}
@@ -105,6 +127,12 @@ class StateManager:
         self.scenes_dir = self.data_dir / "scenes"
         self.chapters_dir = self.data_dir / "chapters"
         self.snapshots_dir = self.data_dir / "snapshots"
+        self.prompts_dir = self.data_dir / "prompts"
+        self.prompt_history_dir = self.prompts_dir / _PROMPT_HISTORY_DIR
+        self.templates_dir = self.data_dir / "templates"
+        self.exports_dir = self.data_dir / "exports"
+        self.backups_dir = self.data_dir / "backups"
+        self.imports_dir = self.data_dir / "imports"
         # 事务 journal：每次多文件提交一个子目录，成功后删除。
         self.transactions_dir = self.data_dir / ".transactions"
         # 读快照与写事务共用的短锁。它在同步落盘阶段持有，不跨越 LLM await。
@@ -119,6 +147,18 @@ class StateManager:
     @property
     def timeline_path(self) -> Path:
         return self.data_dir / "timeline.json"
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.data_dir / "manifest.json"
+
+    @property
+    def lorebook_path(self) -> Path:
+        return self.data_dir / "lorebook.json"
+
+    @property
+    def usage_path(self) -> Path:
+        return self.data_dir / "usage.json"
 
     def character_path(self, character_id: str) -> Path:
         self._require_character_id(character_id)
@@ -150,6 +190,210 @@ class StateManager:
     def save_world(self, world: World) -> None:
         with self._commit_lock:
             self._atomic_write_json(self.world_path, world.model_dump(mode="json"))
+            self._touch_manifest_best_effort()
+
+    # -------------------------------------------------------------- 目录 / 清单
+    def ensure_dirs(self) -> None:
+        """创建 V1.5 运行时目录（不创建事务目录，避免空目录残留）。"""
+        for directory in (
+            self.data_dir,
+            self.characters_dir,
+            self.scenes_dir,
+            self.chapters_dir,
+            self.snapshots_dir,
+            self.prompts_dir,
+            self.prompt_history_dir,
+            self.templates_dir,
+            self.exports_dir,
+            self.backups_dir,
+            self.imports_dir,
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+
+    def ensure_manifest(self) -> DataManifest:
+        """读取或创建 `manifest.json`；必要时执行版本迁移并备份旧清单。"""
+        with self._commit_lock:
+            if not self.manifest_path.exists():
+                manifest = DataManifest(
+                    schema_version=SCHEMA_VERSION,
+                    app_version=APP_VERSION,
+                )
+                self._atomic_write_json(
+                    self.manifest_path,
+                    manifest.model_dump(mode="json"),
+                )
+                return manifest
+
+            try:
+                raw = self._read_json(self.manifest_path)
+                manifest = DataManifest.model_validate(raw)
+            except ValidationError as exc:
+                raise StateError(
+                    f"manifest.json 校验失败：{self.manifest_path}\n{exc}"
+                ) from exc
+
+            current = parse_version(SCHEMA_VERSION)
+            found = parse_version(manifest.schema_version)
+            if found > current:
+                raise StateError(
+                    "存档 schema_version 高于当前应用版本："
+                    f"{manifest.schema_version} > {SCHEMA_VERSION}；"
+                    "请升级后端后再打开该存档。"
+                )
+            if found < current:
+                self._backup_manifest_for_migration(
+                    manifest.schema_version,
+                    SCHEMA_VERSION,
+                )
+                manifest = manifest.model_copy(
+                    update={
+                        "schema_version": SCHEMA_VERSION,
+                        "app_version": APP_VERSION,
+                        "updated_at": datetime.now(UTC),
+                    }
+                )
+                self._atomic_write_json(
+                    self.manifest_path,
+                    manifest.model_dump(mode="json"),
+                )
+            return manifest
+
+    def load_manifest(self) -> DataManifest:
+        return self.ensure_manifest()
+
+    def seed_initial_if_missing(self, seed_dir: Path | None = None) -> bool:
+        """world.json 缺失时从固定初始剧本基线引导存档（幂等、不覆盖）。
+
+        仅适用于“完全空的数据目录”（例如新克隆后 `backend/data/` 尚未
+        生成）。只要已有任何故事文件就跳过，避免把两个世界的文件混在
+        一起。所有写入仍经由 `StateManager` 的原子写入口。
+        """
+        with self._commit_lock:
+            if self.world_path.exists():
+                return False
+            existing = self._story_file_paths()
+            if existing:
+                logger.warning(
+                    "world.json 缺失但已存在 %d 个故事文件，跳过初始剧本引导",
+                    len(existing),
+                )
+                return False
+            source = (seed_dir or (FIXTURES_DIR / "initial")).expanduser()
+            if not (source / "world.json").is_file():
+                logger.warning("初始剧本基线缺失，无法引导存档：%s", source)
+                return False
+            copied = 0
+            for path in sorted(source.rglob("*")):
+                if not path.is_file() or path.is_symlink():
+                    continue
+                relative = path.relative_to(source).as_posix()
+                if self.normalize_story_relative(relative) is None:
+                    continue
+                target = self.data_dir / relative
+                if target.exists():
+                    continue
+                self._atomic_write_bytes(target, path.read_bytes())
+                copied += 1
+            logger.warning(
+                "world.json 缺失，已从 %s 引导初始剧本（%d 个文件）",
+                source,
+                copied,
+            )
+            return copied > 0
+
+    def touch_manifest(self) -> None:
+        """尽力刷新 `updated_at`；清单缺失/损坏/写入失败都不得影响主流程。"""
+        with self._commit_lock:
+            if not self.manifest_path.is_file():
+                return
+            try:
+                manifest = DataManifest.model_validate(
+                    self._read_json(self.manifest_path)
+                )
+            except (StateError, ValidationError):
+                return
+            except OSError:
+                logger.warning(
+                    "读取 manifest 刷新 updated_at 失败（非致命）：%s",
+                    self.manifest_path,
+                    exc_info=True,
+                )
+                return
+            manifest.updated_at = datetime.now(UTC)
+            try:
+                self._atomic_write_json(
+                    self.manifest_path,
+                    manifest.model_dump(mode="json"),
+                )
+            except OSError:
+                logger.warning(
+                    "刷新 manifest.updated_at 失败（非致命）：%s",
+                    self.manifest_path,
+                    exc_info=True,
+                )
+
+    def _touch_manifest_best_effort(self) -> None:
+        """调用点级兜底：即使 `touch_manifest` 被替换为抛错实现也不致命。"""
+        try:
+            self.touch_manifest()
+        except OSError:
+            logger.warning(
+                "刷新 manifest.updated_at 失败（非致命）",
+                exc_info=True,
+            )
+
+    def _backup_manifest_for_migration(
+        self,
+        from_version: str,
+        to_version: str,
+    ) -> None:
+        destination = self.backups_dir / (
+            f"migrate_{from_version}_to_{to_version}"
+        )
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            self.manifest_path,
+            destination / "manifest.json",
+        )
+
+    # -------------------------------------------------------------- Lorebook
+    def load_lorebook(self) -> Lorebook:
+        with self._commit_lock:
+            if not self.lorebook_path.exists():
+                return Lorebook()
+            try:
+                return Lorebook.model_validate(self._read_json(self.lorebook_path))
+            except ValidationError as exc:
+                raise StateError(
+                    f"Lorebook 校验失败：{self.lorebook_path}\n{exc}"
+                ) from exc
+
+    def save_lorebook(self, lorebook: Lorebook) -> None:
+        with self._commit_lock:
+            self._atomic_write_json(
+                self.lorebook_path,
+                lorebook.model_dump(mode="json"),
+            )
+            self._touch_manifest_best_effort()
+
+    # -------------------------------------------------------------- Usage
+    def load_usage_ledger(self) -> UsageLedger | None:
+        with self._commit_lock:
+            if not self.usage_path.exists():
+                return None
+            try:
+                return UsageLedger.model_validate(self._read_json(self.usage_path))
+            except (StateError, ValidationError) as exc:
+                # 遥测损坏不阻塞启动：视为空账本，等待下一次 flush 覆盖。
+                logger.warning("usage.json 损坏，已视为空账本：%s", exc)
+                return None
+
+    def save_usage_ledger(self, ledger: UsageLedger) -> None:
+        with self._commit_lock:
+            self._atomic_write_json(
+                self.usage_path,
+                ledger.model_dump(mode="json"),
+            )
 
     # ------------------------------------------------------------------ 角色
     def load_character(self, character_id: str) -> Character:
@@ -190,6 +434,7 @@ class StateManager:
                         "天道手动编辑请显式传入 allow_immutable_core_change=True"
                     )
             self._atomic_write_json(path, character.model_dump(mode="json"))
+            self._touch_manifest_best_effort()
 
     # ------------------------------------------------------------------ 场景
     def load_scene(self, scene_id: str) -> Scene:
@@ -209,12 +454,15 @@ class StateManager:
             ]
 
     def create_scene(self, scene: Scene) -> Path:
-        """场景首次落盘前自动快照，随后原子写入场景文件。"""
+        """原子创建场景文件。
+
+        V1.5 起不再自动生成全量快照（§5.9 / ADR-V15-07）：场景前保护
+        由事务 journal 与场景创建后的 Git 提交承担。
+        """
         path = self.scene_path(scene.scene_id)
         with self._commit_lock:
             if path.exists():
                 raise FileExistsError(f"场景已存在，拒绝覆盖：{scene.scene_id}")
-            self.snapshot(f"before_{scene.scene_id}")
             self.save_scene(scene)
         return path
 
@@ -224,6 +472,7 @@ class StateManager:
                 self.scene_path(scene.scene_id),
                 scene.model_dump(mode="json"),
             )
+            self._touch_manifest_best_effort()
 
     # ------------------------------------------------------------------ 时间轴
     def load_timeline(self) -> Timeline:
@@ -243,6 +492,7 @@ class StateManager:
                 self.timeline_path,
                 timeline.model_dump(mode="json"),
             )
+            self._touch_manifest_best_effort()
 
     # ------------------------------------------------------------------ 章节
     def save_chapter(self, chapter_id: str, markdown: str) -> Path:
@@ -250,6 +500,7 @@ class StateManager:
         path = self.chapter_path(chapter_id)
         with self._commit_lock:
             self._atomic_write_text(path, markdown)
+            self._touch_manifest_best_effort()
         return path
 
     # ------------------------------------------------------------------ 一致性读取
@@ -322,6 +573,7 @@ class StateManager:
                 allow=writes.allow_immutable_core_change,
             )
             self._commit_locked(pending)
+            self._touch_manifest_best_effort()
 
     def _ensure_immutable_cores(
         self,
@@ -515,16 +767,482 @@ class StateManager:
             except Exception:
                 shutil.rmtree(destination, ignore_errors=True)
                 raise
-            return destination
+        settings = get_settings()
+        self.prune_snapshots(
+            settings.snapshot_max_count,
+            settings.snapshot_max_age_days,
+        )
+        return destination
 
     def snapshot_before_scene(self, scene_id: str) -> Path:
         self._require_scene_id(scene_id)
         return self.snapshot(f"before_{scene_id}")
 
+    # -------------------------------------------------------------- 故事树
+    def story_tree(self) -> dict[str, bytes]:
+        """读取全部允许的故事文件（相对路径 → 原始字节）。"""
+        with self._commit_lock:
+            return {
+                path.relative_to(self.data_dir).as_posix(): path.read_bytes()
+                for path in self._story_file_paths()
+            }
+
+    def replace_story_tree(
+        self,
+        files: Mapping[str, bytes | str] | Mapping[Path, bytes | str],
+        *,
+        delete_missing: bool,
+        reason: str,
+    ) -> None:
+        """事务性替换故事树（时光机恢复 / 模板激活的共同底座）。
+
+        - 只允许 `manifest.json`、`world.json`、`timeline.json`、
+          `lorebook.json`、`characters/*.json`、`scenes/*.json`、
+          `chapters/*.md`；
+        - 覆盖与删除前都会备份到事务 journal，失败自动回滚；
+        - `manifest.json` 永不因 `delete_missing` 被删除，避免丢失版本信息。
+        """
+        targets: dict[Path, bytes] = {}
+        for raw_path, raw_payload in files.items():
+            relative = self._norm_story_relative(raw_path)
+            payload = (
+                raw_payload.encode("utf-8")
+                if isinstance(raw_payload, str)
+                else raw_payload
+            )
+            if not isinstance(payload, bytes):
+                raise StateError(f"故事树写入内容必须是 bytes/str：{relative}")
+            if relative.endswith(".json"):
+                try:
+                    parsed = json.loads(payload.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise StateError(
+                        f"故事树 JSON 非法：{relative}\n{exc}"
+                    ) from exc
+                if not isinstance(parsed, dict):
+                    raise StateError(f"故事树 JSON 顶层必须是对象：{relative}")
+            targets[self.data_dir / relative] = payload
+
+        if not targets:
+            raise StateError("replace_story_tree 拒绝空文件集合")
+
+        with self._commit_lock:
+            self._recover_pending_transactions()
+            deletes: list[Path] = []
+            if delete_missing:
+                for existing in self._story_file_paths():
+                    if existing == self.manifest_path:
+                        continue
+                    if existing not in targets:
+                        deletes.append(existing)
+            self._commit_tree_locked(targets, deletes, reason)
+            self._touch_manifest_best_effort()
+
+    def _commit_tree_locked(
+        self,
+        targets: Mapping[Path, bytes],
+        deletes: Sequence[Path],
+        reason: str,
+    ) -> None:
+        transaction_id = uuid.uuid4().hex
+        tx_dir = self.transactions_dir / transaction_id
+        backup_dir = tx_dir / "backup"
+        entries: list[dict[str, Any]] = []
+        applied = False
+
+        try:
+            tx_dir.mkdir(parents=True, exist_ok=False)
+            for path in [*targets, *deletes]:
+                relative = path.relative_to(self.data_dir)
+                existed = path.is_file()
+                backup_relative: str | None = None
+                if existed:
+                    backup_path = backup_dir / relative
+                    self._atomic_write_bytes(
+                        backup_path,
+                        path.read_bytes(),
+                    )
+                    backup_relative = backup_path.relative_to(
+                        self.data_dir
+                    ).as_posix()
+                entries.append(
+                    {
+                        "path": relative.as_posix(),
+                        "existed": existed,
+                        "backup": backup_relative,
+                    }
+                )
+            manifest: dict[str, Any] = {
+                "state": "PENDING",
+                "reason": reason,
+                "created_at": datetime.now(UTC).isoformat(),
+                "entries": entries,
+            }
+            self._write_manifest(tx_dir, manifest)
+
+            applied = True
+            for path, payload in targets.items():
+                self._atomic_write_bytes(path, payload)
+            for path in deletes:
+                path.unlink(missing_ok=True)
+
+            manifest["state"] = "COMMITTED"
+            self._write_manifest(tx_dir, manifest)
+        except Exception:
+            if applied:
+                try:
+                    self._rollback_entries(entries)
+                except Exception:
+                    logger.exception(
+                        "故事树事务回滚失败，保留 journal 等待下次启动恢复：%s",
+                        tx_dir,
+                    )
+                    raise
+            shutil.rmtree(tx_dir, ignore_errors=True)
+            self._remove_empty_transactions_dir()
+            raise
+        else:
+            shutil.rmtree(tx_dir, ignore_errors=True)
+            self._remove_empty_transactions_dir()
+
+    def _story_file_paths(self) -> list[Path]:
+        paths: list[Path] = []
+        for path in (
+            self.manifest_path,
+            self.world_path,
+            self.timeline_path,
+            self.lorebook_path,
+        ):
+            if path.is_file():
+                paths.append(path)
+        for directory, pattern in (
+            (self.characters_dir, "char_*.json"),
+            (self.scenes_dir, "scene_*.json"),
+            (self.chapters_dir, "*.md"),
+        ):
+            if directory.is_dir():
+                paths.extend(sorted(directory.glob(pattern)))
+        return paths
+
+    def normalize_story_relative(self, raw_path: Path | str) -> str | None:
+        """公开的允许路径检查；非法时返回 None（历史恢复过滤用）。"""
+        try:
+            return self._norm_story_relative(raw_path)
+        except StateError:
+            return None
+
+    def _norm_story_relative(self, raw_path: Path | str) -> str:
+        candidate = Path(raw_path)
+        if candidate.is_absolute():
+            try:
+                candidate = candidate.resolve().relative_to(self.data_dir)
+            except ValueError as exc:
+                raise StateError(f"故事树路径越界：{raw_path!r}") from exc
+        relative = PurePosixPath(candidate.as_posix())
+        if relative.is_absolute() or ".." in relative.parts:
+            raise StateError(f"故事树路径越界：{raw_path!r}")
+        text = relative.as_posix()
+        if text in _STORY_SINGLE_FILES:
+            return text
+        parts = relative.parts
+        if len(parts) == 2 and parts[0] in _STORY_DIRS:
+            name = parts[1]
+            if parts[0] == "characters":
+                if name.endswith(".json") and CHARACTER_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "scenes":
+                if name.endswith(".json") and SCENE_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif (
+                parts[0] == "chapters"
+                and name.endswith(".md")
+                and name not in {".md", "..md"}
+            ):
+                return text
+        raise StateError(f"不允许的故事文件路径：{text}")
+
+    # -------------------------------------------------------------- Prompt 覆盖
+    def prompt_override_path(self, name: str) -> Path:
+        if not PROMPT_NAME_RE.fullmatch(name):
+            raise ValueError(f"非法 Prompt 名称：{name!r}")
+        return self.prompts_dir / name
+
+    def read_prompt_override(self, name: str) -> str | None:
+        path = self.prompt_override_path(name)
+        with self._commit_lock:
+            if not path.is_file():
+                return None
+            return path.read_text(encoding="utf-8")
+
+    def write_prompt_override(self, name: str, content: str) -> Path:
+        path = self.prompt_override_path(name)
+        with self._commit_lock:
+            self._atomic_write_text(path, content)
+        return path
+
+    def delete_prompt_override(self, name: str) -> bool:
+        path = self.prompt_override_path(name)
+        with self._commit_lock:
+            if not path.is_file():
+                return False
+            path.unlink()
+            return True
+
+    def list_prompt_overrides(self) -> dict[str, str]:
+        with self._commit_lock:
+            if not self.prompts_dir.is_dir():
+                return {}
+            result: dict[str, str] = {}
+            for path in sorted(self.prompts_dir.glob("*.j2")):
+                if PROMPT_NAME_RE.fullmatch(path.name):
+                    result[path.name] = path.read_text(encoding="utf-8")
+            return result
+
+    def archive_prompt_override(self, name: str, content: str) -> Path:
+        """把旧覆盖写入 `<prompts>/.history/<name>/<timestamp>.j2`。"""
+        if not PROMPT_NAME_RE.fullmatch(name):
+            raise ValueError(f"非法 Prompt 名称：{name!r}")
+        directory = self.prompt_history_dir / name
+        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        path = directory / f"{timestamp}_{uuid.uuid4().hex[:8]}.j2"
+        with self._commit_lock:
+            self._atomic_write_text(path, content)
+        return path
+
+    def list_prompt_history(self, name: str) -> list[Path]:
+        if not PROMPT_NAME_RE.fullmatch(name):
+            raise ValueError(f"非法 Prompt 名称：{name!r}")
+        directory = self.prompt_history_dir / name
+        with self._commit_lock:
+            if not directory.is_dir():
+                return []
+            return sorted(directory.glob("*.j2"), reverse=True)
+
+    def prune_prompt_history(self, name: str, keep: int = 20) -> None:
+        if keep < 1:
+            raise ValueError("keep 必须大于 0")
+        history = self.list_prompt_history(name)
+        for path in history[keep:]:
+            with suppress(OSError):
+                path.unlink()
+
+    # -------------------------------------------------------------- 模板
+    def template_path(self, template_id: str) -> Path:
+        if not TEMPLATE_ID_RE.fullmatch(template_id):
+            raise ValueError(f"非法模板 ID：{template_id!r}")
+        return self.templates_dir / template_id
+
+    def template_exists(self, template_id: str) -> bool:
+        path = self.template_path(template_id)
+        return (path / "template.json").is_file()
+
+    def list_template_ids(self) -> list[str]:
+        with self._commit_lock:
+            if not self.templates_dir.is_dir():
+                return []
+            result: list[str] = []
+            for path in sorted(self.templates_dir.iterdir()):
+                if not path.is_dir() or path.name.startswith("."):
+                    continue
+                if TEMPLATE_ID_RE.fullmatch(path.name) and (
+                    path / "template.json"
+                ).is_file():
+                    result.append(path.name)
+            return result
+
+    def read_template_tree(self, template_id: str) -> dict[str, bytes]:
+        root = self.template_path(template_id)
+        with self._commit_lock:
+            if not (root / "template.json").is_file():
+                raise FileNotFoundError(f"模板不存在：{template_id}")
+            result: dict[str, bytes] = {}
+            for path in sorted(root.rglob("*")):
+                if path.is_symlink():
+                    raise StateError(f"模板中不允许符号链接：{path}")
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(root).as_posix()
+                result[relative] = path.read_bytes()
+            return result
+
+    def save_template_tree(
+        self,
+        template_id: str,
+        files: Mapping[str, bytes | str],
+        *,
+        overwrite: bool = False,
+    ) -> Path:
+        """先写临时目录再原子替换，避免留下半成品模板。"""
+        target = self.template_path(template_id)
+        staging = self.templates_dir / (
+            f"{_TEMPLATE_STAGING_PREFIX}{uuid.uuid4().hex}"
+        )
+        trash: Path | None = None
+        try:
+            staging.mkdir(parents=True, exist_ok=False)
+            for raw_relative, raw_payload in files.items():
+                relative = PurePosixPath(raw_relative)
+                if (
+                    relative.is_absolute()
+                    or ".." in relative.parts
+                    or not relative.parts
+                ):
+                    raise StateError(f"模板路径越界：{raw_relative!r}")
+                payload = (
+                    raw_payload.encode("utf-8")
+                    if isinstance(raw_payload, str)
+                    else raw_payload
+                )
+                destination = staging / Path(relative.as_posix())
+                # 逐文件原子写；staging 本身尚未对用户可见。
+                self._atomic_write_bytes(destination, payload)
+            with self._commit_lock:
+                if target.exists():
+                    if not overwrite:
+                        raise FileExistsError(f"模板已存在：{template_id}")
+                    trash = self.templates_dir / (
+                        f"{_TEMPLATE_TRASH_PREFIX}{uuid.uuid4().hex}"
+                    )
+                    os.replace(target, trash)
+                os.replace(staging, target)
+            if trash is not None:
+                shutil.rmtree(trash, ignore_errors=True)
+            return target
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            if trash is not None:
+                if not target.exists() and trash.exists():
+                    # 新模板尚未落位：把旧模板从 trash 原子还原，绝不删除。
+                    try:
+                        os.replace(trash, target)
+                    except OSError:
+                        logger.exception(
+                            "模板覆盖失败且旧模板还原失败，旧模板保留在 %s",
+                            trash,
+                        )
+                elif target.exists():
+                    # 新模板已落位，旧模板才允许清理。
+                    shutil.rmtree(trash, ignore_errors=True)
+            raise
+
+    def delete_template_tree(self, template_id: str) -> None:
+        target = self.template_path(template_id)
+        with self._commit_lock:
+            if not target.is_dir():
+                raise FileNotFoundError(f"模板不存在：{template_id}")
+            trash = self.templates_dir / (
+                f"{_TEMPLATE_TRASH_PREFIX}{uuid.uuid4().hex}"
+            )
+            os.replace(target, trash)
+        shutil.rmtree(trash, ignore_errors=True)
+
+    # -------------------------------------------------------------- 导出 / 备份
+    def write_export(self, filename: str, payload: bytes) -> Path:
+        safe_name = Path(filename).name
+        if not safe_name or safe_name != filename:
+            raise ValueError(f"非法导出文件名：{filename!r}")
+        path = self.exports_dir / safe_name
+        with self._commit_lock:
+            self._atomic_write_bytes(path, payload)
+        return path
+
+    def prune_exports(self, keep: int = 20) -> None:
+        if keep < 1:
+            return
+        with self._commit_lock:
+            if not self.exports_dir.is_dir():
+                return
+            files = sorted(
+                (path for path in self.exports_dir.glob("*.zip") if path.is_file()),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
+            for path in files[keep:]:
+                with suppress(OSError):
+                    path.unlink()
+
+    def backup_story_tree(self, label: str) -> Path:
+        slug = (
+            re.sub(r"[^\w\-]+", "_", label.strip(), flags=re.UNICODE).strip("_")
+            or "backup"
+        )
+        timestamp = datetime.now(UTC)
+        destination = self.backups_dir / (
+            f"{slug}_{timestamp.strftime('%Y%m%dT%H%M%S%fZ')}_"
+            f"{uuid.uuid4().hex[:8]}"
+        )
+        with self._commit_lock:
+            destination.mkdir(parents=True, exist_ok=False)
+            try:
+                for relative, payload in self.story_tree().items():
+                    self._atomic_write_bytes(destination / relative, payload)
+                self._atomic_write_json(
+                    destination / "_backup.json",
+                    {
+                        "created_at": timestamp.isoformat(),
+                        "reason": label,
+                        "files": sorted(self.story_tree()),
+                    },
+                )
+            except Exception:
+                shutil.rmtree(destination, ignore_errors=True)
+                raise
+        return destination
+
+    def prune_backups(self, keep: int = 5) -> None:
+        if keep < 1:
+            return
+        with self._commit_lock:
+            if not self.backups_dir.is_dir():
+                return
+            directories = sorted(
+                (
+                    path
+                    for path in self.backups_dir.iterdir()
+                    if path.is_dir() and not path.name.startswith("migrate_")
+                ),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
+            for path in directories[keep:]:
+                shutil.rmtree(path, ignore_errors=True)
+
+    def prune_snapshots(
+        self,
+        keep: int = 10,
+        max_age_days: int = 30,
+    ) -> None:
+        """仅保留最近 N 个手动快照，并删除超过 `max_age_days` 的旧快照。"""
+        if keep < 1:
+            return
+        cutoff = datetime.now(UTC) - timedelta(days=max(1, max_age_days))
+        with self._commit_lock:
+            if not self.snapshots_dir.is_dir():
+                return
+            directories = sorted(
+                (
+                    path
+                    for path in self.snapshots_dir.iterdir()
+                    if path.is_dir()
+                ),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
+            for index, path in enumerate(directories):
+                modified = datetime.fromtimestamp(
+                    path.stat().st_mtime, tz=UTC
+                )
+                if index >= keep or modified < cutoff:
+                    shutil.rmtree(path, ignore_errors=True)
+
     # ------------------------------------------------------------------ 内部
     def _snapshot_sources(self) -> list[Path]:
         sources: list[Path] = []
-        for path in (self.world_path, self.timeline_path):
+        for path in (self.world_path, self.timeline_path, self.lorebook_path):
             if path.is_file():
                 sources.append(path)
         for directory, pattern in (

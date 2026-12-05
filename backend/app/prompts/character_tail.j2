@@ -34,4 +34,11 @@
 - 境界：{{ prog.tier }}（经验进度 {{ prog.exp_progress }}/100）
 - 瓶颈：{% if prog.bottleneck.locked %}已锁定——{{ prog.bottleneck.requirement }}{% else %}尚未锁定{% endif %}
 
+{% if lore_entries is defined and lore_entries %}
+【相关世界设定（你已知的常识，不要逐条复述）】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 请只输出本轮行动的合法 JSON（字段：thought / action_intent / speech）。

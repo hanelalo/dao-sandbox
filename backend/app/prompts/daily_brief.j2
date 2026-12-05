@@ -32,6 +32,13 @@
 - 瓶颈：{% if progression.bottleneck.locked %}已锁定——{{ progression.bottleneck.requirement }}{% else %}尚未锁定——{{ progression.bottleneck.requirement }}{% endif %}
 - 主观目标：{{ cognitive.current_goal }}
 
+{% if lore_entries is defined and lore_entries %}
+【你已知的相关世界设定】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 【公开传闻】
 {% for rumor in public_rumors %}
 - {{ rumor }}

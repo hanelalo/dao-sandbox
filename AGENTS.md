@@ -1,15 +1,16 @@
 # 天道沙盒（DaoSandbox）研发规范与架构宪法
 
 ## 1. 项目定位与当前范围
-- **项目名称**：天道沙盒（DaoSandbox）V1.0 — 本地部署的交互式多 Agent 故事推演沙盒。
+- **项目名称**：天道沙盒（DaoSandbox）V1.5 — 本地部署的交互式多 Agent 故事推演沙盒。
 - **核心模式**：人（作者境/天道）控宏观节奏与变量投放，AI 角色在严格信息隔离下自主演戏，按需离线成文。
 - **唯一事实来源（冲突时以本文件技术栈为准）**：
   1. `ROADMAP.md`（当前开发里程碑、验收标准 DoD 及 Out of Scope 禁令）
   2. `docs/01_PRD.md`（业务闭环与角色三层成长体系）
   3. `docs/02_Architecture.md` & `docs/03_Detailed_Design.md`（目录结构、JSON Schema、核心算法与 Jinja2 Prompt 模板）
   4. `docs/04_Frontend_and_Interaction_Design.md`（三栏工作台布局与 SSE 时序交互）
-  5. `backend/data/`（初始测试剧本：`world.json` 与 `characters/*.json`）
-- **严格范围边界**：当前仅开发 **V1.0**。严禁提前实现 `ROADMAP.md` 中列出的 V1.5+ 特性（如数据库、RAG 向量检索、多线并行、登录系统等）。
+  5. `docs/05_V1.5_Design.md`（V1.5 唯一设计基线：时光机、usage、Lorebook、模板、Prompt 热更新及 ADR）
+  6. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
+- **严格范围边界**：当前开发 **V1.5**（M6–M11）。严禁提前实现 `ROADMAP.md` 中列出的 V2.0+ 特性（数据库、RAG 向量检索、多线并行、登录系统等）。
 
 ## 2. 技术栈与工程约定（最高优先级）
 - **Backend**：`Python 3.11+`、`FastAPI`、`Pydantic v2`、`Jinja2`、`openai`（AsyncOpenAI 客户端）。
@@ -39,13 +40,13 @@
 - **一键启动 / 停止**（在仓库根目录执行）：`./start.sh`（前台一起启停）；`./start.sh start|stop|status [all|backend|frontend]` 支持后台一起或单独管理前后端。端口默认后端 `9000`、前端 `9001`，可用 `BACKEND_PORT` / `FRONTEND_PORT` 在 `9000~9002` 内覆盖。
 - **后端**（在 `backend/` 下执行）：
   - 运行测试：`pytest -v`（测试必须使用 `tmp_path` 临时目录，不污染 `backend/data/` 存档）
-  - 静态检查：`ruff check app tests`；`mypy`
+  - 静态检查：`ruff check app tests scripts`；`mypy app`
   - 启动服务：`uvicorn app.main:app --reload --port 9000`
 - **前端**（在 `frontend/` 下执行）：
   - 类型检查与构建：`npm run build`
   - 启动开发服务器：`npm run dev`
 
 ## 5. 工作流与跨会话纪律
-- **按 Milestone 推进**：严格按照 `ROADMAP.md` 的 Milestone 1 -> 2 -> 3 -> 4 顺序交付，每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
+- **按 Milestone 推进**：严格按照 `ROADMAP.md` 的顺序交付（V1.0 M1–M5，V1.5 M6–M11），每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
 - **默认在 `main` 分支开发**：除非用户明确指定分支，或任务中专门说明了分支策略，否则一律直接基于 `main` 分支开发、提交与合并；不要自行新建或切换到特性分支。
 - **代码质量**：保持类型注解完备，禁止留 `TODO` 占位符或假数据逻辑。

@@ -28,10 +28,17 @@ class GatewayCall:
 class FakeGateway:
     """按 response_model 返回预设对象/字典，或调用回调动态生成。"""
 
-    def __init__(self, handlers: dict[type[BaseModel], Handler]) -> None:
+    def __init__(
+        self,
+        handlers: dict[type[BaseModel], Handler],
+        *,
+        usage_tracker: Any | None = None,
+    ) -> None:
         self._handlers = handlers
         self.calls: list[GatewayCall] = []
         self.closed = False
+        # build_services() 会注入真实 UsageTracker；也可由测试显式传入。
+        self.usage_tracker = usage_tracker
 
     async def complete_structured(
         self,
@@ -65,6 +72,25 @@ class FakeGateway:
             value = handler(normalized_messages)
         else:
             value = handler
+
+        if self.usage_tracker is not None:
+            scene_id = kwargs.get("scene_id")
+            character_id = kwargs.get("character_id")
+            self.usage_tracker.record(
+                operation=str(kwargs.get("operation", "unknown")),
+                tier=tier,  # type: ignore[arg-type]
+                model=f"fake-{tier}",
+                prompt_tokens=32,
+                completion_tokens=8,
+                cached_tokens=16,
+                duration_ms=1,
+                validation_attempt=1,
+                usage_available=True,
+                scene_id=scene_id if isinstance(scene_id, str) else None,
+                character_id=(
+                    character_id if isinstance(character_id, str) else None
+                ),
+            )
 
         if isinstance(value, response_model):
             return value

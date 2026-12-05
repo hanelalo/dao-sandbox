@@ -76,7 +76,7 @@
 - [x] **busy 时禁用刷新与作家室**：推演 / 结算 / 注入 / 快进期间禁止重新读取存档与打开作家室，避免读半提交状态或并发长请求
 - [x] **文档一致性**：README 重置流程、测试基线、DUNGEON 人数、422/409 提示、目录结构与 `.gitignore` 同步更新
 - [ ] **副本倒计时语义**：`ticking_clocks` 随宏观快进推进，归零不触发事件；场景内逐轮推演不自动流逝。V1 暂不处理，记录于 `docs/open_questions.md`
-- [ ] **快照保留策略**：`snapshots/` 无限增长；记录于 `docs/open_questions.md`
+- [x] **快照保留策略**：V1.5 已移除 `create_scene` 自动快照，并保留最近 10 个 / 30 天手动快照（`docs/05` ADR-V15-07）。
 - **验收标准（DoD）**：`pytest`、`ruff`、`mypy`、`npm run build` 全部通过；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）以固定基线跑通；`backend/data/` 不被测试污染。
 - **完成记录（2026-12-05）**：后端 `pytest` **202 passed**；`ruff check app tests scripts` 与 `mypy` 通过；`npm run build` 通过；`demo_flow`、`demo_http_flow`、`playtest --offline` 均以固定基线跑通。新增 `docs/open_questions.md` 记录倒计时语义、快照增长、断线幂等、世界编辑器 last-write-wins 等后续决策项。
 
@@ -104,11 +104,27 @@
 
 **核心目标**：解决高频游玩时的顺手度、成本透明度和长程设定管理问题。
 
-- [ ] **可视化时光机（Git Branching UI）**：将 `data/` 的 Git 提交封装成前端按钮，支持一键回滚到任意场景或开平行分支重演。
-- [ ] **Token 与成本仪表盘**：实时统计单轮推演、单场戏的 Token 消耗、Prompt Caching 命中率与预估费用。
-- [ ] **轻量级 Lorebook（关键词触发世界观）**：当设定词条增多时，按对话关键词按需注入背景设定，防止 System Prompt 膨胀。
-- [ ] **剧本/世界观模板管理**：支持在前端新建、切换、导入/导出不同的世界存档（如一键切换修仙、密室悬疑、末日地堡）。
-- [ ] **Prompt 热更新面板**：允许在前端直接微调裁判尺度、基调权重，无需重启后端。
+- [x] **V1.5 详细设计基线**：`docs/05_V1.5_Design.md`（2026-12-05），含数据布局、API 契约、隔离规则、决策记录与长期维护手册；后续 V1.5 实现以该文档为准。
+- [x] **M6 基础设施**：`manifest.json` 版本/迁移、`StateManager` 的 lorebook / usage / Prompt 覆盖 / 模板目录接口、`replace_story_tree` 事务写入口、数据 Git 仓库自检、移除 `create_scene` 自动快照、主仓库忽略 `backend/data/`、`config.py` 新目录与阈值。
+- [x] **M7 Usage 仪表盘**：网关逐次捕获 `response.usage`（含校验重试）、`UsageTracker` + `PricingTable`、有界 `usage.json`、payload/SSE `usage`、`GET /api/usage` / `/recent` / `/pricing`、前端消耗弹窗与单轮/快进/成文展示。
+- [x] **M8 Prompt 热更新**：10 个模板的 `prompts.json` 元数据、`ChoiceLoader` 覆盖层、语法/变量/禁变量/必需 Token/样张渲染校验、每模板 20 版历史、`ContextBuilder.reload_prompts()`、API 与前端编辑器。
+- [x] **M9 Lorebook**：`LoreEntry` / `Lorebook` Schema、`data/lorebook.json`、确定性关键词匹配（优先级 / 8 条 / 2000 字）、public / referee_only 隔离、写入时复用公开传闻安检、动态尾部注入、API 与前端编辑器/命中测试。
+- [x] **M10 模板管理**：保存当前为模板（`include_history`）、zip 导出/导入安全校验、内置 `initial` 只读、激活模板（拒绝 ACTIVE 场景、备份、Git 提交、`replace_story_tree`）、API 与前端模板弹窗。
+- [x] **M11 时光机**：`<data_dir>/.git` 仓库、提交点与消息格式、提交/分支列表、`git show` + Schema 预校验 + `replace_story_tree` 恢复、分支创建/切换/删除、diff 摘要、API 与前端时光机弹窗。
+- **验收记录（2026-12-05）**：
+  - 后端 `pytest -v` **300 passed**；`ruff check app tests scripts` 与 `mypy app` 零报错；前端 `npm run build` 通过（`vite build && tsc --noEmit`）。
+  - `demo_flow`、`demo_http_flow`、`playtest --offline` 均以固定基线跑通；测试始终使用 `tmp_path` / fixtures，不污染 `backend/data/`。
+  - 信息隔离负向测试覆盖：Lorebook `referee_only` 不进入角色上下文、含秘密的 public 词条写入 422、Lorebook 只进入动态尾部而 System 消息不含词条。
+  - 时光机恢复不使用 `git checkout` / `reset --hard` / `clean`；恢复前内存预校验，失败 422 且不写盘；Git 不可用时降级为 503 / 前端禁用。
+  - 设计偏差记录于 `docs/05` 的 ADR-V15-10 ~ ADR-V15-19：非全量周期 usage 分组来自最近 200 条、Prompt 样张始终使用内置最小样本、主仓库 `git rm --cached` 迁移由用户手动执行、恢复总是追加提交、前端不新增 Radix 下拉/表格/确认框依赖。
+- **独立复核修复（2026-12-05）**：
+  - 关闭 B1（public 词条携带隐藏机缘 trigger/reward）、B2（模板覆盖失败删旧模板）、B3（referee_only title 泄露他人内心）、B4（含 `/` 分支无法切换/删除）。
+  - 关闭 M1（导入/激活/恢复绕过词条安检）、M2（zip 炸弹后置检查）、M3（`imports/` 直写）、M4（提交元数据注入）、M5（无 Git 无法激活模板）、M6（`current` 模板 id 冲突）、M7（非法模板 ID / Git 非法分支名 500 与半写）、M8（回滚/激活后陈旧的 usage 显示、Prompt 恢复默认缺少 busy 守卫）。
+  - 关闭 N1（`snapshot_max_age_days` 未使用、manifest `updated_at` 不推进）、N2（Token 未用千分位）、N3（新克隆无种子数据且前端不可达）。
+  - 新增回归：Lorebook trigger/reward 负向与注入过滤、模板覆盖失败还原、zip 文件数/声明大小/压缩比/实际有界读取、斜杠分支 API、非法模板 ID 与 Git ref、提交元数据清洗、无 Git 激活、启动 lifespan、初始剧本自动引导；修正集成测试中同管理器自比的空洞断言。
+  - 二次聚焦复审修复：F1（create_scene 用现有+新场景重校验 Lorebook，运行期过滤改用全场景 hard secrets）、F2（共享归一化匹配，覆盖拆分字段/空白/中英文标点/大小写）、F3（reflection/daily/aftermath rumors/writer 统一过滤）、F4（manifest 刷新 best-effort，恢复不误删预建分支）、F5（空数据目录 lifespan 播种测试）、F6（集成测试断言模板独有场景存在且旧场景消失）、F7（save_current 复用隔离安检；export_current 保持只读不阻断）。ADR-V15-15/16/19 已同步。
+  - 最终独立复审收口：F1/F3–F7 确认关闭；F2 残留的 Unicode 格式字符绕过（U+200B 零宽空格、U+00AD 软连字符、U+FEFF BOM、U+2060 word joiner）已补齐——归一化额外移除 Unicode 控制/格式字符，并加入公开词条与 referee_only 内心的回归变体；`secret_text.py` 与 ADR-V15-15 同步说明“极短拉丁短语可能安全侧误伤”的边界。
+  - 验证：`pytest -q` **300 passed**；`ruff check app tests scripts`、`mypy app`、`npm run build` 与三个离线脚本全部通过；真实 `backend/data/` 未被测试污染，未提交 Git。
 
 ---
 

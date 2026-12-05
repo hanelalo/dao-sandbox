@@ -398,7 +398,10 @@ async def test_sse_turn_done_payload_matches_frontend_contract(
             0
         ].removeprefix("data:")
     )
-    assert set(done_data) == {"event", "scene", "characters"}
+    # V1.5 追加可选 usage；SSE 只新增字段，不删除既有字段。
+    assert set(done_data) == {"event", "scene", "characters", "usage"}
+    assert done_data["usage"] is not None
+    assert done_data["usage"]["calls"] >= 1
     assert done_data["event"]["state_diff"] == {
         "scene_local_state": {},
         "ticking_clocks": {},

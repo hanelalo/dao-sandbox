@@ -6,6 +6,7 @@ import {
   ScrollText,
   Swords,
 } from 'lucide-react'
+import { SystemMenu } from '@/components/system-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -150,6 +151,8 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
             )
           })}
         </div>
+
+        <SystemMenu />
 
         <Button
           variant="ghost"

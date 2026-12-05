@@ -19,7 +19,11 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { SceneEventCard } from '@/components/scene-event'
-import { sceneModeLabel, urgencyLevel } from '@/lib/format'
+import {
+  formatUsageBrief,
+  sceneModeLabel,
+  urgencyLevel,
+} from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   selectCurrentScene,
@@ -41,6 +45,7 @@ export function MicroStage({ onRetry }: MicroStageProps) {
   const stageError = useSandboxStore((state) => state.stageError)
   const setStageError = useSandboxStore((state) => state.setStageError)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const turnUsage = useSandboxStore((state) => state.turnUsage)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -161,6 +166,13 @@ export function MicroStage({ onRetry }: MicroStageProps) {
           <span className="mr-1 text-gold/60">初始局势 ·</span>
           {scene.initial_conflict}
         </p>
+
+        {turnUsage ? (
+          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px] tracking-wide text-gold/55">
+            <Activity className="size-2.5" />
+            本轮 {formatUsageBrief(turnUsage)}
+          </div>
+        ) : null}
 
         {scene.ticking_clocks.length > 0 ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

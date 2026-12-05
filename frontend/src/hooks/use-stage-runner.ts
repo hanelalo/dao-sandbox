@@ -347,6 +347,7 @@ export function useStageRunner() {
       store.mergeCharacters(payload.characters)
       for (const scene of payload.scenes) store.updateScene(scene)
       store.appendTimeline(payload.timeline_entry)
+      store.setTimeskipUsage(payload.usage ?? null)
       // 只提示本轮“新进入”瓶颈的角色，避免每次快进重复报警。
       const bottleneck = payload.timeline_entry.briefs.filter((brief) => {
         if (!brief.bottleneck_locked) return false

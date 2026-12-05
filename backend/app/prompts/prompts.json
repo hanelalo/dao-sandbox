@@ -1,0 +1,182 @@
+{
+  "character_system.j2": {
+    "label": "角色系统人设",
+    "description": "角色扮演的静态人设、铁律与 JSON 输出协议。",
+    "variables": ["tone", "core", "profile"],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": ["thought", "action_intent", "speech"]
+  },
+  "character_tail.j2": {
+    "label": "角色动态状态",
+    "description": "置底的认知卡、关系、物品、局部布景、倒计时与 Lorebook。",
+    "variables": [
+      "cognitive",
+      "rels",
+      "prog",
+      "status",
+      "inventory",
+      "local_state_text",
+      "ticking_clocks",
+      "known_names",
+      "lore_entries"
+    ],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": []
+  },
+  "referee_resolve.j2": {
+    "label": "物理裁判",
+    "description": "裁判的物理/规则裁决、state_diff 输出与相关世界设定。",
+    "variables": [
+      "world_rules",
+      "hidden_truth",
+      "local_state",
+      "ticking_clocks",
+      "hidden_opportunities",
+      "triggered_opportunity_ids",
+      "override_rules",
+      "character_states",
+      "visible_history",
+      "actor_name",
+      "actor_id",
+      "action_intent",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": [
+      "referee_result",
+      "state_diff",
+      "triggered_opportunity_id"
+    ]
+  },
+  "reflection.j2": {
+    "label": "角色复盘",
+    "description": "结算时的主观复盘，只更新记忆、认知与关系。",
+    "variables": [
+      "core",
+      "visible_log",
+      "cognitive",
+      "progression",
+      "status",
+      "inventory",
+      "rels",
+      "known_names",
+      "lore_entries"
+    ],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": [
+      "memory_summary",
+      "updated_worldview",
+      "updated_goal",
+      "relationship_updates",
+      "bottleneck_unlocked"
+    ]
+  },
+  "evolution.j2": {
+    "label": "蜕变评估",
+    "description": "破境/剧变时的可演化表层蜕变建议单。",
+    "variables": ["core", "profile", "visible_log", "lore_entries"],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": ["identity", "temperament", "abilities", "traits", "reason"]
+  },
+  "pick_actor.j2": {
+    "label": "自动选角",
+    "description": "快模型选择下一位行动角色，仅使用公开历史。",
+    "variables": ["participants", "visible_history", "forced_actor_id"],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": ["actor_id"]
+  },
+  "daily_brief.j2": {
+    "label": "日常简报",
+    "description": "宏观快进期间单个角色的第一人称日常简报。",
+    "variables": [
+      "days",
+      "start_day",
+      "end_day",
+      "end_time_desc",
+      "core",
+      "profile",
+      "recent_memory",
+      "rels",
+      "known_names",
+      "location",
+      "status",
+      "inventory",
+      "progression",
+      "cognitive",
+      "public_rumors",
+      "lore_entries"
+    ],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": ["brief"]
+  },
+  "aftermath_summary.j2": {
+    "label": "余波综述",
+    "description": "作者侧结算综述，可读取裁判历史与隐藏真相。",
+    "variables": [
+      "tone",
+      "theme",
+      "time_desc",
+      "day",
+      "location",
+      "initial_conflict",
+      "character_states",
+      "visible_history",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["summary", "character_notes"]
+  },
+  "aftermath_rumors.j2": {
+    "label": "余波传闻",
+    "description": "只依据公开历史生成天下公告板传闻生命周期建议。",
+    "variables": [
+      "tone",
+      "theme",
+      "location",
+      "initial_conflict",
+      "public_rumors",
+      "public_history",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["obsolete_rumor_ids", "new_rumors"]
+  },
+  "writer_render.j2": {
+    "label": "离线成文",
+    "description": "把已结算场景日志润色为小说章节。",
+    "variables": [
+      "tone",
+      "theme",
+      "pov_label",
+      "word_count",
+      "scenes_text",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["title", "markdown"]
+  }
+}

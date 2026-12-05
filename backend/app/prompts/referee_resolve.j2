@@ -6,6 +6,13 @@
 【本场临时规则（副本覆写，优先于常规法则）】
 {{ override_rules }}
 
+{% if lore_entries is defined and lore_entries %}
+【相关世界设定（裁判可见）】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 【仅你可见的本场隐藏真相】
 {{ hidden_truth }}
 

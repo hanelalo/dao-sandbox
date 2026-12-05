@@ -9,7 +9,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatUsageBrief } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
 import type { DailyBrief, TimelineEntry } from '@/types/api'
@@ -19,6 +19,7 @@ export function MacroTimeline() {
   const characters = useSandboxStore((state) => state.characters)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
   const world = useSandboxStore((state) => state.world)
+  const timeskipUsage = useSandboxStore((state) => state.timeskipUsage)
 
   const pullIntoStage = (entry: TimelineEntry, brief: DailyBrief) => {
     const character = characters.find((item) => item.id === brief.character_id)
@@ -45,6 +46,12 @@ export function MacroTimeline() {
           <p className="mt-0.5 text-[11px] text-muted-foreground/55">
             {world?.meta.tone ?? '冷峻写实'} · 每次快进都会让全体角色自行生活
           </p>
+          {timeskipUsage ? (
+            <p className="mt-1 flex items-center gap-1 font-mono text-[9px] text-gold/50">
+              <Sparkles className="size-2.5" />
+              本次快进 {formatUsageBrief(timeskipUsage)}
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-3">
           <div className="text-right">

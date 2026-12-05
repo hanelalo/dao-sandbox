@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
-import { sceneModeLabel } from '@/lib/format'
+import { formatUsageBrief, sceneModeLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
 import type { WriterPayload } from '@/types/api'
@@ -337,6 +337,11 @@ export function WriterRoomDialog() {
                   <h3 className="mt-2 border-b border-border/50 pb-3 font-display text-2xl tracking-[0.1em] text-foreground">
                     {chapter.title}
                   </h3>
+                  {chapter.usage ? (
+                    <p className="mt-1.5 font-mono text-[9px] text-gold/55">
+                      本次成文 {formatUsageBrief(chapter.usage)}
+                    </p>
+                  ) : null}
                   <div className="manuscript mt-4">{chapter.markdown}</div>
                 </div>
               ) : (

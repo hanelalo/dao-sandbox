@@ -12,8 +12,10 @@ backend/.env
 frontend/.env
 
 # Local runtime artifacts
-backend/data/snapshots/
-backend/data/.transactions/
+# backend/data/ has its own Git repository (backend/data/.git) for the time
+# machine. Runtime saves, templates, exports and usage must not enter the code
+# repository. See README "数据与重置" for the one-time migration command.
+backend/data/
 *.tmp
 
 # Frontend (Phase 3+)

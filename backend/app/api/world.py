@@ -60,12 +60,15 @@ def _validate_public_rumors(
 
 @router.get("/world", response_model=WorldOverview)
 async def get_world(services: ServicesDep) -> WorldOverview:
-    world, characters, scenes, timeline = services.state.read_overview()
+    with services.state.consistent_read():
+        world, characters, scenes, timeline = services.state.read_overview()
+        lorebook = services.state.load_lorebook()
     return WorldOverview(
         world=world,
         characters=characters,
         scenes=scenes,
         timeline=timeline,
+        lorebook=lorebook,
     )
 
 

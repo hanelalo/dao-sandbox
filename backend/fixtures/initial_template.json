@@ -1,0 +1,10 @@
+{
+  "id": "initial",
+  "name": "落日残碑",
+  "description": "内置初始剧本：低魔修仙，落日秘境中的信任崩塌与旧案追索。",
+  "schema_version": "1.5.0",
+  "source_app_version": "1.5.0",
+  "created_at": "2026-12-05T00:00:00Z",
+  "tags": ["wuxia", "initial"],
+  "builtin": true
+}

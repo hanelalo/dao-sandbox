@@ -7,6 +7,7 @@ import uuid
 from app.core.context_builder import ContextBuilder
 from app.core.llm_gateway import LLMGateway
 from app.core.state_manager import StateManager
+from app.core.usage_tracker import OperationHandle, UsageTracker
 from app.schemas.agent_io import WriterOutput
 from app.schemas.api import WriterPayload, WriterRenderRequest
 from app.schemas.character import Character
@@ -14,6 +15,7 @@ from app.schemas.scene import Scene
 from app.schemas.world import World
 from app.services.errors import InvalidOperationError
 from app.services.guards import load_character_or_404, load_scene_or_404
+from app.services.lore_service import LoreService
 
 OMNISCIENT_POV = "omniscient"
 
@@ -25,103 +27,143 @@ class WriterService:
         state: StateManager,
         context: ContextBuilder,
         gateway: LLMGateway,
+        usage: UsageTracker | None = None,
+        lore: LoreService | None = None,
     ) -> None:
         self._state = state
         self._context = context
         self._gateway = gateway
+        self._usage = usage
+        self._lore = lore or LoreService(state=state, context=context)
 
     async def render(self, request: WriterRenderRequest) -> WriterPayload:
         if len(request.scene_ids) != len(set(request.scene_ids)):
             raise InvalidOperationError("scene_ids 中存在重复场景")
 
-        # 场景、世界与 POV 角色必须在同一个读快照里取，避免读到结算/快进的
-        # 半提交状态。LLM 调用前释放锁，不阻塞读接口。
-        with self._state.consistent_read():
-            scenes = [
-                load_scene_or_404(self._state, scene_id)
-                for scene_id in request.scene_ids
-            ]
-            for scene in scenes:
-                if scene.status != "SETTLED":
-                    raise InvalidOperationError(
-                        f"场景 {scene.scene_id} 尚未结算，不能进入成文"
-                    )
-
-            pov_character = self._resolve_pov(request.pov_char_id, scenes)
-            world = self._state.load_world()
-            if pov_character is None:
-                reveal_phrases = [
-                    phrase
-                    for scene in scenes
-                    for phrase in self._context.revealed_event_phrases(scene)
+        handle: OperationHandle | None = None
+        if self._usage is not None:
+            handle = self._usage.start_operation(
+                "writer",
+                scene_id=request.scene_ids[0],
+            )
+        try:
+            # 场景、世界与 POV 角色必须在同一个读快照里取，避免读到结算/
+            # 快进的半提交状态。LLM 调用前释放锁，不阻塞读接口。
+            with self._state.consistent_read():
+                scenes = [
+                    load_scene_or_404(self._state, scene_id)
+                    for scene_id in request.scene_ids
                 ]
-            else:
-                reveal_phrases = [
-                    *pov_character.revealed_phrases,
-                    *[
+                for scene in scenes:
+                    if scene.status != "SETTLED":
+                        raise InvalidOperationError(
+                            f"场景 {scene.scene_id} 尚未结算，不能进入成文"
+                        )
+
+                pov_character = self._resolve_pov(
+                    request.pov_char_id, scenes
+                )
+                world = self._state.load_world()
+                if pov_character is None:
+                    reveal_phrases = [
                         phrase
                         for scene in scenes
                         for phrase in self._context.revealed_event_phrases(
-                            scene,
-                            character_id=pov_character.id,
+                            scene
                         )
-                    ],
+                    ]
+                else:
+                    reveal_phrases = [
+                        *pov_character.revealed_phrases,
+                        *[
+                            phrase
+                            for scene in scenes
+                            for phrase in self._context.revealed_event_phrases(
+                                scene,
+                                character_id=pov_character.id,
+                            )
+                        ],
+                    ]
+                scenes_text = "\n\n".join(
+                    self._scene_block(world, scene, pov_character)
+                    for scene in scenes
+                )
+                hidden_truth_phrases = [
+                    phrase
+                    for scene in scenes
+                    for phrase in self._context.scene_hidden_truth_phrases(
+                        scene
+                    )
                 ]
-            scenes_text = "\n\n".join(
-                self._scene_block(world, scene, pov_character)
-                for scene in scenes
+                public_rumors = [
+                    rumor.content
+                    for rumor in self._context.active_public_rumors(world)
+                ]
+            lore_entries = self._lore.select_for_writer(
+                world,
+                scenes_text,
+                public_rumors,
             )
-            hidden_truth_phrases = [
-                phrase
-                for scene in scenes
-                for phrase in self._context.scene_hidden_truth_phrases(scene)
-            ]
-        prompt = self._context.render(
-            "writer_render.j2",
-            tone=world.meta.tone,
-            theme=world.meta.theme,
-            pov_label=self._pov_label(pov_character),
-            word_count=request.word_count,
-            scenes_text=scenes_text,
-        )
-        self._context.assert_text_safe(
-            prompt,
-            world,
-            allowed_phrases=reveal_phrases,
-            extra_secret_phrases=hidden_truth_phrases,
-            location="作家 Prompt",
-        )
-        result = await self._gateway.complete_structured(
-            [{"role": "user", "content": prompt}],
-            WriterOutput,
-            tier="strong",
-            temperature=0.8,
-            max_tokens=min(16000, max(2000, request.word_count * 3)),
-        )
-        self._context.assert_text_safe(
-            result.title,
-            world,
-            allowed_phrases=reveal_phrases,
-            extra_secret_phrases=hidden_truth_phrases,
-            location="作家标题",
-        )
-        self._context.assert_text_safe(
-            result.markdown,
-            world,
-            allowed_phrases=reveal_phrases,
-            extra_secret_phrases=hidden_truth_phrases,
-            location="作家正文",
-        )
+            prompt = self._context.render(
+                "writer_render.j2",
+                tone=world.meta.tone,
+                theme=world.meta.theme,
+                pov_label=self._pov_label(pov_character),
+                word_count=request.word_count,
+                scenes_text=scenes_text,
+                lore_entries=lore_entries,
+            )
+            self._context.assert_text_safe(
+                prompt,
+                world,
+                allowed_phrases=reveal_phrases,
+                extra_secret_phrases=hidden_truth_phrases,
+                location="作家 Prompt",
+            )
+            result = await self._gateway.complete_structured(
+                [{"role": "user", "content": prompt}],
+                WriterOutput,
+                tier="strong",
+                temperature=0.8,
+                max_tokens=min(16000, max(2000, request.word_count * 3)),
+                operation="writer",
+                scene_id=request.scene_ids[0],
+                character_id=(
+                    pov_character.id if pov_character is not None else None
+                ),
+            )
+            self._context.assert_text_safe(
+                result.title,
+                world,
+                allowed_phrases=reveal_phrases,
+                extra_secret_phrases=hidden_truth_phrases,
+                location="作家标题",
+            )
+            self._context.assert_text_safe(
+                result.markdown,
+                world,
+                allowed_phrases=reveal_phrases,
+                extra_secret_phrases=hidden_truth_phrases,
+                location="作家正文",
+            )
 
-        chapter_id = f"chapter_{uuid.uuid4().hex[:8]}"
-        markdown = f"# {result.title}\n\n{result.markdown.strip()}\n"
-        path = self._state.save_chapter(chapter_id, markdown)
-        return WriterPayload(
-            chapter_id=chapter_id,
-            title=result.title,
-            markdown=markdown,
-            path=str(path),
-        )
+            chapter_id = f"chapter_{uuid.uuid4().hex[:8]}"
+            markdown = f"# {result.title}\n\n{result.markdown.strip()}\n"
+            path = self._state.save_chapter(chapter_id, markdown)
+            return WriterPayload(
+                chapter_id=chapter_id,
+                title=result.title,
+                markdown=markdown,
+                path=str(path),
+                usage=(
+                    self._usage.summary_for(handle)
+                    if self._usage is not None and handle is not None
+                    else None
+                ),
+            )
+        finally:
+            if self._usage is not None and handle is not None:
+                await self._usage.finish_operation(handle)
 
     # ------------------------------------------------------------------ 内部
     def _resolve_pov(

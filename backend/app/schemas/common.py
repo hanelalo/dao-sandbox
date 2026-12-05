@@ -16,6 +16,12 @@ RUMOR_ID_RE = re.compile(r"^rumor_[A-Za-z0-9_]+$")
 TIMELINE_ID_RE = re.compile(r"^timeline_[A-Za-z0-9_]+$")
 CHAPTER_ID_RE = re.compile(r"^chapter_[A-Za-z0-9_]+$")
 POV_ID_RE = re.compile(r"^(omniscient|char_[A-Za-z0-9_]+)$")
+LORE_ID_RE = re.compile(r"^lore_[a-z0-9_]{1,64}$")
+TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# 注意：Pydantic 使用 Rust regex，不支持 look-around；服务层额外拒绝 `..`。
+BRANCH_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,254}$")
+PROMPT_NAME_RE = re.compile(r"^[a-z_]+\.j2$")
+SCHEMA_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True)]
@@ -51,6 +57,18 @@ ChapterId = Annotated[
 PovId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, pattern=POV_ID_RE.pattern),
+]
+LoreId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=LORE_ID_RE.pattern),
+]
+TemplateId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=TEMPLATE_ID_RE.pattern),
+]
+BranchName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=BRANCH_NAME_RE.pattern),
 ]
 
 

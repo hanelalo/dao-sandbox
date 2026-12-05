@@ -9,6 +9,13 @@
 【本场客观事件（含私密事件，仅供作者侧综述；不含任何角色内心）】
 {{ visible_history }}
 
+{% if lore_entries is defined and lore_entries %}
+【相关世界设定（作者/裁判侧）】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
 请输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
 {
   "summary": "本场余波综述：谁付出了什么代价、局面留下了什么不可逆的后果",
