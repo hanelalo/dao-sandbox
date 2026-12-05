@@ -41,33 +41,34 @@ dao-sandbox/
 
 ## 2. 核心数据模型（JSON Schema）
 
-### 2.1 世界状态 (`data/world.json`)
+### 2.1 世界状态 (`data/world.json`，慢变量)
+`World` 只承载贯穿整部作品的**世界宪法 + 天下公告板**：全球基调、世界常识硬规则、
+宏观天数时钟、大势力格局与全天下公开传闻。本场秘密、局部布景与副本倒计时属于 `Scene`。
+
 ```json
 {
   "meta": {
-    "title": "落日山庄",
+    "title": "落日残碑",
     "tone": "冷峻写实、悬疑压抑、无机械降神",
     "theme": "资源稀缺下的信任崩塌"
   },
-  "objective_world": {
-    "static_rules": "低魔修仙界，筑基期为一方豪强，通讯依赖传音符。",
-    "hidden_truth": "落日秘境实为上古剑修的养蛊场，出口仅容两人通过。",
-    "secret_keywords": ["养蛊场", "散功毒", "传送阵"]
-  },
+  "world_rules": "低魔修仙界，筑基期为一方豪强，通讯依赖传音符。",
   "clock": {
     "current_day": 1,
-    "time_desc": "第1天 戌时",
-    "ticking_clocks": [
-      {"id": "clk_1", "name": "秘境彻底崩塌", "remaining_hours": 72}
-    ]
+    "time_desc": "第1天 戌时"
   },
-  "dynamic_state": {
-    "locations": {"落日谷": "瘴气弥漫，秘境入口已开启"},
-    "key_items": {"残缺剑意玉简": "埋在秘境石室角落"},
+  "macro_state": {
+    "factions": {
+      "青云宗": "落日山脉本土大宗，内门精英封锁落日谷。",
+      "散修": "无宗门庇护的底层修士，彼此猜忌重于合作。"
+    },
     "public_rumors": ["三日前，落日山脉异象频发，疑有古修遗府现世"]
   }
 }
 ```
+
+> `world_rules` 交给裁判作为物理与规则裁决依据；`macro_state.factions` 只在天道面板展示；
+> `macro_state.public_rumors` 会进入角色场景介绍与日常简报，因此写入前必须通过秘密安检。
 
 ### 2.2 角色档案 (`data/characters/char_{id}.json`)
 *核心改造：拆分 `immutable_core` 与 `evolving_profile`，支持长期质变成长。*
@@ -76,6 +77,7 @@ dao-sandbox/
   "id": "char_lin",
   "location": "落日谷",
   "status": {"hp": "健康", "alive": true, "debuffs": []},
+  "inventory": ["青云宗护身玉佩（可抵挡一次致命物理攻击）"],
   "immutable_core": {
     "name": "林渊",
     "origin": "凡人村落出身，幼年经历过灭门",
@@ -109,6 +111,8 @@ dao-sandbox/
 }
 ```
 
+> `inventory` 是角色随身的物品与保命底牌（简洁字符串描述），随角色一生保留；场内容易消耗、拾取或易主，属于动态状态而非静态人设。角色扮演 Prompt 将其放在置底的动态 User 消息中，避免物品变化破坏 Prompt Caching。
+>
 > `revealed_phrases` 记录天道通过 `POST /api/scenes/{id}/inject` 的 `reveal_phrases` 显式揭示给该角色的秘密短语，以及该角色亲历并触发的隐藏机缘名称；跨场景保留，是记忆类内容唯一的持久授权来源。普通 `private_memory` 不构成授权知识。
 
 ### 2.3 场景日志 (`data/scenes/scene_{id}.json`)
@@ -121,6 +125,15 @@ dao-sandbox/
   "participants": ["char_lin", "char_zhao"],
   "initial_conflict": "石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴",
   "override_rules": "秘境内传音符失效；灵力消耗加倍",
+  "hidden_truth": "落日秘境并非善意传承，而是上古剑修设下的养蛊场：筑基丹涂有慢性散功毒；出口传送阵只能承受两人；真正的机缘藏在焦黑残碑里。",
+  "secret_keywords": ["养蛊场", "散功毒", "传送阵"],
+  "local_state": {
+    "环境": "石室大门正在缓慢渗入毒瘴，北侧通道已被落石封死。",
+    "场上物件": ["石台中央的玉瓶（筑基丹）", "西北角落的焦黑残碑"]
+  },
+  "ticking_clocks": [
+    {"id": "clk_realm_collapse", "name": "落日秘境毒瘴合拢、彻底崩塌", "remaining_hours": 72}
+  ],
   "hidden_opportunities": [
     {
       "id": "opp_1",
@@ -146,7 +159,7 @@ dao-sandbox/
 }
 ```
 
-> `secret_keywords` 由作者从 `hidden_truth` 中提炼，用于拦截模型复述的短片段（如“养蛊场”）；完整子句检查无法覆盖这类转述。
+> `hidden_truth` 是本场 / 副本专属真相，只有裁判与天道可见，**绝不注入角色上下文**；`secret_keywords` 由作者从其中提炼，用于拦截模型复述的短片段（如“养蛊场”），本身也不进入任何 Prompt。`local_state` 是角色可见的局部环境与场上无主物件；`ticking_clocks` 只在本场生效，宏观快进时仅推进当前 ACTIVE 场景，喊卡结算后随场景封存，不污染大世界。
 >
 > `triggered_opportunity_id` 将本场触发过的机缘固化到事件日志，供战后余波与成文使用；同一机缘在单场中不得重复触发。`aftermath` 仅在 `status=SETTLED` 后存在。
 
@@ -159,19 +172,19 @@ dao-sandbox/
 | 方法 | 路径 | 功能说明 | 关键入参 / 出参 |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/world` | 获取全局世界、角色、场景与时间轴 | 出参：`{world, characters, scenes, timeline}`；使用一致性读快照 |
-| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`public_rumors` 写入前去重，并对 tone / time_desc / 倒计时名 / 传闻做写入时安检 |
+| `PATCH` | `/api/world` | 天道确认余波传闻 / 微调世界 | 入参：局部 `World` JSON；递归深合并；`macro_state.public_rumors` 写入前去重，并对 tone / time_desc / 公开传闻做写入时安检 |
 | `PUT` | `/api/world` | **世界设定编辑器：整体覆写世界** | 入参：完整 `World` JSON；不深合并，字典/列表按提交内容整体替换；`public_rumors` 写入前去重并做秘密安检（供前端世界设定弹窗使用） |
-| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `relationship_removals` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典；`relationship_removals` 只删除指定关系 |
-| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟与 `timeline_entry` |
-| `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则与隐藏机缘；副本至少 2 人；已有 ACTIVE 场景时返回 409；角色可见设置命中秘密时返回 422 |
-| `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；SSE 事件见 §3.1 |
+| `PATCH` | `/api/characters/{id}` | 天道手动微调角色 / 确认蜕变与破境 | 入参：局部字段 JSON（`inventory` / `immutable_core` / `evolving_profile` / `progression` / `cognitive_card` / `relationships` / `relationship_removals` / `private_memory` / `revealed_phrases` 等）；递归深合并；显式 `{}` 清空字典；`relationship_removals` 只删除指定关系 |
+| `POST` | `/api/world/timeskip` | **宏观日常快进** | 入参：`{days: 30}`；出参：各角色日常简报、新时钟、推进后的 `scenes`（含 ACTIVE 场景倒计时）与 `timeline_entry` |
+| `POST` | `/api/scenes` | **创建微观舞台/副本** | 入参：地点、参与者、初始冲突、可选副本规则、`hidden_truth`、`secret_keywords`、`local_state`、`ticking_clocks` 与隐藏机缘；副本至少 2 人；已有 ACTIVE 场景时返回 409；角色可见设置命中秘密时返回 422 |
+| `POST` | `/api/scenes/{id}/next_turn` | **执行单轮推演（核心）** | 入参：`{forced_actor_id?: string}`；JSON 出参：`{event, scene, characters}`；`state_diff` 见 §4.4；SSE 事件见 §3.1 |
 | `POST` | `/api/scenes/{id}/inject` | **天道降临干预** | 入参：`{event_text: string, visible_to?: string[], reveal_phrases?: string[]}`；写入客观事件；未声明的秘密返回 422 |
 | `POST` | `/api/scenes/{id}/settle` | **喊卡软着陆结算** | 入参：`{trigger_evolution_ids?: string[]}`；出参：更新后的认知卡 + 战后余波单 + 待审批的 `evolution_proposals` / `progression_proposals` |
 | `POST` | `/api/writer/render` | **离线成文** | 入参：`{scene_ids: string[], pov_char_id: string, word_count: int}`；`pov_char_id="omniscient"` 表示上帝视角；出参：`{chapter_id, title, markdown, path}` |
 
 > `PATCH /api/characters/{id}` 若修改 `immutable_core`，属于天道手动编辑例外，服务层必须调用 `StateManager.save_character(..., allow_immutable_core_change=True)`；普通结算 / Agent 路径不得使用该参数，否则 StateManager 直接拒绝落盘。
 >
-> **写入时安检**：世界 / 场景 / 角色保存前会检查会进入角色上下文的字段，命中 hidden truth、secret_keywords、他人 `private_thought` 或未公开机缘名时返回 422，不再等到下一轮推演才失败。`PATCH/PUT /api/world` 的公开传闻与 `inject` 一致，会扫描全部场景的他人内心；允许通过公开传闻自然发布已公开的机缘名。
+> **写入时安检**：世界 / 场景 / 角色保存前会检查会进入角色上下文的字段（tone / time_desc / 公开传闻 / 场景可见设置 / 角色字段与 `inventory`），命中任一场景 hidden truth、secret_keywords、他人 `private_thought` 或未公开机缘名时返回 422，不再等到下一轮推演才失败。`PATCH/PUT /api/world` 的公开传闻与 `inject` 一致，会扫描全部场景的他人内心；允许通过公开传闻自然发布已公开的机缘名。
 
 ### 3.1 SSE 事件 data 结构
 
@@ -202,9 +215,14 @@ def build_character_messages(
         profile=char.evolving_profile
     )
     
-    # 2. 场景与历史记忆层（严禁传入 world.objective_world.hidden_truth）
+    # 2. 场景与历史记忆层（严禁传入 scene.hidden_truth /
+    #    scene.hidden_opportunities / scene.secret_keywords）
     memory_block = "\n".join(char.private_memory[-15:])
-    scene_intro = f"当前地点：{scene.location}\n初始局势：{scene.initial_conflict}\n特殊规则：{scene.override_rules or '无'}"
+    scene_intro = (
+        f"当前地点：{scene.location}\n"
+        f"初始局势：{scene.initial_conflict}\n"
+        f"特殊规则：{scene.override_rules or '无'}"
+    )
     
     # 3. 过滤本场景事件流（物理级信息隔离）
     filtered_history = []
@@ -220,13 +238,16 @@ def build_character_messages(
             # 彻底剔除他人的 private_thought
             filtered_history.append(f"【{ev.actor_name}】{ev.speech}（{ev.referee_result}）")
             
-    # 4. 动态认知层（置底）
+    # 4. 动态认知层（置底）：认知卡、状态与随身物品都会逐轮变化
     dynamic_tail = render_template(
         "character_tail.j2",
         cognitive=char.cognitive_card,
         rels=char.relationships,
         prog=char.progression,
         status=char.status,
+        inventory=char.inventory,
+        local_state_text=scene.local_state,
+        ticking_clocks=scene.ticking_clocks,
         known_names=known_names or {}
     )
     return [
@@ -238,6 +259,8 @@ def build_character_messages(
 ```
 
 > **Agent 过滤契约**：角色演戏 / 复盘 / 蜕变使用 `format_visible_history(character, scene)`（含自己的内心，不含他人内心）；物理裁判使用 `format_referee_history(scene)`（裁判全知，含所有客观事件，绝不含任何 `private_thought`）；自动选角使用 `format_pick_history(scene)`（只含对全场广播的客观事件）。`pick_actor.j2` 只接收 `PickActorParticipant(id, name)` 最小投影，禁止传入完整角色档案。
+>
+> **缓存分层**：`scene_intro` 只放低频场景设定；`inventory`、`local_state`、`ticking_clocks` 等会被裁判逐轮改写的状态放在置底动态 User 消息，避免破坏前缀缓存。
 
 ### 4.2 `SettleService.settle_scene()` 软着陆与蜕变逻辑
 ```python
@@ -312,16 +335,16 @@ state.commit(
 
 ### 4.4 输出侧隔离、余波确认与并发写锁（M2 实现）
 
-1. **公开/裁判侧安检（`assert_text_safe`）**：裁判 `referee_result` 与 `state_diff` 的全部字符串（`hp` / `debuffs` / `key_items` key 与 value）、天道 `inject`、场景静态层、余波公开传闻，必须经过 hard secret 检查。命中 `hidden_truth`、`secret_keywords`、未公开机缘的名称/触发条件/奖励、他人 `private_thought`，或复述私密事件正文时，本轮失败且不落盘。`inject` 会扫描**所有场景**的 `private_thought`，防止把角色内心复制成天道事件。
+1. **公开/裁判侧安检（`assert_text_safe`）**：裁判 `referee_result` 与 `state_diff` 的全部字符串（`hp` / `debuffs` / `inventory_add` / `inventory_remove` / `scene_local_state` key 与 value / `new_public_rumors`）、天道 `inject`、场景可见设置、余波公开传闻，必须经过 hard secret 检查。命中当前场景 `hidden_truth`、`secret_keywords`、未公开机缘的名称/触发条件/奖励、他人 `private_thought`，或复述私密事件正文时，本轮失败且不落盘。`inject` 会扫描**所有场景**的 `private_thought`，防止把角色内心复制成天道事件。
 2. **角色侧安检（`assert_agent_output_safe`）**：角色 `thought / action_intent / speech`、复盘/蜕变/日常/作家角色 POV 的输入与输出使用更宽松的词表——只把 `hidden_truth + secret_keywords + 机缘名称` 作为禁词，不把 `trigger_condition/reward` 当作角色可能“说漏嘴”的内容，避免短规则误伤自然动作；角色自身**声明字段**（不含 `private_memory`）加入 `known_phrases` 放行。记忆中的秘密必须通过 `Character.revealed_phrases`、本场揭示或公开机缘名授权，不能把私有记忆当成万能 allowlist。
-3. **全局公开 allowlist**：`public_revealed_phrases` 只放行已出现在 `world.dynamic_state.public_rumors` 中的**机缘名**，解决跨场景复用同一机缘时“已公开线索再次被当秘密”的问题；hidden truth / secret keywords 不会被公开传闻隐式放行。
+3. **全局公开 allowlist**：`public_revealed_phrases` 只放行已出现在 `world.macro_state.public_rumors` 中的**机缘名**，解决跨场景复用同一机缘时“已公开线索再次被当秘密”的问题；hidden truth / secret keywords 不会被公开传闻隐式放行。
 4. **天道揭示**：`inject` 新增 `reveal_phrases`；未声明的秘密或他人内心返回 422，显式声明的短语写入 `SceneEvent.revealed_phrases`，并持久化到可见角色的 `Character.revealed_phrases`（跨场景保留），只对该角色放行。建议声明最小必要短语（关键词或短句）；若声明长句，其中的子串只有在长句完整出现时才放行。
-5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`，作者在前端确认后通过 `PATCH /api/world` 写入（写入时去重）；PATCH 会拒绝包含 hidden truth / secret keywords 的传闻，并扫描全部场景的他人 `private_thought`，秘密关键词必须走 `inject.reveal_phrases`。
+5. **公开传闻**：`settle` 使用 `format_public_history`（仅全场广播的客观事件）单独生成 `public_rumors`；作者侧 `summary / character_notes` 可以使用裁判全知历史。`settle` 不直接写 `world`；裁判可在 `state_diff.new_public_rumors` 中直接提交“轰动外界的大事”，其余余波传闻由作者在前端确认后通过 `PATCH /api/world` 写入 `world.macro_state.public_rumors`（写入时去重）。PATCH 会拒绝包含任一场景 hidden truth / secret keywords 的传闻，并扫描全部场景的他人 `private_thought`，秘密关键词必须走 `inject.reveal_phrases`。
 6. **破境**：`settle` 不直接修改 `progression`；只返回 `progression_proposals`（current / proposed / reason），由作者审批后 `PATCH /api/characters` 落盘。审批弹窗要求填写与当前不同的新境界名，避免“已破境但境界名未变”。
 7. **并发写锁**：V1 使用一把全局异步写锁串行化 `next_turn / settle / timeskip / PATCH / 创建场景`，防止长 LLM 调用结束后的旧副本覆盖 X 光面板的即时修改。多文件落盘由 `StateManager.commit()` 事务保证；`GET /api/world` 与作家读取使用一致性读快照，不与写事务交错。
-8. **副本倒计时**：V1 统一由 `world.clock.ticking_clocks` 管理；创建场景暂不新增独立 countdown 字段。场景内倒计时不流逝、归零不自动触发，属于 `docs/open_questions.md` 记录的开放问题。
+8. **副本倒计时**：`ticking_clocks` 属于 `Scene`，只在当前场景/副本生效；宏观快进时仅推进当前 `ACTIVE` 场景的倒计时，喊卡结算后随场景封存。倒计时归零不自动触发事件，属于 `docs/open_questions.md` 记录的开放问题。
 9. **重复触发降级**：裁判 Prompt 会收到本场已触发的机缘 ID；若模型仍重复返回同一 ID，服务层记 warning 并把本轮的 `triggered_opportunity_id` 降级为 `null`，叙事照常落盘但不重复记录机缘；不属于本场的未知 ID 仍返回 422。后续叙事白名单会放行已触发机缘的名称、触发条件与奖励，以保证叙事连续；这是兼容真实模型复述规则文案的权衡。
-10. **写入时预检**：世界 PATCH/PUT、建场、角色 PATCH 在落盘前调用 `ContextBuilder` 的同一套安检，检查 tone / time_desc / 倒计时名 / 公开传闻 / 场景可见设置 / 角色可见字段，命中秘密或他人内心时返回 422 且不写入。
+10. **写入时预检**：世界 PATCH/PUT、建场、角色 PATCH 在落盘前调用 `ContextBuilder` 的同一套安检，检查 tone / time_desc / 公开传闻 / 场景可见设置（含 `local_state` 与倒计时名称）/ 角色可见字段（含 `inventory`），命中秘密或他人内心时返回 422 且不写入。
 11. **单舞台**：V1 同一时间只允许一个 `ACTIVE` 场景；`create_scene` 发现已有 ACTIVE 场景时返回 409。副本模式至少 2 人，普通场景/余韵小剧场允许 1 人。
 
 ## 5. 核心 Jinja2 Prompt 模板
@@ -343,13 +366,16 @@ state.commit(
 
 ### 5.2 物理裁判 (`referee_resolve.j2`)
 > 你是绝对中立的物理与规则裁判。
-> 当前客观状态：{{ dynamic_state }}；隐藏机缘：{{ hidden_opportunities }}。
+> 世界客观法则：{{ world_rules }}；本场隐藏真相：{{ hidden_truth }}。
+> 本场局部环境/物件：{{ local_state }}；倒计时：{{ ticking_clocks }}；隐藏机缘：{{ hidden_opportunities }}。
+> 在场角色状态与随身物品：{{ character_states }}。
 > 角色【{{ actor_name }}】试图执行：`{{ action_intent }}`。
 > **裁决原则**：
-> 1. 校验物理与战力合理性，严禁角色嘴炮开挂。
+> 1. 校验物理与战力合理性，严禁角色嘴炮开挂；角色只能动用 `inventory` 中列出的物品，无主物件只能来自 `local_state`。
 > 2. 遵循“是的，但是……”或“不，而且……”原则，让结果自带代价或新悬念。
 > 3. 若行动满足某条隐藏机缘的 `trigger_condition`，在结果中自然引出线索。
-> 4. 输出 JSON：`{"referee_result": "第三人称客观描述", "state_diff": {"key_items": {}, "character_status": {}}, "triggered_opportunity_id": null}`。
+> 4. `state_diff` 可更新 `scene_local_state` / `ticking_clocks` / `character_updates`（含 `inventory_add` / `inventory_remove`）；只有发生轰动外界的大事才写 `new_public_rumors`。
+> 5. 输出 JSON：`{"referee_result": "第三人称客观描述", "state_diff": {"scene_local_state": {}, "ticking_clocks": {}, "character_updates": {}, "new_public_rumors": []}, "triggered_opportunity_id": null}`。
 
 ### 5.3 常规消化复盘 (`reflection.j2`)
 > 本场戏已结束。以下是你（{{ core.name }}）亲身经历的事件：{{ visible_log }}。

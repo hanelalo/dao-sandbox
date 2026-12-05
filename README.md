@@ -117,8 +117,9 @@ npm run dev
 
 初始剧本「落日残碑」位于 `backend/data/`：
 
-- `world.json`：世界基调、隐藏真相、时钟与公开传闻；
-- `characters/char_lin.json`、`char_zhao.json`、`char_su.json`：三名初始角色。
+- `world.json`：世界基调、世界常识、宏观时钟、大势力格局与公开传闻（不含本场秘密）；
+- `characters/char_lin.json`、`char_zhao.json`、`char_su.json`：三名初始角色（含各自 `inventory`）。
+- 本场隐藏真相、局部布景与副本倒计时属于场景，通过「开启新场景 / 副本」时填写；可用「填入落日残碑秘境」一键带入初始配置。
 
 ---
 
@@ -182,6 +183,7 @@ cd frontend && npm run dev
 
 - **运行时存档目录**：`backend/data/`（`world.json`、`timeline.json`、`characters/`、`scenes/`、`chapters/`、`snapshots/`、`.transactions/`）。
 - **固定初始剧本基线**：`backend/fixtures/initial/`，供测试与离线脚本使用，不参与运行时读写。
+- **Schema 版本提示（2026-12-05）**：世界 / 场景职责重构不向后兼容旧的 `world.json` 与 `scenes/*.json`（`objective_world`、`dynamic_state`、`state_diff.key_items/character_status`）。升级后若启动报“存档校验失败”，请先备份 `backend/data/`，再按下方方式一重置。
 - 单文件写入为 `.tmp` + `os.replace` 原子替换；`next_turn / settle / timeskip / inject` 的多文件变更由 `StateManager.commit()` 以事务提交（先备份、再写 COMMITTED、崩溃后启动时自动回滚）。
 - `GET /api/world` 与作家室读取使用一致性读快照，不会读到“角色已更新、场景未更新”的半提交状态。
 - 备份 / 回滚直接使用 Git 或复制目录即可，无需数据库。
@@ -242,7 +244,7 @@ dao-sanbox/
 
 **保存世界 / 角色 / 建场返回 422**
 
-写入时会提前检查会进入角色上下文的字段（世界基调、时间描述、倒计时名称、公开传闻、场景地点 / 初始冲突 / 临时规则、角色可见字段）。命中隐藏真相、秘密关键词、他人内心或未公开机缘名时直接拒绝，不再等到下一轮推演才报 500。错误信息会指出具体字段；合法揭示请走 `inject.reveal_phrases` 或角色的 `revealed_phrases`。
+写入时会提前检查会进入角色上下文的字段（世界基调、时间描述、公开传闻、场景地点 / 初始冲突 / 局部布景 / 倒计时名称、角色可见字段与随身物品）。命中场景隐藏真相、秘密关键词、他人内心或未公开机缘名时直接拒绝，不再等到下一轮推演才报 500。错误信息会指出具体字段；合法揭示请走 `inject.reveal_phrases` 或角色的 `revealed_phrases`。
 
 **建场返回 409**
 
@@ -255,7 +257,7 @@ V1 为单舞台：同一时间只允许一个 `ACTIVE` 场景。先对当前场�
 
 ## 9. 工程红线（摘要）
 
-- `ContextBuilder` 物理隔离 `hidden_truth`、未参与事件与他人 `private_thought`；隔离逻辑有独立 pytest 覆盖。世界 / 场景 / 角色写入时提前执行同一套安检，避免推演中途才失败。
+- `ContextBuilder` 物理隔离 `scene.hidden_truth`、隐藏机缘、未参与事件与他人 `private_thought`；隔离逻辑有独立 pytest 覆盖。角色 `inventory` 等场内动态状态放在置底 User 消息，避免破坏前缀缓存。世界 / 场景 / 角色写入时提前执行同一套安检，避免推演中途才失败。
 - `next_turn / settle / timeskip / inject` 的多文件变更通过 `StateManager.commit()` 事务落盘；崩溃后启动时自动回滚未完成事务，读接口使用一致性快照。
 - 普通结算只更新记忆 / 认知卡 / 关系，**不直接修改** `evolving_profile`；破境与蜕变必须经建议单审批。
 - 后端不跑长循环：每次 `next_turn` 只推进 1 轮，SSE 依次推送 `actor_picked → char_acted → turn_done`。

@@ -29,6 +29,19 @@ SAMPLE_SCENE = {
     "participants": ["char_lin", "char_zhao"],
     "initial_conflict": "石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴",
     "override_rules": "秘境内传音符失效；灵力消耗加倍",
+    "hidden_truth": "石室中央的筑基丹涂有慢性散功毒；出口阵法只能承受两人。",
+    "secret_keywords": ["散功毒", "传送阵"],
+    "local_state": {
+        "环境": "毒瘴正从门缝渗入。",
+        "场上物件": ["石台中央的玉瓶", "角落的焦黑残碑"],
+    },
+    "ticking_clocks": [
+        {
+            "id": "clk_realm_collapse",
+            "name": "秘境崩塌",
+            "remaining_hours": 72,
+        }
+    ],
     "hidden_opportunities": [
         {
             "id": "opp_1",
@@ -60,9 +73,10 @@ def test_initial_world_json_is_valid(data_dir: Path) -> None:
         (data_dir / "world.json").read_text(encoding="utf-8")
     )
     assert world.meta.title == "落日残碑"
-    assert world.objective_world.hidden_truth
+    assert world.world_rules
+    assert world.macro_state.factions
+    assert world.macro_state.public_rumors
     assert world.clock.current_day == 1
-    assert [clock.id for clock in world.clock.ticking_clocks] == ["clk_realm_collapse"]
 
 
 def test_initial_four_json_files_are_valid(
@@ -183,25 +197,37 @@ def test_referee_output_validates_state_diff() -> None:
         {
             "referee_result": "林渊的左臂被剑气划开一道口子。",
             "state_diff": {
-                "key_items": {"玉瓶（带毒筑基丹）": "滚落到石室门槛边"},
-                "character_status": {
-                    "char_lin": {"hp": "轻伤", "debuffs": ["左臂剑伤"]}
+                "scene_local_state": {"玉瓶（带毒筑基丹）": "滚落到石室门槛边"},
+                "ticking_clocks": {"clk_realm_collapse": 48},
+                "character_updates": {
+                    "char_lin": {
+                        "hp": "轻伤",
+                        "debuffs": ["左臂剑伤"],
+                        "inventory_add": ["带毒玉瓶"],
+                        "inventory_remove": ["止血草"],
+                    }
                 },
+                "new_public_rumors": ["落日秘境传出剧烈震动。"],
             },
             "triggered_opportunity_id": None,
         }
     )
-    assert output.state_diff.character_status["char_lin"].hp == "轻伤"
-    assert output.state_diff.key_items
+    assert output.state_diff.character_updates["char_lin"].hp == "轻伤"
+    assert output.state_diff.character_updates["char_lin"].inventory_add == [
+        "带毒玉瓶"
+    ]
+    assert output.state_diff.scene_local_state
+    assert output.state_diff.ticking_clocks == {"clk_realm_collapse": 48}
+    assert output.state_diff.new_public_rumors == ["落日秘境传出剧烈震动。"]
 
 
 def test_referee_output_rejects_unknown_character_key() -> None:
-    with pytest.raises(ValidationError, match="character_status"):
+    with pytest.raises(ValidationError, match="character_updates"):
         RefereeOutput.model_validate(
             {
                 "referee_result": "无人受伤。",
                 "state_diff": {
-                    "character_status": {"nobody": {"hp": "健康"}},
+                    "character_updates": {"nobody": {"hp": "健康"}},
                 },
                 "triggered_opportunity_id": None,
             }
@@ -263,7 +289,7 @@ def test_empty_status_change_hp_is_rejected() -> None:
         RefereeOutput.model_validate(
             {
                 "referee_result": "林渊被震退。",
-                "state_diff": {"character_status": {"char_lin": {"hp": "  "}}},
+                "state_diff": {"character_updates": {"char_lin": {"hp": "  "}}},
                 "triggered_opportunity_id": None,
             }
         )
@@ -337,3 +363,67 @@ def test_aftermath_outputs_reject_duplicate_rumors() -> None:
 
     with pytest.raises(ValidationError, match="public_rumors"):
         PublicRumorsOutput(public_rumors=["传闻", "传闻"])
+
+
+def test_scene_rejects_duplicate_ticking_clock_ids() -> None:
+    payload = copy.deepcopy(SAMPLE_SCENE)
+    payload["ticking_clocks"] = [
+        SAMPLE_SCENE["ticking_clocks"][0],
+        SAMPLE_SCENE["ticking_clocks"][0],
+    ]
+    with pytest.raises(ValidationError, match="ticking_clocks"):
+        Scene.model_validate(payload)
+
+
+def test_referee_diff_rejects_overlapping_inventory_changes() -> None:
+    with pytest.raises(ValidationError, match="inventory_add"):
+        RefereeOutput.model_validate(
+            {
+                "referee_result": "物品易主。",
+                "state_diff": {
+                    "character_updates": {
+                        "char_lin": {
+                            "inventory_add": ["玉佩"],
+                            "inventory_remove": ["玉佩"],
+                        }
+                    }
+                },
+                "triggered_opportunity_id": None,
+            }
+        )
+
+
+def test_referee_diff_rejects_negative_clock_and_duplicate_rumors() -> None:
+    with pytest.raises(ValidationError, match="剩余小时数"):
+        RefereeOutput.model_validate(
+            {
+                "referee_result": "时间回溯。",
+                "state_diff": {
+                    "ticking_clocks": {"clk_realm_collapse": -1},
+                },
+                "triggered_opportunity_id": None,
+            }
+        )
+
+    with pytest.raises(ValidationError, match="new_public_rumors"):
+        RefereeOutput.model_validate(
+            {
+                "referee_result": "传闻重复。",
+                "state_diff": {
+                    "new_public_rumors": ["秘境崩塌。", "秘境崩塌。"],
+                },
+                "triggered_opportunity_id": None,
+            }
+        )
+
+
+def test_character_inventory_defaults_to_empty(
+    characters: dict[str, Character],
+) -> None:
+    assert characters["char_zhao"].inventory == [
+        "青云宗护身玉佩（可抵挡一次致命物理攻击）"
+    ]
+    assert characters["char_su"].inventory == [
+        "蚀骨粉（无色无味，接触伤口发作）"
+    ]
+    assert characters["char_lin"].inventory == []

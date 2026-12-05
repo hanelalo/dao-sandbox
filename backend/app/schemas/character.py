@@ -70,6 +70,8 @@ class Character(StrictModel):
     id: CharacterId
     location: NonEmptyStr
     status: CharacterStatus
+    # 随身物品与保命底牌：场内容易消耗 / 拾取 / 易主，属于动态状态。
+    inventory: list[NonEmptyStr] = Field(default_factory=list)
     immutable_core: ImmutableCore
     evolving_profile: EvolvingProfile
     progression: Progression

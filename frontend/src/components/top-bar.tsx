@@ -41,8 +41,9 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   // 长请求期间禁止刷新与开作家室，避免读半提交状态或并发长请求。
   const busy = isGenerating || isSettling || isInjecting || isTimeskipping
 
-  const clocks = world?.clock.ticking_clocks ?? []
   const activeScene = scenes.find((scene) => scene.status === 'ACTIVE')
+  // 副本倒计时只属于当前场景，不再挂在世界时钟上。
+  const clocks = activeScene?.ticking_clocks ?? []
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/80 bg-ink-900/75 px-4 backdrop-blur-xl">

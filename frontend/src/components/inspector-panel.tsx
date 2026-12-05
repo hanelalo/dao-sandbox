@@ -40,6 +40,7 @@ interface InspectorForm {
   location: string
   hp: string
   debuffs: string
+  inventory: string
   identity: string
   temperament: string
   abilities: string
@@ -63,6 +64,8 @@ function toForm(character: Character): InspectorForm {
     location: character.location,
     hp: character.status.hp,
     debuffs: joinPhrases(character.status.debuffs),
+    // 物品描述本身可能含逗号/顿号，必须换行分隔，避免保存时被拆碎。
+    inventory: character.inventory.join('\n'),
     identity: character.evolving_profile.identity,
     temperament: character.evolving_profile.temperament,
     abilities: joinPhrases(character.evolving_profile.abilities),
@@ -107,6 +110,10 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
       alive: character.status.alive,
       debuffs: splitPhrases(form.debuffs),
     },
+    inventory: form.inventory
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean),
     evolving_profile: {
       identity: form.identity.trim(),
       temperament: form.temperament.trim(),
@@ -161,6 +168,7 @@ function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
     a.location === b.location &&
     a.hp === b.hp &&
     a.debuffs === b.debuffs &&
+    a.inventory === b.inventory &&
     a.identity === b.identity &&
     a.temperament === b.temperament &&
     a.abilities === b.abilities &&
@@ -234,6 +242,7 @@ function mergeExternal(
     location: pick('location'),
     hp: pick('hp'),
     debuffs: pick('debuffs'),
+    inventory: pick('inventory'),
     identity: pick('identity'),
     temperament: pick('temperament'),
     abilities: pick('abilities'),
@@ -587,6 +596,20 @@ function InspectorBody({
               onChange={(event) => update('debuffs', event.target.value)}
               placeholder="暂无"
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="inventory">随身底牌 / 物品（每行一条）</Label>
+            <Textarea
+              id="inventory"
+              value={form.inventory}
+              onChange={(event) => update('inventory', event.target.value)}
+              placeholder="例：青云宗护身玉佩（可抵挡一次致命物理攻击）"
+              className="min-h-[56px]"
+            />
+            <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+              随角色移动的底牌；场内容易消耗或易主，裁判每轮可通过
+              inventory_add / inventory_remove 增删。
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="location">当前所在</Label>

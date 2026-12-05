@@ -32,7 +32,9 @@ def _services(
 
 async def test_timeskip_updates_clock_experience_and_timeline(
     temp_state: StateManager,
+    scene: Scene,
 ) -> None:
+    temp_state.save_scene(scene)
     services, gateway = _services(
         temp_state,
         {DailyBriefOutput: _brief},
@@ -42,7 +44,15 @@ async def test_timeskip_updates_clock_experience_and_timeline(
 
     assert result.world.clock.current_day == 31
     assert result.world.clock.time_desc == "第31天 戌时"
-    assert result.world.clock.ticking_clocks[0].remaining_hours == 0
+    # 副本倒计时随场景推进，不写回世界时钟。
+    assert (
+        temp_state.load_scene(scene.scene_id).ticking_clocks[0].remaining_hours
+        == 0
+    )
+    payload_scene = next(
+        item for item in result.scenes if item.scene_id == scene.scene_id
+    )
+    assert payload_scene.ticking_clocks[0].remaining_hours == 0
     assert result.timeline_entry.start_day == 1
     assert result.timeline_entry.end_day == 31
     assert result.timeline_entry.days_elapsed == 30
@@ -94,7 +104,9 @@ async def test_timeskip_updates_clock_experience_and_timeline(
 
 async def test_timeskip_prompts_never_include_hidden_truth_or_secret_items(
     temp_state: StateManager,
+    scene: Scene,
 ) -> None:
+    temp_state.save_scene(scene)
     services, gateway = _services(
         temp_state,
         {DailyBriefOutput: _brief},
@@ -157,7 +169,7 @@ async def test_daily_allows_globally_public_hidden_opportunity_name(
     )
     temp_state.save_scene(scene)
     world = temp_state.load_world()
-    world.dynamic_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
     temp_state.save_world(world)
     services, _ = _services(temp_state, {DailyBriefOutput: _brief})
 

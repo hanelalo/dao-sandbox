@@ -10,6 +10,7 @@
 - 境界与经验：{{ progression.tier }}（{{ progression.exp_progress }}/100）
 - 瓶颈：{% if progression.bottleneck.locked %}已锁定——{{ progression.bottleneck.requirement }}{% else %}尚未锁定——{{ progression.bottleneck.requirement }}{% endif %}
 - 身体状态：{{ status.hp }}{% if status.debuffs %}（{{ status.debuffs | join('、') }}）{% endif %}
+- 随身物品：{% if inventory %}{{ inventory | join('、') }}{% else %}无{% endif %}
 - 你对他人的判断：
 {% for other_id, rel in rels.items() %}
   - {% set other_name = known_names.get(other_id) %}{% if other_name %}{{ other_name }}（{{ other_id }}）{% else %}{{ other_id }}{% endif %}：信任度 {{ rel.trust }}；印象：{{ rel.impression }}

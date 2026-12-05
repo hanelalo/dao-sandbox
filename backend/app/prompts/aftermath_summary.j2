@@ -4,8 +4,8 @@
 【当前时间】{{ time_desc }}（第 {{ day }} 天）
 【场景地点】{{ location }}
 【初始局势】{{ initial_conflict }}
-【在场角色状态】
-{{ character_status | json_pretty }}
+【在场角色状态与随身物品】
+{{ character_states | json_pretty }}
 【本场客观事件（含私密事件，仅供作者侧综述；不含任何角色内心）】
 {{ visible_history }}
 

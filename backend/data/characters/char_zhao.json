@@ -6,6 +6,9 @@
     "alive": true,
     "debuffs": []
   },
+  "inventory": [
+    "青云宗护身玉佩（可抵挡一次致命物理攻击）"
+  ],
   "immutable_core": {
     "name": "赵无极",
     "origin": "青云宗内门长老的嫡传弟子，自幼被当作宗门利刃培养",

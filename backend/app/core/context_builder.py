@@ -62,10 +62,12 @@ class ContextBuilder:
         """按“静态 → 场景级 → 逐轮递增 → 每轮动态”的顺序拼装。
 
         隔离规则：
-        1. 绝不注入 `world.objective_world.hidden_truth`；
+        1. 绝不注入 `scene.hidden_truth` 或 `scene.hidden_opportunities`；
         2. 绝不注入他人 `private_thought`；
         3. `visible_to=None` 为全场广播，`[]` 为无人可见，
-           `[char_id, ...]` 为显式子集。
+           `[char_id, ...]` 为显式子集；
+        4. `character.inventory` 属于场内会变化的动态状态，放在末尾
+           动态 User 消息中，避免破坏前缀缓存。
         """
         if character.id not in scene.participants:
             raise ValueError(
@@ -90,6 +92,9 @@ class ContextBuilder:
             rels=character.relationships,
             prog=character.progression,
             status=character.status,
+            inventory=character.inventory,
+            local_state_text=self._format_local_state(scene.local_state),
+            ticking_clocks=scene.ticking_clocks,
             known_names=names,
         )
 
@@ -160,17 +165,17 @@ class ContextBuilder:
         extra_secret_phrases: Iterable[str] = (),
         location: str = "模型输出",
     ) -> None:
-        """输出侧安检：任何角色/公开文本都不得复述世界真相或他人内心。
+        """输出侧安检：任何角色/公开文本都不得复述本场真相或他人内心。
 
-        `scene` 为 None 时只检查 hidden_truth 与 secret_keywords；
-        传入 scene 时同时检查隐藏机缘等静态秘密。`allowed_phrases` 用于
-        放行本场已触发机缘的名称等「已经公开的线索」。`extra_secret_phrases`
-        用于把其他场景的隐藏机缘名也纳入检查（跨场景复用时按公开传闻放行）。
+        `scene` 为 None 时只检查 `extra_secret_phrases`（跨场景路径由调用方
+        传入各场景 hidden_truth / 隐藏机缘提炼出的禁词）。传入 scene 时，
+        会同时检查 `scene.hidden_truth` 与隐藏机缘的静态秘密。`allowed_phrases`
+        用于放行本场已触发机缘的名称等「已经公开的线索」。
         """
         phrases = (
-            self._hard_secret_phrases(world, scene)
+            self._hard_secret_phrases(scene)
             if scene is not None
-            else self._never_allowed_phrases(world)
+            else []
         )
         phrases = self._dedupe([*phrases, *extra_secret_phrases])
         allowed = [
@@ -209,13 +214,15 @@ class ContextBuilder:
         """角色侧输出/上下文安检：不把 trigger_condition/reward 当禁词。
 
         trigger/reward 是裁判侧规则，角色自然说出相同动作不应判为泄漏；
-        机缘名称、hidden_truth、secret_keywords 仍然严格拦截。
+        机缘名称与 `scene.hidden_truth` 仍然严格拦截。
         `known_phrases` 只放行角色自身已声明的字段（不含 private_memory），
         避免作者写在认知卡/瓶颈/关系印象里的内容被误判；记忆中的秘密必须
         通过 `Character.revealed_phrases`、本场揭示或公开机缘名授权。
         """
-        # hidden truth / secret keywords 始终严格；角色自身字段不能为其开脱。
-        strict_phrases = self._never_allowed_phrases(world)
+        # 本场 hidden truth 始终严格；角色自身字段不能为其开脱。
+        strict_phrases = (
+            self._scene_hidden_phrases(scene) if scene is not None else []
+        )
         opportunity_phrases: list[str] = []
         if scene is not None:
             opportunity_phrases.extend(
@@ -263,7 +270,7 @@ class ContextBuilder:
     ) -> list[str]:
         """返回已出现在世界公开传闻中的**机缘名**（跨场景公开 allowlist）。
 
-        公开传闻只放行机缘名称；hidden_truth / secret_keywords 必须通过
+        公开传闻只放行机缘名称；`scene.hidden_truth` 必须通过
         `inject.reveal_phrases` 显式揭示，不能被 PATCH 传闻隐式放行。
         `extra_phrases` 用于 scene=None 的路径（如日常简报）补入其他场景
         的隐藏机缘名，再判断它们是否已成为公开传闻。
@@ -274,26 +281,87 @@ class ContextBuilder:
                 opportunity.name for opportunity in scene.hidden_opportunities
             )
         phrases.extend(extra_phrases)
-        public_text = "\n".join(world.dynamic_state.public_rumors)
+        public_text = "\n".join(world.macro_state.public_rumors)
         return [
             phrase
             for phrase in cls._dedupe(phrases)
             if phrase and phrase in public_text
         ]
 
+    @classmethod
+    def public_rumor_allowlist(
+        cls,
+        scenes: Iterable[Scene],
+        prior_public_rumors: Iterable[str] = (),
+    ) -> list[str]:
+        """天下公告板中允许出现的机缘名 / 已广播揭示短语。
+
+        只承认三类来源，避免“候选传闻自己授权自己”：
+        1. 旧公开传闻中已经出现过的机缘名（跨场景公开）；
+        2. 任一场景中已对全场广播触发的机缘名；
+        3. 任一场景中已对全场广播的 `inject.reveal_phrases`。
+        """
+        prior_text = "\n".join(prior_public_rumors)
+        allowed: list[str] = []
+        for scene in scenes:
+            candidates = [
+                *cls.revealed_opportunity_names(scene, broadcast_only=True),
+                *cls.revealed_event_phrases(scene, broadcast_only=True),
+                *[
+                    opportunity.name
+                    for opportunity in scene.hidden_opportunities
+                    if opportunity.name in prior_text
+                ],
+            ]
+            for phrase in candidates:
+                cleaned = phrase.strip()
+                if cleaned and cleaned not in allowed:
+                    allowed.append(cleaned)
+        return allowed
+
     def assert_no_world_secret(
         self,
         text: str,
-        world: World,
+        scenes: Iterable[Scene] = (),
         *,
+        allowed_phrases: Iterable[str] = (),
+        forbidden_private_thoughts: Iterable[str] = (),
         location: str = "世界公开传闻",
     ) -> None:
-        """公开传闻不得包含 hidden_truth / secret_keywords。"""
-        self._raise_if_contains(
+        """天下公告板不得包含任何场景的 hidden_truth 或未公开机缘名。
+
+        `allowed_phrases` 必须由调用方用**旧公开传闻 + 已广播触发/揭示**计算，
+        不能把候选传闻本身算进 allowlist。
+        """
+        scene_list = list(scenes)
+        hidden = self._dedupe(
+            [
+                phrase
+                for scene in scene_list
+                for phrase in self._scene_hidden_phrases(scene)
+            ]
+        )
+        self._raise_if_contains(text, hidden, location)
+
+        names = self._dedupe(
+            [
+                opportunity.name
+                for scene in scene_list
+                for opportunity in scene.hidden_opportunities
+            ]
+        )
+        self._raise_if_contains_unless_allowed(
             text,
-            self._never_allowed_phrases(world),
+            names,
+            allowed_phrases,
             location,
         )
+        for thought in forbidden_private_thoughts:
+            cleaned = thought.strip()
+            if cleaned and cleaned in text:
+                raise ContextIsolationError(
+                    f"{location}即将泄露他人的 private_thought"
+                )
 
     def assert_scene_setup_safe(
         self,
@@ -306,11 +374,22 @@ class ContextBuilder:
         """建场时检查角色可见的场景字段，避免第 1 轮才 500。"""
         forbidden = list(forbidden_private_thoughts)
         extra = list(extra_secret_phrases)
-        fields = (
+        fields: list[tuple[str, str]] = [
             ("地点", scene.location),
             ("初始冲突", scene.initial_conflict),
             ("临时规则", scene.override_rules or ""),
-        )
+        ]
+        for key, value in scene.local_state.items():
+            text = (
+                value
+                if isinstance(value, str)
+                else json.dumps(value, ensure_ascii=False, default=str)
+            )
+            fields.append((f"局部环境键[{key}]", key))
+            fields.append((f"局部环境[{key}]", text))
+        for clock in scene.ticking_clocks:
+            fields.append((f"倒计时名称[{clock.id}]", clock.name))
+
         for field_name, value in fields:
             if not value:
                 continue
@@ -334,41 +413,39 @@ class ContextBuilder:
         world: World,
         *,
         hidden_names: Iterable[str] = (),
+        hidden_truth_phrases: Iterable[str] = (),
+        allowed_public_names: Iterable[str] = (),
         forbidden_private_thoughts: Iterable[str] = (),
     ) -> None:
         """检查会进入角色上下文的 world 字段。
 
-        `meta.tone`、`clock.time_desc`、倒计时名称会进入角色 Prompt；
-        `public_rumors` 会进入场景介绍与日常简报。key_items / locations
-        不注入角色上下文，因此不在此检查。
+        `meta.tone`、`clock.time_desc` 与 `public_rumors` 会进入角色 Prompt；
+        `macro_state.factions` 只在天道面板展示，不注入角色上下文。
+        `hidden_truth_phrases` 来自各场景真相，任何世界公开字段都不得复述；
+        `hidden_names` 是未公开机缘名，只有 `allowed_public_names` 中的
+        （旧传闻 / 已广播触发 / 已广播揭示）才放行。
         """
         hidden = list(hidden_names)
+        truth = list(hidden_truth_phrases)
+        allowed = list(allowed_public_names)
         forbidden = list(forbidden_private_thoughts)
-        for label, text in (
+        fields = [
             ("世界基调", world.meta.tone),
             ("时间描述", world.clock.time_desc),
             *[
-                (f"倒计时名称[{clock.id}]", clock.name)
-                for clock in world.clock.ticking_clocks
+                (f"公开传闻[{index}]", rumor)
+                for index, rumor in enumerate(world.macro_state.public_rumors)
             ],
-        ):
-            self.assert_agent_output_safe(
-                text,
-                world,
-                None,
-                extra_secret_phrases=hidden,
-                forbidden_private_thoughts=forbidden,
-                location=label,
-            )
-        # 公开传闻允许合法发布机缘名，但不得含世界真相、秘密关键词或他人内心。
-        for index, rumor in enumerate(world.dynamic_state.public_rumors):
-            self.assert_agent_output_safe(
-                rumor,
-                world,
-                None,
-                forbidden_private_thoughts=forbidden,
-                location=f"公开传闻[{index}]",
-            )
+        ]
+        for label, text in fields:
+            self._raise_if_contains(text, truth, label)
+            self._raise_if_contains_unless_allowed(text, hidden, allowed, label)
+            for thought in forbidden:
+                cleaned = thought.strip()
+                if cleaned and cleaned in text:
+                    raise ContextIsolationError(
+                        f"{label}即将泄露他人的 private_thought"
+                    )
 
     def assert_character_visible_fields_safe(
         self,
@@ -376,11 +453,13 @@ class ContextBuilder:
         character: Character,
         *,
         hidden_names: Iterable[str] = (),
+        hidden_truth_phrases: Iterable[str] = (),
         forbidden_private_thoughts: Iterable[str] = (),
     ) -> None:
         """检查会进入角色自身上下文的字段，避免 X 光保存后下一轮才爆。"""
         known = self.character_known_phrases(character)
         hidden = list(hidden_names)
+        truth = list(hidden_truth_phrases)
         forbidden = list(forbidden_private_thoughts)
         fields: list[tuple[str, str]] = [
             ("姓名", character.immutable_core.name),
@@ -409,6 +488,10 @@ class ContextBuilder:
                 for index, value in enumerate(character.status.debuffs)
             ],
             *[
+                (f"随身物品[{index}]", value)
+                for index, value in enumerate(character.inventory)
+            ],
+            *[
                 (f"关系印象[{other_id}]", relation.impression)
                 for other_id, relation in character.relationships.items()
             ],
@@ -418,6 +501,13 @@ class ContextBuilder:
             ],
         ]
         for label, text in fields:
+            location = f"{character.immutable_core.name} 的{label}"
+            self._raise_if_contains_unless_allowed(
+                text,
+                truth,
+                character.revealed_phrases,
+                location,
+            )
             self.assert_agent_output_safe(
                 text,
                 world,
@@ -426,7 +516,7 @@ class ContextBuilder:
                 known_phrases=known,
                 extra_secret_phrases=hidden,
                 forbidden_private_thoughts=forbidden,
-                location=f"{character.immutable_core.name} 的{label}",
+                location=location,
             )
 
     @staticmethod
@@ -481,6 +571,7 @@ class ContextBuilder:
             character.location,
             character.status.hp,
             *character.status.debuffs,
+            *character.inventory,
             *character.revealed_phrases,
         ]
         return ContextBuilder._dedupe(values)
@@ -654,15 +745,8 @@ class ContextBuilder:
         scene: Scene,
         names: Mapping[str, str],
     ) -> str:
-        ticking = (
-            "、".join(
-                f"{clock.name}（剩余 {clock.remaining_hours} 小时）"
-                for clock in world.clock.ticking_clocks
-            )
-            or "无"
-        )
         rumors = (
-            "\n".join(f"- {rumor}" for rumor in world.dynamic_state.public_rumors)
+            "\n".join(f"- {rumor}" for rumor in world.macro_state.public_rumors)
             or "- 暂无"
         )
         participants = "、".join(
@@ -676,7 +760,6 @@ class ContextBuilder:
             f"初始局势：{scene.initial_conflict}\n"
             f"特殊规则：{scene.override_rules or '无'}\n"
             f"当前时间：{world.clock.time_desc}\n"
-            f"倒计时：{ticking}\n"
             f"在场角色：{participants}\n"
             f"公开传闻：\n{rumors}"
         )
@@ -696,7 +779,7 @@ class ContextBuilder:
         与 System 一样使用完整 hard secret 集合；作者应使用可见的物象描述，
         而不是直接写出隐藏机缘名。
         """
-        hard_secrets = cls._hard_secret_phrases(world, scene)
+        hard_secrets = cls._hard_secret_phrases(scene)
         # 已通过广播事件触发的机缘名、天道显式揭示、以及世界公开传闻
         # 都视为公开线索，避免合法揭示被静态层误杀（含跨场景复用）。
         allowed = [
@@ -709,11 +792,11 @@ class ContextBuilder:
             *cls.public_revealed_phrases(world, scene),
         ]
         # 系统人设是角色自身声明：不把 trigger_condition/reward 当禁词，
-        # 避免短规则误伤；机缘名、hidden_truth、secret_keywords 仍拦截。
+        # 避免短规则误伤；机缘名与 hidden_truth 仍拦截。
         # 该角色被显式揭示过的短语只对 System 放行，不污染共享的 scene_intro。
         cls._raise_if_contains_unless_allowed(
             system_prompt,
-            cls._actor_secret_phrases(world, scene),
+            cls._actor_secret_phrases(scene),
             [*allowed, *character.revealed_phrases],
             "系统人设",
         )
@@ -735,7 +818,7 @@ class ContextBuilder:
         """兜底安检：隐藏真相、未公开机缘与他人内心绝不进入模型。"""
         joined = "\n".join(message["content"] for message in messages)
 
-        # 1) 世界真相/秘密关键词：角色自身字段也不能例外，但公开传闻与
+        # 1) 本场隐藏真相：角色自身字段也不能例外，但公开传闻与
         #    天道显式揭示（inject.reveal_phrases）可放行。
         strict_allowed = [
             *cls.revealed_event_phrases(scene, character_id=character.id),
@@ -744,7 +827,7 @@ class ContextBuilder:
         ]
         cls._raise_if_contains_unless_allowed(
             joined,
-            cls._never_allowed_phrases(world),
+            cls._scene_hidden_phrases(scene),
             strict_allowed,
             "角色上下文（hidden_truth）",
         )
@@ -783,46 +866,68 @@ class ContextBuilder:
         # 真相，应通过独立 allowlist 放行，而不是放宽这里的子串检查。
 
     @classmethod
-    def _hidden_truth_phrases(cls, world: World) -> list[str]:
-        hidden_truth = world.objective_world.hidden_truth.strip()
-        phrases = [hidden_truth]
-        for clause in _SECRET_CLAUSE_SEPARATORS.split(hidden_truth):
+    def _hidden_truth_phrases(cls, hidden_truth: str) -> list[str]:
+        """把一段本场隐藏真相拆成整段与足够长的子句禁词。"""
+        truth = hidden_truth.strip()
+        if not truth:
+            return []
+        phrases = [truth]
+        for clause in _SECRET_CLAUSE_SEPARATORS.split(truth):
             cleaned = _SECRET_CLAUSE_PREFIX.sub("", clause).strip()
             if len(cleaned) >= 6:
                 phrases.append(cleaned)
         return cls._dedupe(phrases)
 
     @classmethod
-    def _actor_secret_phrases(
-        cls,
-        world: World,
-        scene: Scene | None = None,
-    ) -> list[str]:
-        """角色侧禁词：hidden truth + secret keywords + 未公开机缘名。"""
-        phrases = list(cls._never_allowed_phrases(world))
-        if scene is not None:
-            phrases.extend(
-                opportunity.name
-                for opportunity in scene.hidden_opportunities
-            )
+    def _scene_hidden_phrases(cls, scene: Scene) -> list[str]:
+        """当前场景 hidden_truth 的整段/子句，以及作者维护的秘密关键词。"""
+        phrases = (
+            cls._hidden_truth_phrases(scene.hidden_truth)
+            if scene.hidden_truth is not None
+            else []
+        )
+        phrases.extend(scene.secret_keywords)
         return cls._dedupe(phrases)
 
     @classmethod
-    def _never_allowed_phrases(cls, world: World) -> list[str]:
-        """任何角色上下文与公开输出都不允许出现的秘密短语。"""
-        phrases = cls._hidden_truth_phrases(world)
-        phrases.extend(world.objective_world.secret_keywords)
-        return cls._dedupe(phrases)
+    def scene_hidden_truth_phrases(cls, scene: Scene) -> list[str]:
+        """公开跨场景使用的 hidden_truth 整段与子句禁词。"""
+        return cls._scene_hidden_phrases(scene)
 
     @classmethod
-    def _hard_secret_phrases(cls, world: World, scene: Scene) -> list[str]:
-        """hidden truth + secret keywords + 隐藏机缘；用于静态层与输出侧兜底。
+    def scene_secret_phrases(cls, scene: Scene) -> list[str]:
+        """跨场景路径（日常 / 世界编辑）使用的禁词集合。
 
-        `dynamic_state.key_items` 不作为禁止词：物品名可能合法出现在角色
-        能力中（例如苏晚的“袖中蚀骨粉”）。关键物品靠“ContextBuilder 从不
-        注入 dynamic_state”这一结构性约束隔离，并由反向测试守护。
+        包含 hidden_truth 子句与隐藏机缘名称；`local_state` 是角色可见的
+        场上布景，因此不作为禁词，但建场时会检查其中不得含秘密。
         """
-        phrases = cls._never_allowed_phrases(world)
+        return cls._dedupe(
+            [
+                *cls._scene_hidden_phrases(scene),
+                *[
+                    opportunity.name
+                    for opportunity in scene.hidden_opportunities
+                ],
+            ]
+        )
+
+    @classmethod
+    def _actor_secret_phrases(cls, scene: Scene) -> list[str]:
+        """角色侧禁词：本场 hidden truth + 未公开机缘名。"""
+        phrases = list(cls._scene_hidden_phrases(scene))
+        phrases.extend(
+            opportunity.name for opportunity in scene.hidden_opportunities
+        )
+        return cls._dedupe(phrases)
+
+    @classmethod
+    def _hard_secret_phrases(cls, scene: Scene) -> list[str]:
+        """hidden truth + 隐藏机缘；用于静态层与输出侧兜底。
+
+        `scene.local_state` 不作为禁止词：它是场上可见的环境与物件；
+        但 `hidden_truth` 绝不能出现在任何角色可见文本中。
+        """
+        phrases = cls._scene_hidden_phrases(scene)
         for opportunity in scene.hidden_opportunities:
             for value in (
                 opportunity.name,
@@ -879,6 +984,22 @@ class ContextBuilder:
             raise ContextIsolationError(
                 f"{location}即将泄露秘密片段：{phrase[:16]}…"
             )
+
+    @staticmethod
+    def _format_state_value(value: Any) -> str:
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False, default=str)
+
+    @classmethod
+    def _format_local_state(cls, local_state: Mapping[str, Any]) -> str:
+        return (
+            "\n".join(
+                f"- {key}：{cls._format_state_value(value)}"
+                for key, value in local_state.items()
+            )
+            or "- 暂无"
+        )
 
     @staticmethod
     def _json_pretty(value: Any) -> str:

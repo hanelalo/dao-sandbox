@@ -20,10 +20,19 @@ from app.services.runtime import Services
 router = APIRouter(prefix="/api", tags=["world"])
 
 
-def _normalize_public_rumors(world: World, services: Services) -> None:
-    """去重并执行公开传闻安检；PATCH 与全量覆写共用。"""
-    world.dynamic_state.public_rumors = list(
-        dict.fromkeys(world.dynamic_state.public_rumors)
+def _normalize_public_rumors(
+    world: World,
+    services: Services,
+    *,
+    prior_public_rumors: tuple[str, ...] = (),
+) -> None:
+    """去重并执行公开传闻安检；PATCH 与全量覆写共用。
+
+    `prior_public_rumors` 必须是写入前的公告板；未公开机缘名不能靠
+    候选传闻自身获得授权，只能来自旧传闻、已广播触发的机缘或已广播揭示。
+    """
+    world.macro_state.public_rumors = list(
+        dict.fromkeys(world.macro_state.public_rumors)
     )
     scenes = services.state.list_scenes()
     forbidden_thoughts = [
@@ -31,20 +40,21 @@ def _normalize_public_rumors(world: World, services: Services) -> None:
         for scene in scenes
         for thought in services.context.other_private_thoughts(scene)
     ]
-    # 公开传闻只允许机缘名；hidden truth / secret keywords 必须走
-    # inject.reveal_phrases，不能被世界编辑隐式变成公开知识。
+    allowed = services.context.public_rumor_allowlist(
+        scenes,
+        prior_public_rumors,
+    )
     try:
-        for rumor in world.dynamic_state.public_rumors:
-            services.context.assert_no_world_secret(rumor, world)
-            for thought in forbidden_thoughts:
-                cleaned = thought.strip()
-                if cleaned and cleaned in rumor:
-                    raise ContextIsolationError(
-                        "公开传闻即将泄露他人的 private_thought"
-                    )
+        for rumor in world.macro_state.public_rumors:
+            services.context.assert_no_world_secret(
+                rumor,
+                scenes,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden_thoughts,
+            )
     except ContextIsolationError as exc:
         raise InvalidOperationError(
-            "公开传闻不得包含世界真相、秘密关键词或他人内心；"
+            "公开传闻不得包含场景隐藏真相、未公开机缘或他人内心；"
             "如为合法揭示，请通过 inject.reveal_phrases 写入"
         ) from exc
 
@@ -63,9 +73,20 @@ async def get_world(services: ServicesDep) -> WorldOverview:
 @router.patch("/world", response_model=World)
 async def patch_world(patch: WorldPatch, services: ServicesDep) -> World:
     async with services.locks.write_lock():
-        world = patch.apply(services.state.load_world())
-        _normalize_public_rumors(world, services)
-        validate_world_visible_fields(services.context, services.state, world)
+        before = services.state.load_world()
+        world = patch.apply(before)
+        prior = tuple(before.macro_state.public_rumors)
+        _normalize_public_rumors(
+            world,
+            services,
+            prior_public_rumors=prior,
+        )
+        validate_world_visible_fields(
+            services.context,
+            services.state,
+            world,
+            prior_public_rumors=prior,
+        )
         services.state.save_world(world)
         return world
 
@@ -74,8 +95,19 @@ async def patch_world(patch: WorldPatch, services: ServicesDep) -> World:
 async def replace_world(world: World, services: ServicesDep) -> World:
     """天道世界编辑器：整体覆写世界设定（替代 PATCH 的深合并语义）。"""
     async with services.locks.write_lock():
-        _normalize_public_rumors(world, services)
-        validate_world_visible_fields(services.context, services.state, world)
+        before = services.state.load_world()
+        prior = tuple(before.macro_state.public_rumors)
+        _normalize_public_rumors(
+            world,
+            services,
+            prior_public_rumors=prior,
+        )
+        validate_world_visible_fields(
+            services.context,
+            services.state,
+            world,
+            prior_public_rumors=prior,
+        )
         services.state.save_world(world)
         return world
 

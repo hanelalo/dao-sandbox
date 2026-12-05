@@ -198,7 +198,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
       patches.set(id, { ...patches.get(id), progression })
     }
 
-    const existingRumors = world?.dynamic_state.public_rumors ?? []
+    const existingRumors = world?.macro_state.public_rumors ?? []
     const mergedRumors = Array.from(
       new Set([...existingRumors, ...acceptedRumors]),
     )
@@ -217,7 +217,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
               label: '世界公开传闻',
               run: () =>
                 api.patchWorld({
-                  dynamic_state: { public_rumors: mergedRumors },
+                  macro_state: { public_rumors: mergedRumors },
                 }),
             },
           ]

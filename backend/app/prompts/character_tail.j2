@@ -6,6 +6,23 @@
 - 生命：{{ status.hp }}
 - 负面状态：{% if status.debuffs %}{{ status.debuffs | join('、') }}{% else %}无{% endif %}
 
+【你的随身物品与底牌】
+{% for item in inventory %}
+- {{ item }}
+{% else %}
+- 无
+{% endfor %}
+
+【本场倒计时】
+{% for clock in ticking_clocks %}
+- {{ clock.name }}（剩余 {{ clock.remaining_hours }} 小时）
+{% else %}
+- 无
+{% endfor %}
+
+【场上局部环境与物件】
+{{ local_state_text }}
+
 【你对他人的判断】
 {% for other_id, rel in rels.items() %}
 - {% set other_name = known_names.get(other_id) %}{% if other_name %}{{ other_name }}（{{ other_id }}）{% else %}{{ other_id }}{% endif %}：信任度 {{ rel.trust }}（范围 -100 至 100）；印象：{{ rel.impression }}

@@ -28,6 +28,11 @@ from app.schemas.world import World
 
 logger = logging.getLogger(__name__)
 
+_LEGACY_SCHEMA_HINT = (
+    "若存档来自旧版 schema（世界 / 场景生命周期重构前），"
+    "请先备份 backend/data/，再按 README 的重置流程恢复初始剧本。"
+)
+
 # 同一进程内按目标路径串行化写入；RLock 允许 create_scene -> save_scene 重入。
 _PATH_LOCKS: dict[Path, threading.RLock] = {}
 _PATH_LOCKS_GUARD = threading.Lock()
@@ -137,7 +142,10 @@ class StateManager:
         try:
             return World.model_validate(payload)
         except ValidationError as exc:
-            raise StateError(f"世界存档校验失败：{self.world_path}\n{exc}") from exc
+            raise StateError(
+                f"世界存档校验失败：{self.world_path}\n{exc}\n"
+                f"{_LEGACY_SCHEMA_HINT}"
+            ) from exc
 
     def save_world(self, world: World) -> None:
         with self._commit_lock:
@@ -543,7 +551,9 @@ class StateManager:
         try:
             scene = Scene.model_validate(self._read_json(path))
         except ValidationError as exc:
-            raise StateError(f"场景存档校验失败：{path}\n{exc}") from exc
+            raise StateError(
+                f"场景存档校验失败：{path}\n{exc}\n{_LEGACY_SCHEMA_HINT}"
+            ) from exc
         if scene.scene_id != path.stem:
             raise StateError(
                 f"场景 ID 与文件名不一致：{path.name} 声明为 {scene.scene_id!r}"

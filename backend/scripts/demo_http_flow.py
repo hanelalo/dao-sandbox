@@ -93,6 +93,23 @@ async def _run_flow(client: httpx.AsyncClient) -> str:
             "participants": ["char_lin", "char_zhao", "char_su"],
             "initial_conflict": "石室中央玉瓶里是筑基丹，三人同时抵达。",
             "override_rules": "秘境内传音符失效；灵力消耗加倍。",
+            "hidden_truth": (
+                "落日秘境是上古剑修设下的养蛊场："
+                "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"
+                "真正的机缘藏在焦黑残碑里。"
+            ),
+            "secret_keywords": ["养蛊场", "散功毒", "传送阵"],
+            "local_state": {
+                "环境": "毒瘴正从门缝渗入石室。",
+                "场上物件": ["石台中央的玉瓶", "西北角落的焦黑残碑"],
+            },
+            "ticking_clocks": [
+                {
+                    "id": "clk_realm_collapse",
+                    "name": "落日秘境毒瘴合拢、彻底崩塌",
+                    "remaining_hours": 72,
+                }
+            ],
             "hidden_opportunities": [
                 {
                     "id": "opp_1",
@@ -179,14 +196,14 @@ async def _run_flow(client: httpx.AsyncClient) -> str:
     merged_rumors = list(
         dict.fromkeys(
             [
-                *current["dynamic_state"]["public_rumors"],
+                *current["macro_state"]["public_rumors"],
                 *payload["aftermath"]["public_rumors"],
             ]
         )
     )
     response = await client.patch(
         "/api/world",
-        json={"dynamic_state": {"public_rumors": merged_rumors}},
+        json={"macro_state": {"public_rumors": merged_rumors}},
     )
     assert response.status_code == 200, response.text
     print("[7/9] PATCH /api/world：余波传闻已确认")
@@ -228,7 +245,7 @@ def _verify(data_dir: Path, scene_id: str) -> None:
 
     world = state.load_world()
     assert world.clock.current_day == 8, world.clock.current_day
-    assert world.dynamic_state.public_rumors
+    assert world.macro_state.public_rumors
 
     lin = state.load_character("char_lin")
     assert lin.progression.exp_progress < 100 or lin.progression.bottleneck.locked

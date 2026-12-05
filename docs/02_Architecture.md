@@ -44,7 +44,7 @@
 
 ## 4. 核心子系统职责
 - **`StateManager`（状态存储层）**：唯一有权读写 `data/` 目录的模块。负责 Pydantic Schema 校验、场景前自动快照备份及原子落盘；`state_diff` 合法性拦截在 Milestone 2 由 `StageService` 在落盘前调用 StateManager 执行。
-- **`ContextBuilder`（上下文装配器）**：信息隔离的核心安检口。负责剥离 `hidden_truth` 和他人的 `private_thought`，并将角色最新的 `immutable_core` + `evolving_profile` 注入 System Prompt。
+- **`ContextBuilder`（上下文装配器）**：信息隔离的核心安检口。负责剥离 `scene.hidden_truth`、`scene.hidden_opportunities` 和他人的 `private_thought`，并将角色最新的 `immutable_core` + `evolving_profile` 注入 System Prompt；`inventory` 等场内动态状态放入置底的 User 消息。
 - **`AgentService`（无状态能力层）**：封装四类 Agent 调用（角色演戏、物理裁判、消化复盘、离线作家），只管输入 Messages 返回强类型对象，不碰文件。
 - **`LLMGateway`（模型网关）**：屏蔽底层厂商 API 差异，实现模型分级路由、JSON Schema / JSON Mode 强制约束、指数退避重试与 Pydantic 校验；Token 成本统计属于 V1.5 仪表盘，不在 V1.0 范围内。
 
@@ -59,7 +59,7 @@
 1. `System`（极高命中）：全局基调 + `immutable_core` + `evolving_profile` + 强制 JSON 协议。（仅在角色发生罕见的“质变蜕变”时失效刷新）
 2. `User`（场景级缓存）：历史私有记忆摘要（最近 15 条）+ 当前场景初始设定与副本规则。
 3. `History`（逐轮递增）：过滤后的本场景公开对话与裁判结果。
-4. `Last User`（每轮变化）：角色当前 `cognitive_card` + `relationships` + `progression`。
+4. `Last User`（每轮变化）：角色当前 `cognitive_card` + `relationships` + `progression` + `status` + `inventory` + `scene.local_state` + `scene.ticking_clocks`。`inventory`、局部布景与倒计时会被裁判逐轮改写，必须留在这一层，不能塞进静态 `System` 或场景级缓存消息。
 
 ### 5.3 模型分级路由策略
 | 调用场景 | 路由目标 | 原因 |

@@ -1,8 +1,7 @@
 import {
   Clock3,
+  Landmark,
   Loader2,
-  MapPin,
-  Package,
   Plus,
   Save,
   ScrollText,
@@ -26,7 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { useSandboxStore } from '@/store/sandbox-store'
-import type { TickingClock, World } from '@/types/api'
+import type { World } from '@/types/api'
 
 interface PairDraft {
   key: string
@@ -34,18 +33,8 @@ interface PairDraft {
   value: string
 }
 
-interface ClockDraft {
-  id: string
-  name: string
-  hours: string
-}
-
 function newRowKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-}
-
-function newClockId(): string {
-  return `clk_custom_${Math.random().toString(36).slice(2, 10)}`
 }
 
 function splitLines(value: string): string[] {
@@ -85,27 +74,6 @@ function rowsToRecord(
   return result
 }
 
-function clocksToPayload(clocks: ClockDraft[]): TickingClock[] | null {
-  const result: TickingClock[] = []
-  const ids = new Set<string>()
-  for (const clock of clocks) {
-    const name = clock.name.trim()
-    if (!name) continue
-    if (ids.has(clock.id)) {
-      toast.error('倒计时 ID 重复，请重新添加')
-      return null
-    }
-    ids.add(clock.id)
-    const hours = Number.parseInt(clock.hours, 10)
-    result.push({
-      id: clock.id,
-      name,
-      remaining_hours: Number.isFinite(hours) ? Math.max(0, hours) : 0,
-    })
-  }
-  return result
-}
-
 export function WorldConfigDialog() {
   const open = useSandboxStore((state) => state.worldConfigOpen)
   const setOpen = useSandboxStore((state) => state.setWorldConfigOpen)
@@ -114,14 +82,10 @@ export function WorldConfigDialog() {
   const [title, setTitle] = useState('')
   const [tone, setTone] = useState('')
   const [theme, setTheme] = useState('')
-  const [staticRules, setStaticRules] = useState('')
-  const [hiddenTruth, setHiddenTruth] = useState('')
-  const [secretKeywords, setSecretKeywords] = useState('')
+  const [worldRules, setWorldRules] = useState('')
   const [currentDay, setCurrentDay] = useState('1')
   const [timeDesc, setTimeDesc] = useState('')
-  const [clocks, setClocks] = useState<ClockDraft[]>([])
-  const [locations, setLocations] = useState<PairDraft[]>([])
-  const [keyItems, setKeyItems] = useState<PairDraft[]>([])
+  const [factions, setFactions] = useState<PairDraft[]>([])
   const [rumors, setRumors] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -132,33 +96,17 @@ export function WorldConfigDialog() {
     setTitle(world.meta.title)
     setTone(world.meta.tone)
     setTheme(world.meta.theme)
-    setStaticRules(world.objective_world.static_rules)
-    setHiddenTruth(world.objective_world.hidden_truth)
-    setSecretKeywords(world.objective_world.secret_keywords.join('\n'))
+    setWorldRules(world.world_rules)
     setCurrentDay(String(world.clock.current_day))
     setTimeDesc(world.clock.time_desc)
-    setClocks(
-      world.clock.ticking_clocks.map((clock) => ({
-        id: clock.id,
-        name: clock.name,
-        hours: String(clock.remaining_hours),
-      })),
-    )
-    setLocations(
-      Object.entries(world.dynamic_state.locations).map(([name, value]) => ({
-        key: newRowKey('loc'),
+    setFactions(
+      Object.entries(world.macro_state.factions).map(([name, value]) => ({
+        key: newRowKey('faction'),
         name,
         value,
       })),
     )
-    setKeyItems(
-      Object.entries(world.dynamic_state.key_items).map(([name, value]) => ({
-        key: newRowKey('item'),
-        name,
-        value,
-      })),
-    )
-    setRumors(world.dynamic_state.public_rumors.join('\n'))
+    setRumors(world.macro_state.public_rumors.join('\n'))
     setSaving(false)
   }, [open])
 
@@ -167,11 +115,10 @@ export function WorldConfigDialog() {
       !title.trim() ||
       !tone.trim() ||
       !theme.trim() ||
-      !staticRules.trim() ||
-      !hiddenTruth.trim() ||
+      !worldRules.trim() ||
       !timeDesc.trim()
     ) {
-      toast.error('标题、基调、主题、世界规则、隐藏真相与时间描述不能为空')
+      toast.error('标题、基调、主题、世界规则与时间描述不能为空')
       return
     }
     const day = Number.parseInt(currentDay, 10)
@@ -179,12 +126,8 @@ export function WorldConfigDialog() {
       toast.error('当前天数必须是大于等于 1 的整数')
       return
     }
-    const locationsPayload = rowsToRecord(locations, '地点')
-    if (!locationsPayload) return
-    const keyItemsPayload = rowsToRecord(keyItems, '关键物品')
-    if (!keyItemsPayload) return
-    const clocksPayload = clocksToPayload(clocks)
-    if (!clocksPayload) return
+    const factionsPayload = rowsToRecord(factions, '势力')
+    if (!factionsPayload) return
 
     const payload: World = {
       meta: {
@@ -192,19 +135,13 @@ export function WorldConfigDialog() {
         tone: tone.trim(),
         theme: theme.trim(),
       },
-      objective_world: {
-        static_rules: staticRules.trim(),
-        hidden_truth: hiddenTruth.trim(),
-        secret_keywords: splitLines(secretKeywords),
-      },
+      world_rules: worldRules.trim(),
       clock: {
         current_day: day,
         time_desc: timeDesc.trim(),
-        ticking_clocks: clocksPayload,
       },
-      dynamic_state: {
-        locations: locationsPayload,
-        key_items: keyItemsPayload,
+      macro_state: {
+        factions: factionsPayload,
         public_rumors: splitLines(rumors),
       },
     }
@@ -236,8 +173,8 @@ export function WorldConfigDialog() {
             世界设定 · 天道面板
           </DialogTitle>
           <DialogDescription>
-            整体覆写 `world.json`：基调、真相、时钟、地点、关键物品与公开传闻。
-            此面板仅天道可见，保存后立即生效。
+            整体覆写 `world.json`：基调、世界常识、宏观时钟、大势力格局与公开传闻。
+            本场秘密、局部布景与副本倒计时属于场景，请在开台时填写。
           </DialogDescription>
         </DialogHeader>
 
@@ -246,15 +183,15 @@ export function WorldConfigDialog() {
             <TabsList className="flex-wrap">
               <TabsTrigger value="meta">
                 <ScrollText className="mr-1 size-3" />
-                基调与真相
+                基调与规则
               </TabsTrigger>
               <TabsTrigger value="clock">
                 <Clock3 className="mr-1 size-3" />
-                时钟
+                宏观时钟
               </TabsTrigger>
-              <TabsTrigger value="world">
-                <MapPin className="mr-1 size-3" />
-                动态山河
+              <TabsTrigger value="factions">
+                <Landmark className="mr-1 size-3" />
+                势力格局
               </TabsTrigger>
               <TabsTrigger value="rumors">公开传闻</TabsTrigger>
             </TabsList>
@@ -291,43 +228,17 @@ export function WorldConfigDialog() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="world-rules">客观静态规则</Label>
+                <Label htmlFor="world-rules">世界常识与硬规则</Label>
                 <Textarea
                   id="world-rules"
-                  value={staticRules}
-                  onChange={(event) => setStaticRules(event.target.value)}
-                  className="min-h-[90px] text-[12px]"
+                  value={worldRules}
+                  onChange={(event) => setWorldRules(event.target.value)}
+                  className="min-h-[150px] text-[12px]"
                   placeholder="低魔修仙界……"
                 />
-              </div>
-
-              <div className="space-y-1.5 rounded-sm border border-cinnabar/25 bg-cinnabar/[0.035] p-3">
-                <Label htmlFor="world-hidden" className="text-[hsl(var(--cinnabar-bright))]">
-                  隐藏真相 · 仅裁判与天道可见
-                </Label>
-                <Textarea
-                  id="world-hidden"
-                  value={hiddenTruth}
-                  onChange={(event) => setHiddenTruth(event.target.value)}
-                  className="min-h-[110px] text-[12px]"
-                  placeholder="世界底层的真实规则；绝不会注入角色上下文。"
-                />
                 <p className="text-[9px] leading-relaxed text-muted-foreground/45">
-                  角色 Prompt 由 ContextBuilder 物理隔离，不会看到此段内容。
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="world-secrets">秘密关键词（每行一个）</Label>
-                <Textarea
-                  id="world-secrets"
-                  value={secretKeywords}
-                  onChange={(event) => setSecretKeywords(event.target.value)}
-                  className="min-h-[80px] text-[12px]"
-                  placeholder="养蛊场&#10;散功毒&#10;传送阵"
-                />
-                <p className="text-[9px] leading-relaxed text-muted-foreground/45">
-                  用于拦截模型复述的短片段；与隐藏真相一起构成输出侧安检禁词。
+                  贯穿全作的慢变量，交给裁判作为物理与规则裁决依据；
+                  本场隐藏真相不写在这里。
                 </p>
               </div>
             </TabsContent>
@@ -354,104 +265,26 @@ export function WorldConfigDialog() {
                   />
                 </div>
               </div>
-
-              <Separator className="bg-border/60" />
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label>倒计时</Label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setClocks((current) => [
-                        ...current,
-                        { id: newClockId(), name: '', hours: '24' },
-                      ])
-                    }
-                  >
-                    <Plus className="size-3" />
-                    添加倒计时
-                  </Button>
-                </div>
-                {clocks.length === 0 ? (
-                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/45">
-                    暂无倒计时。添加后会显示在顶部全局栏与微观舞台。
-                  </p>
-                ) : (
-                  clocks.map((clock, index) => (
-                    <div
-                      key={clock.id}
-                      className="flex items-center gap-2 rounded-sm border border-border/60 p-2"
-                    >
-                      <Input
-                        value={clock.name}
-                        onChange={(event) =>
-                          setClocks((current) =>
-                            current.map((item) =>
-                              item.id === clock.id
-                                ? { ...item, name: event.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        placeholder={`倒计时 ${index + 1} 名称`}
-                        className="h-8 flex-1 text-[11.5px]"
-                      />
-                      <div className="flex items-center gap-1">
-                        <Input
-                          value={clock.hours}
-                          onChange={(event) =>
-                            setClocks((current) =>
-                              current.map((item) =>
-                                item.id === clock.id
-                                  ? { ...item, hours: event.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                          inputMode="numeric"
-                          className="h-8 w-20 text-center font-mono text-[11.5px]"
-                          aria-label="剩余小时"
-                        />
-                        <span className="text-[10px] text-muted-foreground/50">h</span>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() =>
-                          setClocks((current) =>
-                            current.filter((item) => item.id !== clock.id),
-                          )
-                        }
-                        title="删除倒计时"
-                      >
-                        <Trash2 className="size-3 text-muted-foreground/60" />
-                      </Button>
-                    </div>
-                  ))
-                )}
-              </div>
+              <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] leading-relaxed text-muted-foreground/45">
+                副本倒计时不再属于世界时钟。请在「开启新场景 / 副本」时填写
+                ticking_clocks，它们只在本场生效，喊卡结算后随场景封存。
+              </p>
             </TabsContent>
 
-            <TabsContent value="world" className="space-y-5">
+            <TabsContent value="factions" className="space-y-5">
               <PairEditor
-                icon={MapPin}
-                label="地点"
-                namePlaceholder="地点名称"
-                valuePlaceholder="当前状态与描述"
-                rows={locations}
-                onChange={setLocations}
+                icon={Landmark}
+                label="大势力"
+                namePlaceholder="势力名称"
+                valuePlaceholder="格局、立场或当前动向"
+                rows={factions}
+                onChange={setFactions}
               />
               <Separator className="bg-border/60" />
-              <PairEditor
-                icon={Package}
-                label="关键物品"
-                namePlaceholder="物品名称"
-                valuePlaceholder="所在位置 / 归属"
-                rows={keyItems}
-                onChange={setKeyItems}
-              />
+              <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+                势力格局只在天道面板展示，不会自动注入角色 Prompt；
+                需要让角色知道的公开消息请写入「公开传闻」。
+              </p>
             </TabsContent>
 
             <TabsContent value="rumors" className="space-y-2">
@@ -464,8 +297,8 @@ export function WorldConfigDialog() {
                 placeholder="三日前，落日山脉异象频发……"
               />
               <p className="text-[9px] leading-relaxed text-muted-foreground/45">
-                保存时会去重。含隐藏真相或秘密关键词的传闻会被后端 422 拒绝；
-                合法揭示请走 inject.reveal_phrases。
+                保存时会去重。含场景隐藏真相、未公开机缘或他人内心的传闻会被后端
+                422 拒绝；合法揭示请走 inject.reveal_phrases。
               </p>
             </TabsContent>
           </Tabs>
@@ -501,7 +334,7 @@ function PairEditor({
   rows,
   onChange,
 }: {
-  icon: typeof MapPin
+  icon: typeof Landmark
   label: string
   namePlaceholder: string
   valuePlaceholder: string

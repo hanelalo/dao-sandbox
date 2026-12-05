@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -15,6 +15,7 @@ from app.schemas.common import (
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.world import TickingClock
 
 SceneMode = Literal["NORMAL", "DUNGEON"]
 SceneStatus = Literal["ACTIVE", "SETTLED"]
@@ -105,6 +106,15 @@ class Scene(StrictModel):
     participants: list[CharacterId] = Field(min_length=1)
     initial_conflict: NonEmptyStr
     override_rules: TrimmedStr | None = None
+    # 本场 / 副本专属隐藏真相，仅裁判与天道可见，绝不进入角色上下文。
+    hidden_truth: NonEmptyStr | None = None
+    # 从 hidden_truth 中提炼的短关键词；只用于输出侧隔离安检，不注入任何 Prompt。
+    # 完整子句检查无法拦住模型复述的短片段，因此由作者显式维护这些禁词。
+    secret_keywords: list[NonEmptyStr] = Field(default_factory=list)
+    # 本场局部环境与场上无主物件（如环境描述、可拾取道具、机关状态）。
+    local_state: dict[str, Any] = Field(default_factory=dict)
+    # 副本倒计时：只在当前场景内生效，喊卡结算后随场景封存。
+    ticking_clocks: list[TickingClock] = Field(default_factory=list)
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
     events: list[SceneEvent] = Field(default_factory=list)
     aftermath: AftermathOutput | None = None
@@ -113,6 +123,10 @@ class Scene(StrictModel):
     def _validate_scene_consistency(self) -> Scene:
         if len(self.participants) != len(set(self.participants)):
             raise ValueError("participants 中存在重复角色")
+
+        clock_ids = [clock.id for clock in self.ticking_clocks]
+        if len(clock_ids) != len(set(clock_ids)):
+            raise ValueError("ticking_clocks 中存在重复的 id")
 
         opportunity_ids = [item.id for item in self.hidden_opportunities]
         if len(opportunity_ids) != len(set(opportunity_ids)):

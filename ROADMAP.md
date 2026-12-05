@@ -25,7 +25,7 @@
 - [x] 实现 `DailyService`：宏观日常快进 `timeskip`（并发生成简报、小升级经验累加与瓶颈锁定）
 - [x] 实现 `WriterService`：离线成文（按指定 POV 将多场 JSON 日志渲染为 Markdown）
 - [x] 实现服务层硬性校验：`state_diff` 只能改本场参与者且不得复活死者；`pick_actor` 只能选在场且存活角色；`relationship_updates` 不得包含自己/非在场角色；`triggered_opportunity_id` 必须属于本场隐藏机缘
-- [x] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_referee_history` 并传入本场参与者 `character_status`；选角使用 `format_pick_history`；复盘/蜕变复用 `format_visible_history`
+- [x] 落实 ContextBuilder 上下文契约：角色演戏传入 `known_names`；裁判使用 `format_referee_history` 并传入本场参与者 `character_updates`（状态 + 随身物品）；选角使用 `format_pick_history`；复盘/蜕变复用 `format_visible_history`
 - [x] 用 FastAPI lifespan 管理 `LLMGateway` 的 `AsyncOpenAI` 生命周期并在关闭时 `aclose()`（Review 2 R-4）
 - [x] 挂载全部 REST / SSE 路由
 - **验收标准（DoD）**：通过脚本或 `curl` 完整跑通“落日残碑”秘境 3 轮演戏 + 1 次天道注入 + 1 次喊卡结算 + 1 次 30 天快进，本地 JSON 状态变更准确无损坏。
@@ -75,10 +75,18 @@
 - [x] **单条关系删除**：`CharacterPatch.relationship_removals` + X 光保存，支持只删除指定关系而不清空整个关系网
 - [x] **busy 时禁用刷新与作家室**：推演 / 结算 / 注入 / 快进期间禁止重新读取存档与打开作家室，避免读半提交状态或并发长请求
 - [x] **文档一致性**：README 重置流程、测试基线、DUNGEON 人数、422/409 提示、目录结构与 `.gitignore` 同步更新
-- [ ] **副本倒计时语义**：场景内 `ticking_clocks` 不流逝、归零不触发事件；V1 暂不处理，记录于 `docs/open_questions.md`
+- [ ] **副本倒计时语义**：`ticking_clocks` 随宏观快进推进，归零不触发事件；场景内逐轮推演不自动流逝。V1 暂不处理，记录于 `docs/open_questions.md`
 - [ ] **快照保留策略**：`snapshots/` 无限增长；记录于 `docs/open_questions.md`
 - **验收标准（DoD）**：`pytest`、`ruff`、`mypy`、`npm run build` 全部通过；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）以固定基线跑通；`backend/data/` 不被测试污染。
 - **完成记录（2026-12-05）**：后端 `pytest` **202 passed**；`ruff check app tests scripts` 与 `mypy` 通过；`npm run build` 通过；`demo_flow`、`demo_http_flow`、`playtest --offline` 均以固定基线跑通。新增 `docs/open_questions.md` 记录倒计时语义、快照增长、断线幂等、世界编辑器 last-write-wins 等后续决策项。
+
+### 领域模型职责重构（2026-12-05）
+- [x] **慢 / 中 / 快变量分层**：`world.json` 只保留 `meta`、`world_rules`、宏观 `clock` 与 `macro_state`（势力格局 + 公开传闻）；角色新增 `inventory` 接管随身物品；`scene.json` 接管 `hidden_truth`、`secret_keywords`、`local_state` 与 `ticking_clocks`
+- [x] **裁判 Diff 分域**：`state_diff` 改为 `scene_local_state` / `ticking_clocks` / `character_updates`（含 `inventory_add` / `inventory_remove`）/ `new_public_rumors`；物品只能从玩家真实持有中移除，倒计时只能调整本场已有 ID
+- [x] **信息隔离**：角色上下文绝不注入 `scene.hidden_truth` / `hidden_opportunities` / `secret_keywords`；`inventory` 置于动态置底 User 层，避免破坏 Prompt Caching；新增 `pytest` 断言 `scene.hidden_truth` 不出现在渲染后的角色上下文
+- [x] **前端适配**：开台弹窗补齐隐藏真相、秘密关键词、局部布景、本场倒计时与「落日残碑」快捷配置；X 光面板支持 `inventory` 增删改；世界面板改为规则 / 宏观时钟 / 势力 / 公开传闻；舞台顶部展示场景倒计时
+- [x] **代码审查修复**：补齐 `CharacterPatch.inventory`（X 光保存不再 422）；inventory 改为换行分隔，避免物品名中的逗号被拆碎；公开传闻 allowlist 改用「旧传闻 + 已广播触发/揭示」，阻止未公开机缘名自我授权；广播 `referee_result` 增加私密事件正文检查；`local_state` / `ticking_clocks` 移入置底动态消息以保护前缀缓存；旧存档校验失败时给出重置提示
+- [x] **验收**：`pytest -v` **214 passed**；`ruff check app tests scripts`、`mypy` 零报错；`npm run build` 通过
 
 ### 🚫 V1.0 明确不做（Out of Scope）
 - ❌ 任何数据库（SQLite / Postgres / Redis / Vector DB）

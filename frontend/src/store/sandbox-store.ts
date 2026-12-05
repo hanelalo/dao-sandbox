@@ -284,18 +284,20 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
           )
         : null
       const stillCurrent = state.currentSceneId === payload.scene.scene_id
-      // turn_done 不带 world；裁判的 key_items Diff 需要在前端同步，避免世界设定编辑器读到旧值。
-      const keyItems = payload.event.state_diff.key_items
+      // turn_done 不带 world；裁判认定的大事件传闻需要同步进天下公告板。
+      const newRumors = payload.event.state_diff.new_public_rumors
       const world =
-        state.world && Object.keys(keyItems).length > 0
+        state.world && newRumors.length > 0
           ? {
               ...state.world,
-              dynamic_state: {
-                ...state.world.dynamic_state,
-                key_items: {
-                  ...state.world.dynamic_state.key_items,
-                  ...keyItems,
-                },
+              macro_state: {
+                ...state.world.macro_state,
+                public_rumors: Array.from(
+                  new Set([
+                    ...state.world.macro_state.public_rumors,
+                    ...newRumors,
+                  ]),
+                ),
               },
             }
           : state.world

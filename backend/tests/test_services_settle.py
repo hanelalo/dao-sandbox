@@ -129,7 +129,7 @@ async def test_settle_applies_reflection_and_generates_proposals(
     lin_before = temp_state.load_character("char_lin")
     zhao_before = temp_state.load_character("char_zhao")
     su_before = temp_state.load_character("char_su")
-    rumors_before = list(temp_state.load_world().dynamic_state.public_rumors)
+    rumors_before = list(temp_state.load_world().macro_state.public_rumors)
     services, gateway = _services(temp_state, _handlers())
 
     result = await services.settle.settle(
@@ -166,7 +166,7 @@ async def test_settle_applies_reflection_and_generates_proposals(
     assert su.evolving_profile == su_before.evolving_profile
 
     # 余波传闻等待用户确认后 PATCH /api/world，settle 不直接广播。
-    assert temp_state.load_world().dynamic_state.public_rumors == rumors_before
+    assert temp_state.load_world().macro_state.public_rumors == rumors_before
 
     assert all(call.tier == "fast" for call in gateway.calls_for(ReflectionOutput))
     assert all(
@@ -358,7 +358,9 @@ async def test_reflection_prompt_blocks_leaked_secret(
 
 async def test_daily_output_blocks_secret(
     temp_state: StateManager,
+    scene: Scene,
 ) -> None:
+    temp_state.save_scene(scene)
     services, gateway = _services(
         temp_state,
         {
@@ -435,7 +437,7 @@ async def test_settle_allows_globally_public_opportunity_name(
     scene: Scene,
 ) -> None:
     world = temp_state.load_world()
-    world.dynamic_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
     temp_state.save_world(world)
     _save_scene(temp_state, scene)
     services, _ = _services(temp_state, _handlers())
@@ -526,7 +528,7 @@ async def test_aftermath_filters_duplicate_rumors(
     _save_scene(temp_state, scene)
     existing = "秘境石室传出剑意余波，散修与青云宗弟子对峙。"
     world = temp_state.load_world()
-    world.dynamic_state.public_rumors.append(existing)
+    world.macro_state.public_rumors.append(existing)
     temp_state.save_world(world)
     services, _ = _services(temp_state, _handlers())
 

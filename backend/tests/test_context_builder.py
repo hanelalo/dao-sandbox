@@ -53,7 +53,7 @@ def test_lin_cannot_see_hidden_truth_or_others_thoughts(
     joined = _joined(messages)
 
     assert "养蛊场" not in joined
-    assert world.objective_world.hidden_truth not in joined
+    assert scene.hidden_truth not in joined
     assert "赵无极的秘密心里话" not in joined
     assert "苏晚只对空气说的秘密" not in joined
 
@@ -140,7 +140,7 @@ def test_hidden_truth_guard_blocks_poisoned_private_memory(
     scene: Scene,
 ) -> None:
     poisoned = characters["char_lin"].model_copy(deep=True)
-    poisoned.private_memory.append(world.objective_world.hidden_truth)
+    poisoned.private_memory.append(scene.hidden_truth)
 
     with pytest.raises(ContextIsolationError, match="hidden_truth"):
         context_builder.build_character_messages(world, poisoned, scene)
@@ -247,6 +247,7 @@ def test_status_clock_rumors_participants_and_names_are_injected(
     injured = characters["char_lin"].model_copy(deep=True)
     injured.status.hp = "轻伤"
     injured.status.debuffs = ["左臂剑伤"]
+    injured.inventory = ["半块干粮"]
 
     messages = context_builder.build_character_messages(
         world,
@@ -263,11 +264,15 @@ def test_status_clock_rumors_participants_and_names_are_injected(
     assert "赵无极（char_zhao）" in joined
     assert "轻伤" in messages[-1]["content"]
     assert "左臂剑伤" in messages[-1]["content"]
-
-    # 明确只注入公开字段：key_items 中的秘密描述不得进入角色 Prompt。
-    assert "玉瓶（带毒筑基丹）" not in joined
+    # 随身物品属于动态置底状态层，且只注入自己的物品。
+    assert "半块干粮" in messages[-1]["content"]
     assert "青云宗护身玉佩" not in joined
+
+    # 场景隐藏真相与局部布景之外的秘密绝不进入角色上下文。
+    assert scene.hidden_truth not in joined
+    assert "玉瓶（带毒筑基丹）" not in joined
     assert "藏在苏晚袖口暗袋中" not in joined
+    assert "石台中央的玉瓶（筑基丹）" in joined
 
 
 def test_hidden_truth_subclause_in_system_is_blocked(
@@ -475,7 +480,7 @@ def test_public_rumor_secret_keyword_is_not_implicitly_allowed(
     scene: Scene,
 ) -> None:
     poisoned_world = world.model_copy(deep=True)
-    poisoned_world.dynamic_state.public_rumors.append("石室其实是养蛊场。")
+    poisoned_world.macro_state.public_rumors.append("石室其实是养蛊场。")
 
     with pytest.raises(ContextIsolationError, match="场景设定"):
         context_builder.build_character_messages(
@@ -492,7 +497,7 @@ def test_public_rumor_opportunity_name_is_allowed(
     scene: Scene,
 ) -> None:
     public_world = world.model_copy(deep=True)
-    public_world.dynamic_state.public_rumors.append("有人看见残缺剑意石碑。")
+    public_world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
 
     messages = context_builder.build_character_messages(
         public_world,
@@ -575,14 +580,13 @@ def test_allowlist_does_not_globally_allow_secret_keyword_substrings(
     context_builder: ContextBuilder,
     world: World,
 ) -> None:
-    custom_world = world.model_copy(deep=True)
-    custom_world.objective_world.secret_keywords = ["传送阵"]
     custom_scene = Scene(
         scene_id="scene_secret",
         mode="NORMAL",
         location="秘境石室",
         participants=["char_lin"],
         initial_conflict="角落有一座古怪的阵法。",
+        secret_keywords=["传送阵"],
         hidden_opportunities=[
             HiddenOpportunity(
                 id="opp_1",
@@ -610,14 +614,14 @@ def test_allowlist_does_not_globally_allow_secret_keyword_substrings(
     with pytest.raises(ContextIsolationError, match="传送阵"):
         context_builder.assert_text_safe(
             "传送阵",
-            custom_world,
+            world,
             custom_scene,
             allowed_phrases=allowed,
         )
 
     context_builder.assert_text_safe(
         "开启传送阵离开",
-        custom_world,
+        world,
         custom_scene,
         allowed_phrases=allowed,
     )

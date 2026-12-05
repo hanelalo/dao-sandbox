@@ -11,7 +11,7 @@ from app.core.context_builder import ContextBuilder
 from app.core.state_manager import StateManager
 from app.schemas.character import Character
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
-from app.schemas.world import World
+from app.schemas.world import TickingClock, World
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # 测试与离线脚本使用固定的初始剧本基线，绝不读取运行时的 backend/data/。
@@ -73,6 +73,24 @@ def scene() -> Scene:
             "石室中央石台上放着一只玉瓶，三人同时抵达，门口正在缓慢渗入毒瘴。"
         ),
         override_rules="秘境内传音符失效；灵力消耗加倍。",
+        hidden_truth=(
+            "落日秘境并非善意传承，而是上古剑修设下的养蛊场："
+            "1. 石室中央的【筑基丹】表面涂有无色慢性散功毒，服用后会灵力紊乱；"
+            "2. 秘境出口的传送阵最多只能承受两人重量，第三人强行踏入会导致阵法崩毁；"
+            "3. 真正的无害机缘藏在石室角落那块不起眼的焦黑石碑里。"
+        ),
+        secret_keywords=["养蛊场", "散功毒", "传送阵"],
+        local_state={
+            "环境": "石室大门正在缓慢渗入毒瘴，北侧通道已被落石封死。",
+            "场上物件": ["石台中央的玉瓶（筑基丹）", "西北角落的焦黑残碑"],
+        },
+        ticking_clocks=[
+            TickingClock(
+                id="clk_realm_collapse",
+                name="落日秘境毒瘴合拢、彻底崩塌",
+                remaining_hours=72,
+            )
+        ],
         hidden_opportunities=[
             HiddenOpportunity(
                 id="opp_1",

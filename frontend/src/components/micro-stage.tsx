@@ -32,7 +32,6 @@ interface MicroStageProps {
 
 export function MicroStage({ onRetry }: MicroStageProps) {
   const scene = useSandboxStore(selectCurrentScene)
-  const world = useSandboxStore((state) => state.world)
   const characters = useSandboxStore((state) => state.characters)
   const showThoughts = useSandboxStore((state) => state.showThoughts)
   const toggleThoughts = useSandboxStore((state) => state.toggleThoughts)
@@ -163,9 +162,9 @@ export function MicroStage({ onRetry }: MicroStageProps) {
           {scene.initial_conflict}
         </p>
 
-        {(world?.clock.ticking_clocks.length ?? 0) > 0 ? (
+        {scene.ticking_clocks.length > 0 ? (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {world?.clock.ticking_clocks.map((clock) => {
+            {scene.ticking_clocks.map((clock) => {
               const urgency = urgencyLevel(clock.remaining_hours)
               return (
                 <Badge
@@ -190,11 +189,14 @@ export function MicroStage({ onRetry }: MicroStageProps) {
           </div>
         ) : null}
 
-        {scene.override_rules || scene.hidden_opportunities.length > 0 ? (
+        {scene.override_rules ||
+        scene.hidden_truth ||
+        scene.hidden_opportunities.length > 0 ||
+        Object.keys(scene.local_state).length > 0 ? (
           <details className="group mt-2">
             <summary className="flex w-fit cursor-pointer items-center gap-1 text-[9.5px] uppercase tracking-[0.22em] text-muted-foreground/45 transition-colors hover:text-gold/70">
               <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
-              副本覆写 · 隐藏机缘（仅天道可见）
+              副本布景 · 隐藏真相 · 机缘（仅天道可见）
             </summary>
             <div className="mt-2 grid gap-2 rounded-sm border border-border/60 bg-ink-900/60 p-3 md:grid-cols-2">
               <div>
@@ -205,7 +207,38 @@ export function MicroStage({ onRetry }: MicroStageProps) {
                   {scene.override_rules ?? '无特殊覆写'}
                 </p>
               </div>
-              <div className="space-y-1.5">
+              <div>
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                  本场局部环境 / 场上物件
+                </div>
+                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-muted-foreground/70">
+                  {Object.keys(scene.local_state).length === 0
+                    ? '暂无局部布景'
+                    : JSON.stringify(scene.local_state, null, 2)}
+                </pre>
+              </div>
+              <div className="md:col-span-2">
+                <div className="text-[9px] uppercase tracking-[0.2em] text-[hsl(var(--cinnabar-bright))]">
+                  本场隐藏真相 · 绝不进入角色上下文
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground/70">
+                  {scene.hidden_truth ?? '本场无额外隐藏真相'}
+                </p>
+                {scene.secret_keywords.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {scene.secret_keywords.map((word) => (
+                      <Badge
+                        key={word}
+                        variant="cinnabar"
+                        className="normal-case tracking-normal"
+                      >
+                        {word}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
                 <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
                   隐藏机缘
                 </div>

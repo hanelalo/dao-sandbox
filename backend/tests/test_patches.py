@@ -7,21 +7,33 @@ from app.schemas.character import Character
 from app.schemas.world import World
 
 
-def test_world_patch_empty_key_items_clears_only_that_dict(
+def test_world_patch_empty_factions_clears_only_that_dict(
     world: World,
 ) -> None:
     patch = WorldPatch.model_validate(
-        {"dynamic_state": {"key_items": {}}}
+        {"macro_state": {"factions": {}}}
     )
 
     updated = patch.apply(world)
 
-    assert updated.dynamic_state.key_items == {}
-    assert updated.dynamic_state.locations == world.dynamic_state.locations
+    assert updated.macro_state.factions == {}
     assert (
-        updated.dynamic_state.public_rumors
-        == world.dynamic_state.public_rumors
+        updated.macro_state.public_rumors
+        == world.macro_state.public_rumors
     )
+    assert updated.world_rules == world.world_rules
+    assert updated.clock == world.clock
+
+
+def test_world_patch_updates_world_rules_without_clearing_macro_state(
+    world: World,
+) -> None:
+    patch = WorldPatch.model_validate({"world_rules": "新的世界硬规则。"})
+
+    updated = patch.apply(world)
+
+    assert updated.world_rules == "新的世界硬规则。"
+    assert updated.macro_state == world.macro_state
 
 
 def test_character_patch_empty_relationships_clears_only_that_field(

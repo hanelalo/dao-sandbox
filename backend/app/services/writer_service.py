@@ -71,6 +71,11 @@ class WriterService:
                 self._scene_block(world, scene, pov_character)
                 for scene in scenes
             )
+            hidden_truth_phrases = [
+                phrase
+                for scene in scenes
+                for phrase in self._context.scene_hidden_truth_phrases(scene)
+            ]
         prompt = self._context.render(
             "writer_render.j2",
             tone=world.meta.tone,
@@ -83,6 +88,7 @@ class WriterService:
             prompt,
             world,
             allowed_phrases=reveal_phrases,
+            extra_secret_phrases=hidden_truth_phrases,
             location="作家 Prompt",
         )
         result = await self._gateway.complete_structured(
@@ -96,12 +102,14 @@ class WriterService:
             result.title,
             world,
             allowed_phrases=reveal_phrases,
+            extra_secret_phrases=hidden_truth_phrases,
             location="作家标题",
         )
         self._context.assert_text_safe(
             result.markdown,
             world,
             allowed_phrases=reveal_phrases,
+            extra_secret_phrases=hidden_truth_phrases,
             location="作家正文",
         )
 
@@ -169,6 +177,9 @@ class WriterService:
                 block,
                 world,
                 allowed_phrases=self._context.revealed_event_phrases(scene),
+                extra_secret_phrases=self._context.scene_hidden_truth_phrases(
+                    scene
+                ),
                 location=f"场景 {scene.scene_id} 的上帝视角素材",
             )
             return block
@@ -253,7 +264,7 @@ class WriterService:
             if own_notes:
                 lines.append(f"【你付出的代价】{'；'.join(own_notes)}")
         # 只有用户通过 PATCH /api/world 确认过的传闻才进入成文素材。
-        confirmed = set(world.dynamic_state.public_rumors)
+        confirmed = set(world.macro_state.public_rumors)
         rumors = [
             rumor
             for rumor in aftermath.public_rumors

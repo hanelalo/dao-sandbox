@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import Field, model_validator
 
 from app.schemas.character import EvolvingProfile, Progression
 from app.schemas.common import (
     CHARACTER_ID_RE,
     CharacterId,
+    ClockId,
     NonEmptyStr,
     OpportunityId,
     StrictModel,
@@ -31,21 +34,49 @@ class CharacterActionOutput(StrictModel):
     speech: TrimmedStr = ""
 
 
-class CharacterStatusChange(StrictModel):
+class CharacterStateUpdate(StrictModel):
+    """裁判对单个在场角色的客观变更：状态 + 随身物品增减。"""
+
     hp: NonEmptyStr | None = None
     alive: bool | None = None
     debuffs: list[NonEmptyStr] | None = None
+    inventory_add: list[NonEmptyStr] = Field(default_factory=list)
+    inventory_remove: list[NonEmptyStr] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _inventory_changes_do_not_overlap(self) -> CharacterStateUpdate:
+        overlap = set(self.inventory_add) & set(self.inventory_remove)
+        if overlap:
+            raise ValueError(
+                f"inventory_add 与 inventory_remove 不得包含同一物品：{sorted(overlap)}"
+            )
+        return self
 
 
 class RefereeStateDiff(StrictModel):
-    """裁判允许提交的客观状态变更；不存在字段一律拒绝。"""
+    """裁判允许提交的客观状态变更；不存在字段一律拒绝。
 
-    key_items: dict[str, NonEmptyStr] = Field(default_factory=dict)
-    character_status: dict[str, CharacterStatusChange] = Field(default_factory=dict)
+    作用域严格区分：
+    - `scene_local_state` / `ticking_clocks`：只改当前场景，随场景封存；
+    - `character_updates`：只改在场角色的状态与随身物品；
+    - `new_public_rumors`：仅当发生轰动外界的大事时，才写入天下公告板。
+    """
+
+    scene_local_state: dict[str, Any] = Field(default_factory=dict)
+    ticking_clocks: dict[ClockId, int] = Field(default_factory=dict)
+    character_updates: dict[str, CharacterStateUpdate] = Field(default_factory=dict)
+    new_public_rumors: list[NonEmptyStr] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _validate_status_keys(self) -> RefereeStateDiff:
-        _validate_character_id_keys(self.character_status, "character_status")
+    def _validate_state_diff(self) -> RefereeStateDiff:
+        _validate_character_id_keys(self.character_updates, "character_updates")
+        for clock_id, remaining_hours in self.ticking_clocks.items():
+            if remaining_hours < 0:
+                raise ValueError(
+                    f"ticking_clocks[{clock_id}] 的剩余小时数不能为负"
+                )
+        if len(self.new_public_rumors) != len(set(self.new_public_rumors)):
+            raise ValueError("new_public_rumors 中存在重复传闻")
         return self
 
 

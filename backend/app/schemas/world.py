@@ -1,8 +1,17 @@
-"""世界状态 Schema。"""
+"""世界状态 Schema：贯穿全作的慢变量（世界宪法 + 天下公告板）。
+
+`World` 只承载跨场景长期有效的全局设定：
+- `meta`：标题、基调、主题；
+- `world_rules`：世界常识与硬规则；
+- `clock`：宏观天数时钟；
+- `macro_state`：大势力格局与全天下公开传闻。
+
+局部秘密、副本布景、倒计时与场上物件属于 `Scene`，不进入本模型。
+"""
 
 from __future__ import annotations
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from app.schemas.common import ClockId, NonEmptyStr, StrictModel, TrimmedStr
 
@@ -14,6 +23,8 @@ class WorldMeta(StrictModel):
 
 
 class TickingClock(StrictModel):
+    """只在所属场景 / 副本内生效的倒计时。"""
+
     id: ClockId
     name: NonEmptyStr
     remaining_hours: int = Field(ge=0)
@@ -22,32 +33,17 @@ class TickingClock(StrictModel):
 class WorldClock(StrictModel):
     current_day: int = Field(ge=1)
     time_desc: NonEmptyStr
-    ticking_clocks: list[TickingClock] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _unique_clock_ids(self) -> WorldClock:
-        clock_ids = [clock.id for clock in self.ticking_clocks]
-        if len(clock_ids) != len(set(clock_ids)):
-            raise ValueError("ticking_clocks 中存在重复的 id")
-        return self
 
 
-class ObjectiveWorld(StrictModel):
-    static_rules: NonEmptyStr
-    hidden_truth: NonEmptyStr
-    # 从 hidden_truth 中提炼的短关键词（如“养蛊场”）。完整子句检查无法拦截
-    # 模型复述的短片段，因此由作者显式维护这些不可公开的禁词。
-    secret_keywords: list[NonEmptyStr] = Field(default_factory=list)
+class MacroState(StrictModel):
+    """天下公告板：大势力格局与已经传遍天下的公开传闻。"""
 
-
-class DynamicState(StrictModel):
-    locations: dict[str, NonEmptyStr] = Field(default_factory=dict)
-    key_items: dict[str, NonEmptyStr] = Field(default_factory=dict)
+    factions: dict[str, NonEmptyStr] = Field(default_factory=dict)
     public_rumors: list[TrimmedStr] = Field(default_factory=list)
 
 
 class World(StrictModel):
     meta: WorldMeta
-    objective_world: ObjectiveWorld
+    world_rules: NonEmptyStr
     clock: WorldClock
-    dynamic_state: DynamicState
+    macro_state: MacroState

@@ -23,26 +23,19 @@ export interface TickingClock {
 export interface WorldClock {
   current_day: number
   time_desc: string
-  ticking_clocks: TickingClock[]
 }
 
-export interface ObjectiveWorld {
-  static_rules: string
-  hidden_truth: string
-  secret_keywords: string[]
-}
-
-export interface DynamicState {
-  locations: Record<string, string>
-  key_items: Record<string, string>
+/** 天下公告板：慢变量，只保留大势力格局与全天下公开传闻。 */
+export interface MacroState {
+  factions: Record<string, string>
   public_rumors: string[]
 }
 
 export interface World {
   meta: WorldMeta
-  objective_world: ObjectiveWorld
+  world_rules: string
   clock: WorldClock
-  dynamic_state: DynamicState
+  macro_state: MacroState
 }
 
 export interface CharacterStatus {
@@ -89,6 +82,8 @@ export interface Character {
   id: string
   location: string
   status: CharacterStatus
+  /** 随身物品与保命底牌：场内容易消耗、拾取或易主。 */
+  inventory: string[]
   immutable_core: ImmutableCore
   evolving_profile: EvolvingProfile
   progression: Progression
@@ -105,15 +100,20 @@ export interface HiddenOpportunity {
   reward: string
 }
 
-export interface CharacterStatusChange {
+export interface CharacterStateUpdate {
   hp?: string | null
   alive?: boolean | null
   debuffs?: string[] | null
+  inventory_add?: string[]
+  inventory_remove?: string[]
 }
 
+/** 裁判 Diff：场景局部状态 → 场景，角色状态/物品 → 角色，大事件 → 天下公告板。 */
 export interface RefereeStateDiff {
-  key_items: Record<string, string>
-  character_status: Record<string, CharacterStatusChange>
+  scene_local_state: Record<string, unknown>
+  ticking_clocks: Record<string, number>
+  character_updates: Record<string, CharacterStateUpdate>
+  new_public_rumors: string[]
 }
 
 export interface SceneEvent {
@@ -150,6 +150,14 @@ export interface Scene {
   participants: string[]
   initial_conflict: string
   override_rules: string | null
+  /** 本场 / 副本专属隐藏真相：仅裁判与天道可见。 */
+  hidden_truth: string | null
+  /** 隔离安检用短关键词，不注入任何角色 Prompt。 */
+  secret_keywords: string[]
+  /** 本场局部环境与场上无主物件。 */
+  local_state: Record<string, unknown>
+  /** 仅在当前场景生效的副本倒计时。 */
+  ticking_clocks: TickingClock[]
   hidden_opportunities: HiddenOpportunity[]
   events: SceneEvent[]
   aftermath: AftermathOutput | null
@@ -218,6 +226,8 @@ export interface TimeskipPayload {
   timeline_entry: TimelineEntry
   world: World
   characters: Character[]
+  /** 快进会推进当前 ACTIVE 场景的 ticking_clocks。 */
+  scenes: Scene[]
 }
 
 export interface WriterPayload {
@@ -234,6 +244,10 @@ export interface CreateSceneRequest {
   participants: string[]
   initial_conflict: string
   override_rules?: string | null
+  hidden_truth?: string | null
+  secret_keywords?: string[]
+  local_state?: Record<string, unknown>
+  ticking_clocks?: TickingClock[]
   hidden_opportunities?: HiddenOpportunity[]
 }
 
@@ -248,17 +262,18 @@ export interface SettleRequest {
 }
 
 export interface WorldPatch {
-  // 后端 WorldPatch 对 meta / objective_world / clock 使用完整子模型；
-  // dynamic_state 的子字段都有默认值，因此允许局部提交（如只改传闻）。
+  // 后端 WorldPatch 对 meta / clock 使用完整子模型；
+  // macro_state 的子字段都有默认值，因此允许局部提交（如只改传闻）。
   meta?: WorldMeta
-  objective_world?: ObjectiveWorld
+  world_rules?: string
   clock?: WorldClock
-  dynamic_state?: Partial<DynamicState>
+  macro_state?: Partial<MacroState>
 }
 
 export interface CharacterPatch {
   location?: string
   status?: CharacterStatus
+  inventory?: string[]
   immutable_core?: ImmutableCore
   evolving_profile?: EvolvingProfile
   progression?: Progression

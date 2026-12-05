@@ -32,8 +32,8 @@ from app.schemas.common import (
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
 from app.schemas.timeline import Timeline, TimelineEntry
 from app.schemas.world import (
-    DynamicState,
-    ObjectiveWorld,
+    MacroState,
+    TickingClock,
     World,
     WorldClock,
     WorldMeta,
@@ -49,7 +49,7 @@ def _deep_merge(base: Any, patch: Any) -> Any:
     """
     if isinstance(base, dict) and isinstance(patch, dict):
         if not patch:
-            # 显式提交 {} 表示清空该嵌套字典（如 key_items / relationships）。
+            # 显式提交 {} 表示清空该嵌套字典（如 factions / relationships）。
             return {}
         merged = dict(base)
         for key, value in patch.items():
@@ -72,9 +72,9 @@ class WorldPatch(StrictModel):
     """天道手动微调世界；仅覆盖显式提供的字段。"""
 
     meta: WorldMeta | None = None
-    objective_world: ObjectiveWorld | None = None
+    world_rules: NonEmptyStr | None = None
     clock: WorldClock | None = None
-    dynamic_state: DynamicState | None = None
+    macro_state: MacroState | None = None
 
     def apply(self, world: World) -> World:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
@@ -90,6 +90,7 @@ class CharacterPatch(StrictModel):
 
     location: NonEmptyStr | None = None
     status: CharacterStatus | None = None
+    inventory: list[NonEmptyStr] | None = None
     immutable_core: ImmutableCore | None = None
     evolving_profile: EvolvingProfile | None = None
     progression: Progression | None = None
@@ -120,6 +121,10 @@ class CreateSceneRequest(StrictModel):
     participants: list[CharacterId] = Field(min_length=1)
     initial_conflict: NonEmptyStr
     override_rules: TrimmedStr | None = None
+    hidden_truth: NonEmptyStr | None = None
+    secret_keywords: list[NonEmptyStr] = Field(default_factory=list)
+    local_state: dict[str, Any] = Field(default_factory=dict)
+    ticking_clocks: list[TickingClock] = Field(default_factory=list)
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -127,6 +132,9 @@ class CreateSceneRequest(StrictModel):
         # 余韵小剧场允许 1 人 NORMAL；副本至少 2 人。
         if self.mode == "DUNGEON" and len(self.participants) < 2:
             raise ValueError("副本模式至少需要 2 名参与者")
+        clock_ids = [clock.id for clock in self.ticking_clocks]
+        if len(clock_ids) != len(set(clock_ids)):
+            raise ValueError("ticking_clocks 中存在重复的 id")
         return self
 
     def to_scene(self, scene_id: str) -> Scene:
@@ -137,6 +145,10 @@ class CreateSceneRequest(StrictModel):
             participants=self.participants,
             initial_conflict=self.initial_conflict,
             override_rules=self.override_rules,
+            hidden_truth=self.hidden_truth,
+            secret_keywords=self.secret_keywords,
+            local_state=self.local_state,
+            ticking_clocks=self.ticking_clocks,
             hidden_opportunities=self.hidden_opportunities,
         )
 
@@ -188,6 +200,8 @@ class TimeskipPayload(StrictModel):
     timeline_entry: TimelineEntry
     world: World
     characters: list[Character]
+    # 快进会推进当前 ACTIVE 场景的 ticking_clocks，前端据此同步舞台倒计时。
+    scenes: list[Scene] = Field(default_factory=list)
 
 
 class WriterPayload(StrictModel):

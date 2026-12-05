@@ -11,13 +11,14 @@ from app.core.context_builder import ContextIsolationError
 from app.core.state_manager import StateManager
 from app.schemas.agent_io import (
     CharacterActionOutput,
-    CharacterStatusChange,
+    CharacterStateUpdate,
     PickActorOutput,
     RefereeOutput,
     RefereeStateDiff,
 )
 from app.schemas.api import CreateSceneRequest
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent
+from app.schemas.world import TickingClock
 from app.services.errors import InvalidOperationError
 from app.services.guards import apply_referee_state_diff
 from app.services.runtime import Services, build_services
@@ -47,6 +48,22 @@ def _create_scene(
             participants=participants or ["char_lin", "char_zhao", "char_su"],
             initial_conflict="石室中央的玉瓶同时被三人盯上。",
             override_rules="秘境内传音符失效。",
+            hidden_truth=(
+                "落日秘境是上古剑修设下的养蛊场，"
+                "玉瓶中的筑基丹涂有无色慢性散功毒。"
+            ),
+            secret_keywords=["养蛊场", "散功毒"],
+            local_state={
+                "环境": "毒瘴正从门缝渗入石室。",
+                "场上物件": ["石台中央的玉瓶", "西北角落的焦黑残碑"],
+            },
+            ticking_clocks=[
+                TickingClock(
+                    id="clk_realm_collapse",
+                    name="落日秘境毒瘴合拢、彻底崩塌",
+                    remaining_hours=72,
+                )
+            ],
             hidden_opportunities=[
                 HiddenOpportunity(
                     id="opp_1",
@@ -86,9 +103,9 @@ async def test_forced_turn_emits_events_and_persists_diff(
             CharacterActionOutput: _action(),
             RefereeOutput: _referee(
                 state_diff=RefereeStateDiff(
-                    key_items={"玉瓶（带毒筑基丹）": "被林渊握在手中"},
-                    character_status={
-                        "char_lin": CharacterStatusChange(
+                    scene_local_state={"玉瓶（带毒筑基丹）": "被林渊握在手中"},
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
                             hp="轻伤",
                             debuffs=["左臂剑伤"],
                         )
@@ -126,8 +143,8 @@ async def test_forced_turn_emits_events_and_persists_diff(
     lin = temp_state.load_character("char_lin")
     assert lin.status.hp == "轻伤"
     assert lin.status.debuffs == ["左臂剑伤"]
-    world = temp_state.load_world()
-    assert world.dynamic_state.key_items["玉瓶（带毒筑基丹）"] == (
+    stored_scene = temp_state.load_scene(scene.scene_id)
+    assert stored_scene.local_state["玉瓶（带毒筑基丹）"] == (
         "被林渊握在手中"
     )
     assert temp_state.load_scene(scene.scene_id).events[0].actor_id == "char_lin"
@@ -248,8 +265,8 @@ async def test_state_diff_cannot_touch_non_participant(
             CharacterActionOutput: _action(),
             RefereeOutput: _referee(
                 state_diff=RefereeStateDiff(
-                    character_status={
-                        "char_su": CharacterStatusChange(hp="重伤")
+                    character_updates={
+                        "char_su": CharacterStateUpdate(hp="重伤")
                     }
                 )
             ),
@@ -382,8 +399,8 @@ async def test_state_diff_cannot_carry_hidden_opportunity_name(
             CharacterActionOutput: _action(),
             RefereeOutput: _referee(
                 state_diff=RefereeStateDiff(
-                    character_status={
-                        "char_lin": CharacterStatusChange(
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
                             debuffs=["残缺剑意石碑"]
                         )
                     }
@@ -409,7 +426,7 @@ async def test_state_diff_cannot_carry_secret_keyword_in_key_item(
             CharacterActionOutput: _action(),
             RefereeOutput: _referee(
                 state_diff=RefereeStateDiff(
-                    key_items={"线索": "这里其实是养蛊场。"}
+                    scene_local_state={"线索": "这里其实是养蛊场。"}
                 )
             ),
         },
@@ -433,8 +450,8 @@ async def test_triggered_opportunity_allows_name_in_state_diff(
             RefereeOutput: _referee(
                 triggered_opportunity_id="opp_1",
                 state_diff=RefereeStateDiff(
-                    character_status={
-                        "char_lin": CharacterStatusChange(
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
                             debuffs=["残缺剑意石碑"]
                         )
                     }
@@ -547,7 +564,7 @@ async def test_public_revealed_opportunity_name_does_not_block_new_scene(
     temp_state: StateManager,
 ) -> None:
     world = temp_state.load_world()
-    world.dynamic_state.public_rumors.append("有人看见残缺剑意石碑。")
+    world.macro_state.public_rumors.append("有人看见残缺剑意石碑。")
     temp_state.save_world(world)
     services, _ = _services(
         temp_state,
@@ -815,8 +832,8 @@ def test_state_diff_cannot_resurrect_dead_character(
             characters,
             scene,
             RefereeStateDiff(
-                character_status={
-                    "char_lin": CharacterStatusChange(alive=True)
+                character_updates={
+                    "char_lin": CharacterStateUpdate(alive=True)
                 }
             ),
         )
@@ -850,6 +867,201 @@ async def test_inject_broadcast_and_visible_to_validation(
             "不存在的角色。",
             visible_to=["char_ghost"],
         )
+
+
+async def test_referee_diff_applies_inventory_local_state_clocks_and_rumors(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                state_diff=RefereeStateDiff(
+                    scene_local_state={"石门": "毒瘴已封死"},
+                    ticking_clocks={"clk_realm_collapse": 48},
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
+                            inventory_add=["玉瓶（带毒筑基丹）"]
+                        ),
+                        "char_su": CharacterStateUpdate(
+                            inventory_remove=[
+                                "蚀骨粉（无色无味，接触伤口发作）"
+                            ]
+                        ),
+                    },
+                    new_public_rumors=["落日秘境深处传来崩塌声。"],
+                )
+            ),
+        },
+    )
+    scene = _create_scene(services)
+
+    await _collect(
+        services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+    )
+
+    stored_scene = temp_state.load_scene(scene.scene_id)
+    assert stored_scene.local_state["石门"] == "毒瘴已封死"
+    assert stored_scene.ticking_clocks[0].remaining_hours == 48
+    assert "玉瓶（带毒筑基丹）" in temp_state.load_character(
+        "char_lin"
+    ).inventory
+    assert "蚀骨粉（无色无味，接触伤口发作）" not in temp_state.load_character(
+        "char_su"
+    ).inventory
+    assert "落日秘境深处传来崩塌声。" in (
+        temp_state.load_world().macro_state.public_rumors
+    )
+
+
+async def test_referee_diff_cannot_remove_unheld_inventory(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                state_diff=RefereeStateDiff(
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
+                            inventory_remove=["从未见过的储物袋"]
+                        )
+                    }
+                )
+            ),
+        },
+    )
+    scene = _create_scene(services)
+
+    with pytest.raises(InvalidOperationError, match="未持有"):
+        await _collect(
+            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+        )
+    assert temp_state.load_scene(scene.scene_id).events == []
+
+
+async def test_referee_diff_cannot_touch_unknown_scene_clock(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                state_diff=RefereeStateDiff(
+                    ticking_clocks={"clk_missing": 10}
+                )
+            ),
+        },
+    )
+    scene = _create_scene(services)
+
+    with pytest.raises(InvalidOperationError, match="不存在的倒计时"):
+        await _collect(
+            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+        )
+    assert temp_state.load_scene(scene.scene_id).events == []
+
+
+async def test_referee_new_public_rumor_cannot_leak_hidden_truth(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                state_diff=RefereeStateDiff(
+                    new_public_rumors=["这里其实是上古剑修设下的养蛊场。"]
+                )
+            ),
+        },
+    )
+    scene = _create_scene(services)
+
+    with pytest.raises(ContextIsolationError, match="new_public_rumors"):
+        await _collect(
+            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+        )
+    assert temp_state.load_scene(scene.scene_id).events == []
+    assert not any(
+        "养蛊场" in rumor
+        for rumor in temp_state.load_world().macro_state.public_rumors
+    )
+
+
+async def test_referee_new_public_rumor_cannot_repeat_private_event(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                state_diff=RefereeStateDiff(
+                    new_public_rumors=["只有赵无极听见的密语"]
+                )
+            ),
+        },
+    )
+    scene = _create_scene(services)
+    scene.events.append(
+        SceneEvent(
+            turn=1,
+            type="CHARACTER_TURN",
+            actor_id="char_zhao",
+            actor_name="赵无极",
+            private_thought="不能让别人知道。",
+            action_intent="低声传音",
+            speech="只有赵无极听见的密语",
+            referee_result="赵无极以传音入密对某人说了一句话。",
+            visible_to=["char_zhao"],
+        )
+    )
+    temp_state.save_scene(scene)
+
+    with pytest.raises(ContextIsolationError, match="私密事件"):
+        await _collect(
+            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+        )
+    assert len(temp_state.load_scene(scene.scene_id).events) == 1
+
+
+async def test_referee_result_cannot_repeat_private_event(
+    temp_state: StateManager,
+) -> None:
+    services, _ = _services(
+        temp_state,
+        {
+            CharacterActionOutput: _action(),
+            RefereeOutput: _referee(
+                referee_result="只有赵无极听见的密语"
+            ),
+        },
+    )
+    scene = _create_scene(services)
+    scene.events.append(
+        SceneEvent(
+            turn=1,
+            type="CHARACTER_TURN",
+            actor_id="char_zhao",
+            actor_name="赵无极",
+            private_thought="不能让别人知道。",
+            action_intent="低声传音",
+            speech="只有赵无极听见的密语",
+            referee_result="赵无极以传音入密对某人说了一句话。",
+            visible_to=["char_zhao"],
+        )
+    )
+    temp_state.save_scene(scene)
+
+    with pytest.raises(ContextIsolationError, match="私密事件"):
+        await _collect(
+            services.stage.next_turn(scene.scene_id, forced_actor_id="char_lin")
+        )
+    assert len(temp_state.load_scene(scene.scene_id).events) == 1
 
 
 async def _collect(

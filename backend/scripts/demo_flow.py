@@ -24,7 +24,7 @@ from app.core.state_manager import StateManager
 from app.schemas.agent_io import (
     AftermathSummaryOutput,
     CharacterActionOutput,
-    CharacterStatusChange,
+    CharacterStateUpdate,
     DailyBriefOutput,
     EvolutionProposal,
     PickActorOutput,
@@ -35,6 +35,7 @@ from app.schemas.agent_io import (
 )
 from app.schemas.api import CreateSceneRequest
 from app.schemas.scene import HiddenOpportunity
+from app.schemas.world import TickingClock
 from app.services.runtime import build_services
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -134,24 +135,36 @@ class MockGateway:
                     "极淡的剑痕，林渊恰好看见了。"
                 ),
                 state_diff=RefereeStateDiff(
-                    character_status={
-                        "char_lin": CharacterStatusChange(
+                    scene_local_state={
+                        "焦黑残碑": "表面浮起一道极淡剑痕",
+                    },
+                    character_updates={
+                        "char_lin": CharacterStateUpdate(
                             hp="轻伤",
                             debuffs=["左臂剑伤"],
                         )
-                    }
+                    },
                 ),
                 triggered_opportunity_id="opp_1",
+            )
+        updates = {
+            "char_zhao": CharacterStateUpdate(
+                hp="轻伤",
+                debuffs=["蚀骨粉潜伏"],
+            )
+        }
+        if self.referee_calls == 3:
+            # 毒粉只有一撮：只在本轮消耗，重复调用不应再次移除。
+            updates["char_su"] = CharacterStateUpdate(
+                inventory_remove=[
+                    "蚀骨粉（无色无味，接触伤口发作）"
+                ]
             )
         return RefereeOutput(
             referee_result="苏晚指尖的毒粉无声散开，赵无极袖口沾上一点。",
             state_diff=RefereeStateDiff(
-                character_status={
-                    "char_zhao": CharacterStatusChange(
-                        hp="轻伤",
-                        debuffs=["蚀骨粉潜伏"],
-                    )
-                }
+                scene_local_state={"石门": "毒瘴已渗入半尺"},
+                character_updates=updates,
             ),
         )
 
@@ -255,6 +268,23 @@ async def run_demo(*, data_dir: Path, real: bool) -> int:
                     "石室中央玉瓶里是筑基丹，三人同时抵达，门口毒瘴正在合拢。"
                 ),
                 override_rules="秘境内传音符失效；灵力消耗加倍。",
+                hidden_truth=(
+                    "落日秘境是上古剑修设下的养蛊场："
+                    "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"
+                    "真正的机缘藏在焦黑残碑里。"
+                ),
+                secret_keywords=["养蛊场", "散功毒", "传送阵"],
+                local_state={
+                    "环境": "毒瘴正从门缝渗入石室。",
+                    "场上物件": ["石台中央的玉瓶", "西北角落的焦黑残碑"],
+                },
+                ticking_clocks=[
+                    TickingClock(
+                        id="clk_realm_collapse",
+                        name="落日秘境毒瘴合拢、彻底崩塌",
+                        remaining_hours=72,
+                    )
+                ],
                 hidden_opportunities=[
                     HiddenOpportunity(
                         id="opp_1",
@@ -328,7 +358,7 @@ def _verify(state: StateManager, scene_id: str) -> None:
     assert world.clock.current_day == 31
     # 余波传闻需等待用户确认后通过 PATCH /api/world 写入。
     assert scene.aftermath.public_rumors[0] not in (
-        world.dynamic_state.public_rumors
+        world.macro_state.public_rumors
     )
 
     for path in state.data_dir.rglob("*.json"):

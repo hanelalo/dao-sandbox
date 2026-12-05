@@ -6,6 +6,9 @@
     "alive": true,
     "debuffs": []
   },
+  "inventory": [
+    "蚀骨粉（无色无味，接触伤口发作）"
+  ],
   "immutable_core": {
     "name": "苏晚",
     "origin": "药商苏家庶女，家族产业被青云宗吞并，亲人死于清算，独自流落江湖",

@@ -60,10 +60,17 @@ def test_character_tail_renders_cognition_relationships_and_progression(
         rels=lin.relationships,
         prog=lin.progression,
         status=lin.status,
+        inventory=lin.inventory,
+        local_state_text="- 环境：毒瘴渗入",
+        ticking_clocks=[
+            {"name": "秘境崩塌", "remaining_hours": 72},
+        ],
         known_names={"char_zhao": "赵无极"},
     )
 
     assert "subjective_worldview" not in text
+    assert "毒瘴渗入" in text
+    assert "秘境崩塌（剩余 72 小时）" in text
     assert "宗门弟子都是吃人不吐骨头的伪君子" in text
     assert "赵无极（char_zhao）" in text
     assert "信任度 -40" in text
@@ -84,15 +91,29 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
     )
     text = context_builder.render(
         "referee_resolve.j2",
-        static_rules=world.objective_world.static_rules,
-        hidden_truth=world.objective_world.hidden_truth,
-        dynamic_state=world.dynamic_state.model_dump(mode="json"),
+        world_rules=world.world_rules,
+        hidden_truth="落日秘境是上古剑修设下的养蛊场。",
+        local_state={"玉瓶": "石台中央"},
+        ticking_clocks=[
+            {
+                "id": "clk_realm_collapse",
+                "name": "秘境崩塌",
+                "remaining_hours": 72,
+            }
+        ],
         hidden_opportunities=[opportunity.model_dump(mode="json")],
         triggered_opportunity_ids=["opp_0"],
         override_rules="秘境内传音符失效；灵力消耗加倍。",
         visible_history="林渊后退半步。",
-        character_status={
-            "char_lin": {"hp": "轻伤", "alive": True, "debuffs": ["左臂剑伤"]}
+        character_states={
+            "char_lin": {
+                "status": {
+                    "hp": "轻伤",
+                    "alive": True,
+                    "debuffs": ["左臂剑伤"],
+                },
+                "inventory": ["护身玉佩"],
+            }
         },
         actor_name="赵无极",
         actor_id="char_zhao",
@@ -104,8 +125,11 @@ def test_referee_prompt_sees_hidden_truth_and_opportunities(
     assert "opp_1" in text
     assert "赵无极" in text
     assert "拔剑斩向林渊" in text
-    assert "character_status" in text
+    assert '"inventory": [' in text
     assert "左臂剑伤" in text
+    assert "护身玉佩" in text
+    assert "玉瓶" in text
+    assert "clk_realm_collapse" in text
     assert "秘境内传音符失效" in text
     assert "本场已触发的机缘 ID" in text
     assert "opp_0" in text
@@ -124,6 +148,7 @@ def test_reflection_prompt_demands_cognitive_update_not_profile(
         cognitive=lin.cognitive_card,
         progression=lin.progression,
         status=lin.status,
+        inventory=lin.inventory,
         rels=lin.relationships,
         known_names={"char_zhao": "赵无极"},
     )

@@ -1,6 +1,6 @@
 import {
   ChevronRight,
-  MapPin,
+  Landmark,
   Plus,
   ScrollText,
   Settings2,
@@ -33,8 +33,8 @@ export function LeftPanel() {
   const busy =
     isGenerating || isSettling || isInjecting || isTimeskipping
 
-  const locations = Object.entries(world?.dynamic_state.locations ?? {})
-  const rumors = world?.dynamic_state.public_rumors ?? []
+  const factions = Object.entries(world?.macro_state.factions ?? {})
+  const rumors = world?.macro_state.public_rumors ?? []
   const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
 
   return (
@@ -49,7 +49,7 @@ export function LeftPanel() {
             size="icon-sm"
             onClick={() => setWorldConfigOpen(true)}
             disabled={busy}
-            title="世界设定（基调 / 真相 / 时钟 / 地点 / 物品 / 传闻）"
+            title="世界设定（基调 / 规则 / 时钟 / 势力 / 传闻）"
           >
             <Settings2 className="size-3.5" />
           </Button>
@@ -62,16 +62,28 @@ export function LeftPanel() {
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
         <section>
           <div className="mb-2 flex items-center gap-1.5 text-[11px] tracking-[0.16em] text-gold/80">
-            <MapPin className="size-3" />
-            界域
+            <ScrollText className="size-3" />
+            世界规则
+          </div>
+          <p className="line-clamp-4 rounded-sm border border-border/50 bg-white/[0.015] px-2 py-1.5 text-[10.5px] leading-relaxed text-muted-foreground/60">
+            {world?.world_rules ?? '尚未设定世界规则'}
+          </p>
+        </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <section>
+          <div className="mb-2 flex items-center gap-1.5 text-[11px] tracking-[0.16em] text-gold/80">
+            <Landmark className="size-3" />
+            势力格局
           </div>
           <div className="space-y-1">
-            {locations.length === 0 ? (
+            {factions.length === 0 ? (
               <p className="px-1 text-[11px] text-muted-foreground/50">
-                暂无界域记录
+                暂无势力记录
               </p>
             ) : (
-              locations.map(([name, desc]) => (
+              factions.map(([name, desc]) => (
                 <div
                   key={name}
                   className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-white/[0.02]"

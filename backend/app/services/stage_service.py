@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -212,7 +213,11 @@ class StageService:
                 scene, referee.triggered_opportunity_id
             )
             self._validate_referee_output(scene, world, action, referee)
-            updated_world, updated_characters = apply_referee_state_diff(
+            (
+                updated_world,
+                updated_characters,
+                updated_scene,
+            ) = apply_referee_state_diff(
                 world,
                 characters,
                 scene,
@@ -233,7 +238,7 @@ class StageService:
                 triggered_opportunity_id=referee.triggered_opportunity_id,
             )
             if referee.triggered_opportunity_id is not None:
-                opportunity = scene.opportunity(
+                opportunity = updated_scene.opportunity(
                     referee.triggered_opportunity_id
                 )
                 if opportunity is not None:
@@ -245,23 +250,23 @@ class StageService:
                                 opportunity.name
                             )
 
-            scene.events = [*scene.events, event]
+            updated_scene.events = [*updated_scene.events, event]
 
             # 角色、世界与场景作为单个事务落盘；进程中途崩溃会回滚到本轮之前。
             self._state.commit(
                 StateWrites(
                     world=updated_world,
                     characters=list(updated_characters.values()),
-                    scene=scene,
+                    scene=updated_scene,
                 )
             )
 
             payload = NextTurnPayload(
                 event=event,
-                scene=scene,
+                scene=updated_scene,
                 characters=[
                     updated_characters[character_id]
-                    for character_id in scene.participants
+                    for character_id in updated_scene.participants
                 ],
             )
             yield StageEvent("turn_done", payload.model_dump(mode="json"))
@@ -369,9 +374,13 @@ class StageService:
     ) -> RefereeOutput:
         prompt = self._context.render(
             "referee_resolve.j2",
-            static_rules=world.objective_world.static_rules,
-            hidden_truth=world.objective_world.hidden_truth,
-            dynamic_state=world.dynamic_state.model_dump(mode="json"),
+            world_rules=world.world_rules,
+            hidden_truth=scene.hidden_truth or "本场无额外隐藏真相。",
+            local_state=scene.local_state,
+            ticking_clocks=[
+                clock.model_dump(mode="json")
+                for clock in scene.ticking_clocks
+            ],
             hidden_opportunities=[
                 opportunity.model_dump(mode="json")
                 for opportunity in scene.hidden_opportunities
@@ -382,10 +391,13 @@ class StageService:
                 if event.triggered_opportunity_id is not None
             ],
             override_rules=scene.override_rules or "无",
-            character_status={
-                character_id: characters[character_id].status.model_dump(
-                    mode="json"
-                )
+            character_states={
+                character_id: {
+                    "status": characters[character_id].status.model_dump(
+                        mode="json"
+                    ),
+                    "inventory": list(characters[character_id].inventory),
+                }
                 for character_id in scene.participants
             },
             visible_history=self._context.format_referee_history(scene),
@@ -474,8 +486,16 @@ class StageService:
         forbidden = list(self._context.other_private_thoughts(scene))
         forbidden.append(action.thought)
 
+        # referee_result 会对全场广播；私密事件正文绝不能被裁判转述出来。
+        private_event_texts = self._context.private_event_texts(scene)
+        for private_text in private_event_texts:
+            if private_text in referee.referee_result:
+                raise ContextIsolationError(
+                    "裁判 referee_result 即将泄露私密事件"
+                )
+
         texts: list[tuple[str, str]] = [("referee_result", referee.referee_result)]
-        for character_id, change in referee.state_diff.character_status.items():
+        for character_id, change in referee.state_diff.character_updates.items():
             if change.hp is not None:
                 texts.append((f"{character_id}.hp", change.hp))
             if change.debuffs is not None:
@@ -483,9 +503,22 @@ class StageService:
                     (f"{character_id}.debuffs[{index}]", debuff)
                     for index, debuff in enumerate(change.debuffs)
                 )
-        for item_name, item_state in referee.state_diff.key_items.items():
-            texts.append(("key_items.key", item_name))
-            texts.append(("key_items.value", item_state))
+            texts.extend(
+                (f"{character_id}.inventory_add[{index}]", item)
+                for index, item in enumerate(change.inventory_add)
+            )
+            texts.extend(
+                (f"{character_id}.inventory_remove[{index}]", item)
+                for index, item in enumerate(change.inventory_remove)
+            )
+        for key, value in referee.state_diff.scene_local_state.items():
+            texts.append((f"scene_local_state.key[{key}]", key))
+            text = (
+                value
+                if isinstance(value, str)
+                else json.dumps(value, ensure_ascii=False, default=str)
+            )
+            texts.append((f"scene_local_state.value[{key}]", text))
 
         for label, text in texts:
             self._context.assert_text_safe(
@@ -496,6 +529,23 @@ class StageService:
                 forbidden_private_thoughts=forbidden,
                 location=f"裁判 {label}",
             )
+
+        for index, rumor in enumerate(referee.state_diff.new_public_rumors):
+            self._context.assert_text_safe(
+                rumor,
+                world,
+                scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"裁判 new_public_rumors[{index}]",
+            )
+            for private_text in private_event_texts:
+                if private_text in rumor or (
+                    len(rumor) >= 6 and rumor in private_text
+                ):
+                    raise ContextIsolationError(
+                        f"裁判 new_public_rumors[{index}] 即将泄露私密事件"
+                    )
 
     @staticmethod
     def _normalize_repeat_opportunity(

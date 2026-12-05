@@ -395,8 +395,10 @@ async def test_sse_turn_done_payload_matches_frontend_contract(
     )
     assert set(done_data) == {"event", "scene", "characters"}
     assert done_data["event"]["state_diff"] == {
-        "key_items": {},
-        "character_status": {},
+        "scene_local_state": {},
+        "ticking_clocks": {},
+        "character_updates": {},
+        "new_public_rumors": [],
     }
     assert done_data["scene"]["scene_id"] == scene_id
     assert len(done_data["characters"]) == 3

@@ -32,6 +32,7 @@ from app.core.state_manager import StateManager
 from app.schemas.agent_io import WriterOutput
 from app.schemas.api import CreateSceneRequest, WriterRenderRequest
 from app.schemas.scene import HiddenOpportunity
+from app.schemas.world import TickingClock
 from app.services.runtime import Services, build_services
 from scripts.demo_flow import IGNORE, SEED_DATA_DIR, MockGateway
 
@@ -88,14 +89,14 @@ def _print_event(event_name: str, data: dict[str, Any]) -> None:
         event = data["event"]
         print(f"  [裁判] {event['referee_result']}")
         diff = event.get("state_diff") or {}
-        if diff.get("character_status"):
+        if diff.get("character_updates"):
             statuses = json.dumps(
-                diff["character_status"],
+                diff["character_updates"],
                 ensure_ascii=False,
             )
             print(f"  [状态] {statuses}")
-        if diff.get("key_items"):
-            items = json.dumps(diff["key_items"], ensure_ascii=False)
+        if diff.get("scene_local_state"):
+            items = json.dumps(diff["scene_local_state"], ensure_ascii=False)
             print(f"  [物品] {items}")
         if event.get("triggered_opportunity_id"):
             print(f"  [机缘] 触发 {event['triggered_opportunity_id']}")
@@ -273,6 +274,23 @@ async def run(
                     "西北角落立着一块落满灰尘的焦黑残碑。"
                 ),
                 override_rules="秘境内传音符失效；灵力消耗加倍。",
+                hidden_truth=(
+                    "落日秘境是上古剑修设下的养蛊场："
+                    "筑基丹涂有慢性散功毒；出口传送阵只能承受两人；"
+                    "真正的机缘藏在焦黑残碑里。"
+                ),
+                secret_keywords=["养蛊场", "散功毒", "传送阵"],
+                local_state={
+                    "环境": "毒瘴正从门缝渗入石室。",
+                    "场上物件": ["石台中央的玉瓶", "西北角落的焦黑残碑"],
+                },
+                ticking_clocks=[
+                    TickingClock(
+                        id="clk_realm_collapse",
+                        name="落日秘境毒瘴合拢、彻底崩塌",
+                        remaining_hours=72,
+                    )
+                ],
                 hidden_opportunities=[
                     HiddenOpportunity(
                         id="opp_1",

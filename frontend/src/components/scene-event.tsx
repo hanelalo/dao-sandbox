@@ -22,15 +22,19 @@ function stateDiffChips(event: SceneEvent, characters: Character[]) {
   const nameOf = (id: string) =>
     characters.find((item) => item.id === id)?.immutable_core.name ?? id
   const chips: Array<{ key: string; label: string; tone: 'jade' | 'cinnabar' | 'secondary' }> = []
-  for (const [name, location] of Object.entries(event.state_diff.key_items)) {
+  for (const [name, value] of Object.entries(
+    event.state_diff.scene_local_state,
+  )) {
+    const rendered =
+      typeof value === 'string' ? value : JSON.stringify(value)
     chips.push({
-      key: `item-${name}`,
-      label: `${name} → ${location}`,
+      key: `local-${name}`,
+      label: `${name} → ${rendered}`,
       tone: 'jade',
     })
   }
   for (const [characterId, change] of Object.entries(
-    event.state_diff.character_status,
+    event.state_diff.character_updates,
   )) {
     if (change.hp) {
       chips.push({
@@ -53,6 +57,27 @@ function stateDiffChips(event: SceneEvent, characters: Character[]) {
         tone: 'secondary',
       })
     }
+    if (change.inventory_add && change.inventory_add.length > 0) {
+      chips.push({
+        key: `inv-add-${characterId}`,
+        label: `${nameOf(characterId)} 获得：${change.inventory_add.join('、')}`,
+        tone: 'jade',
+      })
+    }
+    if (change.inventory_remove && change.inventory_remove.length > 0) {
+      chips.push({
+        key: `inv-remove-${characterId}`,
+        label: `${nameOf(characterId)} 失去：${change.inventory_remove.join('、')}`,
+        tone: 'cinnabar',
+      })
+    }
+  }
+  for (const rumor of event.state_diff.new_public_rumors) {
+    chips.push({
+      key: `rumor-${rumor}`,
+      label: `天下传闻：${rumor}`,
+      tone: 'secondary',
+    })
   }
   return chips
 }

@@ -12,6 +12,7 @@ from app.core.state_manager import StateManager, StateWrites
 from app.schemas.agent_io import DailyBriefOutput
 from app.schemas.api import TimeskipPayload
 from app.schemas.character import Character
+from app.schemas.scene import Scene
 from app.schemas.timeline import DailyBrief, TimelineEntry
 from app.schemas.world import World
 from app.services.scene_locks import SceneLocks
@@ -55,10 +56,11 @@ class DailyService:
                 character.id: character.immutable_core.name
                 for character in characters
             }
+            scenes = self._state.list_scenes()
             hidden_names = [
-                opportunity.name
-                for scene in self._state.list_scenes()
-                for opportunity in scene.hidden_opportunities
+                phrase
+                for scene in scenes
+                for phrase in self._context.scene_secret_phrases(scene)
             ]
             briefs = await asyncio.gather(
                 *[
@@ -79,11 +81,20 @@ class DailyService:
             updated_world = world.model_copy(deep=True)
             updated_world.clock.current_day = end_day
             updated_world.clock.time_desc = end_time_desc
-            for clock in updated_world.clock.ticking_clocks:
-                clock.remaining_hours = max(
-                    0,
-                    clock.remaining_hours - days * 24,
-                )
+
+            # 副本倒计时属于场景；V1 单舞台最多只有一个 ACTIVE 场景。
+            updated_active_scene: Scene | None = None
+            updated_scenes: list[Scene] = []
+            for scene in scenes:
+                updated_scene = scene.model_copy(deep=True)
+                if updated_scene.status == "ACTIVE":
+                    for clock in updated_scene.ticking_clocks:
+                        clock.remaining_hours = max(
+                            0,
+                            clock.remaining_hours - days * 24,
+                        )
+                    updated_active_scene = updated_scene
+                updated_scenes.append(updated_scene)
 
             updated_characters: dict[str, Character] = {}
             timeline_briefs: list[DailyBrief] = []
@@ -125,6 +136,7 @@ class DailyService:
                 StateWrites(
                     world=updated_world,
                     characters=list(updated_characters.values()),
+                    scene=updated_active_scene,
                     timeline=updated_timeline,
                 )
             )
@@ -139,6 +151,7 @@ class DailyService:
                     )
                     for character in characters
                 ],
+                scenes=updated_scenes,
             )
 
     async def _brief(
@@ -162,12 +175,13 @@ class DailyService:
             profile=character.evolving_profile,
             location=character.location,
             status=character.status,
+            inventory=character.inventory,
             progression=character.progression,
             cognitive=character.cognitive_card,
             recent_memory=character.private_memory[-3:],
             rels=character.relationships,
             known_names=known_names,
-            public_rumors=world.dynamic_state.public_rumors,
+            public_rumors=world.macro_state.public_rumors,
         )
         known = self._context.character_known_phrases(character)
         location = f"{character.immutable_core.name} 的日常简报"

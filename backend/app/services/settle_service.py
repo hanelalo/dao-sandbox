@@ -219,6 +219,7 @@ class SettleService:
             cognitive=character.cognitive_card,
             progression=character.progression,
             status=character.status,
+            inventory=character.inventory,
             rels=character.relationships,
             known_names=known_names,
         )
@@ -365,10 +366,13 @@ class SettleService:
             location=scene.location,
             initial_conflict=scene.initial_conflict,
             visible_history=self._context.format_referee_history(scene),
-            character_status={
-                character_id: characters[character_id].status.model_dump(
-                    mode="json"
-                )
+            character_states={
+                character_id: {
+                    "status": characters[character_id].status.model_dump(
+                        mode="json"
+                    ),
+                    "inventory": list(characters[character_id].inventory),
+                }
                 for character_id in scene.participants
             },
         )
@@ -376,7 +380,7 @@ class SettleService:
             "aftermath_rumors.j2",
             tone=world.meta.tone,
             theme=world.meta.theme,
-            public_rumors=world.dynamic_state.public_rumors,
+            public_rumors=world.macro_state.public_rumors,
             location=scene.location,
             initial_conflict=scene.initial_conflict,
             public_history=self._context.format_public_history(scene),
@@ -387,6 +391,9 @@ class SettleService:
             summary_prompt,
             world,
             allowed_phrases=all_reveals,
+            extra_secret_phrases=self._context.scene_hidden_truth_phrases(
+                scene
+            ),
             location="余波综述 Prompt",
         )
         self._context.assert_text_safe(
@@ -423,7 +430,7 @@ class SettleService:
                 temperature=0.4,
             ),
         )
-        existing_rumors = set(world.dynamic_state.public_rumors)
+        existing_rumors = set(world.macro_state.public_rumors)
         return AftermathOutput(
             summary=summary.summary,
             public_rumors=[
@@ -478,10 +485,12 @@ class SettleService:
                         "余波公开传闻即将泄露私密事件"
                     )
         summary_reveals = self._context.revealed_event_phrases(scene)
+        hidden_truth = self._context.scene_hidden_truth_phrases(scene)
         self._context.assert_text_safe(
             aftermath.summary,
             world,
             allowed_phrases=summary_reveals,
+            extra_secret_phrases=hidden_truth,
             location="余波综述",
         )
         for note in aftermath.character_notes:
@@ -489,6 +498,7 @@ class SettleService:
                 note.note,
                 world,
                 allowed_phrases=summary_reveals,
+                extra_secret_phrases=hidden_truth,
                 location=f"余波角色备注 {note.character_id}",
             )
 

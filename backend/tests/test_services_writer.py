@@ -111,7 +111,7 @@ async def test_character_pov_aftermath_excludes_global_summary(
     )
     temp_state.save_scene(scene)
     world = temp_state.load_world()
-    world.dynamic_state.public_rumors.append("石室传出剑鸣。")
+    world.macro_state.public_rumors.append("石室传出剑鸣。")
     temp_state.save_world(world)
     services, gateway = _services(
         temp_state,
