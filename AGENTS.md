@@ -9,9 +9,10 @@
   3. `docs/02_Architecture.md` & `docs/03_Detailed_Design.md`（目录结构、JSON Schema、核心算法与 Jinja2 Prompt 模板）
   4. `docs/04_Frontend_and_Interaction_Design.md`（三栏工作台布局与 SSE 时序交互）
   5. `docs/05_V1.5_Design.md`（V1.5 唯一设计基线：时光机、usage、Lorebook、模板、Prompt 热更新及 ADR）
-  6. `docs/06_V1.6_Design.md`（V1.6 唯一设计基线：M12–M16 自由创世、舞台导演手感、章节库、记忆压缩与关系图谱及 ADR）
-  7. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
-- **严格范围边界**：当前开发 **V1.6**（M12–M16）。严禁提前实现 `ROADMAP.md` 中列出的 V2.0+ 特性（数据库、RAG 向量检索、多线并行、登录系统等）。
+  6. `docs/06_V1.6_Design.md`（V1.6 唯一设计基线：M12–M16 自由创世、舞台导演手感、章节库与工作台质感及 ADR；其中 M15 已取消、M16 关系图谱已移至 M24，以 `docs/07` §2 为准）
+  7. `docs/07_Grand_World_Design.md`（V1.7 / V2.0 唯一设计基线：M17–M25 大世界底座与活世界——实体化世界、事实账本与身份面具、事件库记忆召回、规则护栏、分级世界模拟、多舞台、叙事层及 ADR；项目最终目标为《斗破苍穹》量级长篇推演）
+  8. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
+- **严格范围边界**：当前开发 **V1.6**（M13、M14、M16；M15 已取消）。V1.6 收口前严禁提前实现 V1.7 / V2.0（M17–M25）特性；数据库、向量检索、登录系统在所有已规划版本中均不做。
 
 ## 2. 技术栈与工程约定（最高优先级）
 - **Backend**：`Python 3.11+`、`FastAPI`、`Pydantic v2`、`Jinja2`、`openai`（AsyncOpenAI 客户端）。
@@ -48,6 +49,6 @@
   - 启动开发服务器：`npm run dev`
 
 ## 5. 工作流与跨会话纪律
-- **按 Milestone 推进**：严格按照 `ROADMAP.md` 的顺序交付（V1.0 M1–M5，V1.5 M6–M11，V1.6 M12–M16），每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
+- **按 Milestone 推进**：严格按照 `ROADMAP.md` 的顺序交付（V1.0 M1–M5，V1.5 M6–M11，V1.6 M12–M16（M15 取消），V1.7 M17–M20，V2.0 M21–M25），每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
 - **默认在 `main` 分支开发**：除非用户明确指定分支，或任务中专门说明了分支策略，否则一律直接基于 `main` 分支开发、提交与合并；不要自行新建或切换到特性分支。
 - **代码质量**：保持类型注解完备，禁止留 `TODO` 占位符或假数据逻辑。
