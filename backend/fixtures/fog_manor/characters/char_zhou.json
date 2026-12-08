@@ -1,0 +1,53 @@
+{
+  "id": "char_zhou",
+  "location": "古宅主餐厅",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["牛皮公文包（含未签封遗嘱副本）", "金丝眼镜"],
+  "immutable_core": {
+    "name": "周明远",
+    "origin": "租界知名律所合伙人，半年前因投机债券巨亏欠下高利贷，全指望沈家遗产执行费翻身",
+    "core_obsession": "体面地保住律师执照与阶层地位，绝不坠入破产深渊"
+  },
+  "evolving_profile": {
+    "identity": "沈氏遗产公证律师",
+    "temperament": "油滑世故、遇事推诿、擅长以法律程序拖延与虚张声势",
+    "abilities": [
+      "条文诡辩（擅长把对自己不利的事实包装成合法流程）",
+      "察言观色（能迅速判断谁最容易被利诱达成私下协议）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "资深律师",
+    "exp_progress": 50,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "摆脱财务危机而不被卷入刑案漩涡"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "有钱人的遗嘱从来都是战争，只要程序合法、签字无误，谁死谁活轮不到外人说三道四。",
+    "current_goal": "设法保住新版遗嘱的法律效力，同时绝不能让人发现自己挪用过沈氏信托基金"
+  },
+  "relationships": {
+    "char_gu": {
+      "trust": -40,
+      "impression": "多管闲事的落魄探长，他一查账我挪用信托的事就全完了"
+    },
+    "char_manqing": {
+      "trust": -10,
+      "impression": "老宅里的铁面管家，手握钥匙，若能拉拢便能省去不少麻烦"
+    },
+    "char_he": {
+      "trust": -15,
+      "impression": "嘴严心冷的女医生，如果她出具不利的死因鉴定，整个遗嘱都可能作废"
+    }
+  },
+  "private_memory": [
+    "【第1天】傍晚我曾偷偷进书房核对信托对账单，沈敬亭发现后大怒，威胁明早一开船就报警查我。"
+  ]
+}

@@ -1,10 +1,18 @@
 import type {
+  AssistCharacterRequest,
+  AssistCharacterResponse,
+  AssistSceneRequest,
+  AssistSceneResponse,
+  AssistWorldRequest,
+  AssistWorldResponse,
   BranchInfo,
   Character,
   CharacterPatch,
   CommitDiffResult,
   CommitInfo,
+  CreateCharacterRequest,
   CreateSceneRequest,
+  DeleteCharacterResponse,
   HistoryOverview,
   InjectRequest,
   Lorebook,
@@ -16,9 +24,11 @@ import type {
   PromptDetail,
   PromptInfo,
   PromptPreviewResult,
+  ResetWorldRequest,
   RestoreResult,
   Scene,
   SceneEvent,
+  ScenePreset,
   SettlePayload,
   SettleRequest,
   TemplateCreateRequest,
@@ -181,6 +191,21 @@ export const api = {
     })
   },
 
+  resetWorld(payload: ResetWorldRequest): Promise<WorldOverview> {
+    return request<WorldOverview>('/api/world/reset', jsonBody(payload))
+  },
+
+  createCharacter(payload: CreateCharacterRequest): Promise<Character> {
+    return request<Character>('/api/characters', jsonBody(payload))
+  },
+
+  deleteCharacter(characterId: string): Promise<DeleteCharacterResponse> {
+    return request<DeleteCharacterResponse>(
+      `/api/characters/${encodeURIComponent(characterId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
   patchCharacter(
     characterId: string,
     patch: CharacterPatch,
@@ -189,6 +214,35 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     })
+  },
+
+  getScenePresets(): Promise<ScenePreset[]> {
+    return request<ScenePreset[]>('/api/scenes/presets')
+  },
+
+  saveScenePresets(presets: ScenePreset[]): Promise<ScenePreset[]> {
+    return request<ScenePreset[]>('/api/scenes/presets', {
+      method: 'PUT',
+      body: JSON.stringify({ presets }),
+    })
+  },
+
+  /* ------------------------------ V1.6 assist ------------------------------ */
+  assistWorld(payload: AssistWorldRequest): Promise<AssistWorldResponse> {
+    return request<AssistWorldResponse>('/api/assist/world', jsonBody(payload))
+  },
+
+  assistCharacter(
+    payload: AssistCharacterRequest,
+  ): Promise<AssistCharacterResponse> {
+    return request<AssistCharacterResponse>(
+      '/api/assist/character',
+      jsonBody(payload),
+    )
+  },
+
+  assistScene(payload: AssistSceneRequest): Promise<AssistSceneResponse> {
+    return request<AssistSceneResponse>('/api/assist/scene', jsonBody(payload))
   },
 
   timeskip(days: number): Promise<TimeskipPayload> {

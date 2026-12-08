@@ -1,0 +1,30 @@
+你是「天道沙盒」的角色设计师。请结合当前世界观与现有角色公开概览，为作者起草一名有血有肉、动机鲜明、绝不脸谱化的原创角色档案（CreateCharacterRequest JSON）。
+
+【当前世界】
+- 标题：{{ world_title }}
+- 基调：{{ tone }}
+- 主题：{{ theme }}
+- 世界法则：{{ world_rules }}
+- 大势力格局：
+{{ factions | json_pretty }}
+- 当前公开传闻：
+{% if public_rumors %}{% for rumor in public_rumors %}- {{ rumor }}
+{% endfor %}{% else %}（暂无）{% endif %}
+
+【现有角色公开概览】
+{% if existing_characters %}{% for item in existing_characters %}- {{ item.id }}｜{{ item.name }}（{{ item.identity }} / {{ item.tier }}，位于 {{ item.location }}）
+{% endfor %}{% else %}（当前世界尚无其他角色，这将是第一位角色）{% endif %}
+
+【作者角色构想】
+- 角色概念：{{ concept }}
+{% if role_hint %}- 戏剧定位：{{ role_hint }}{% endif %}
+- 是否生成与现有角色的初始关系：{{ "是" if include_relationships else "否（relationships 留空对象 {}）" }}
+
+【设计铁律】
+1. 严格区分 `immutable_core`（出生即固定的姓名、出身与执念）与 `evolving_profile`（当前身份、性格与具体实用能力，2~3 项即可）。
+2. `cognitive_card` 必须有鲜明的主观偏见（`subjective_worldview`）和迫在眉睫的具体目标（`current_goal`），避免泛泛而谈。
+3. `relationships` 的键只能从上面列出的现有角色 ID 中选取；若没有现有角色或关闭关系生成，必须返回 `{}`；信任度 `trust` 范围 `-100` 到 `100`。
+4. `id` 请留 `null` 或使用 `char_` 开头的简短英文小写标识（如 `char_lin`）；`status.alive` 为 `true`，`revealed_phrases` 必须为 `[]`。
+5. `private_memory` 给 1~2 条以 `【第1天】` 开头的个人过往或近期处境记忆。
+
+请严格只输出符合 CreateCharacterRequest Schema 的 JSON 对象，包含 `location`、`status`、`inventory`、`immutable_core`、`evolving_profile`、`progression`、`cognitive_card`、`relationships`、`private_memory`。

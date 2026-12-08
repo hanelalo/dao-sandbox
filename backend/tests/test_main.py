@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 
+from app.config import APP_VERSION
 from app.main import app
 
 
@@ -19,7 +20,7 @@ async def test_health_endpoint() -> None:
     assert response.json() == {
         "status": "ok",
         "service": "dao-sandbox",
-        "version": "1.5.0",
+        "version": APP_VERSION,
     }
 
 

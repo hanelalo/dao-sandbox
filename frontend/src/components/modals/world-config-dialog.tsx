@@ -3,12 +3,15 @@ import {
   Landmark,
   Loader2,
   Plus,
+  RotateCcw,
   Save,
   ScrollText,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -21,11 +24,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
+import { formatUsageBrief } from '@/lib/format'
 import { useSandboxStore } from '@/store/sandbox-store'
-import type { RumorItem, World } from '@/types/api'
+import type { RumorItem, UsageSummary, World } from '@/types/api'
 
 interface PairDraft {
   key: string
@@ -78,6 +83,8 @@ export function WorldConfigDialog() {
   const open = useSandboxStore((state) => state.worldConfigOpen)
   const setOpen = useSandboxStore((state) => state.setWorldConfigOpen)
   const setWorld = useSandboxStore((state) => state.setWorld)
+  const hydrate = useSandboxStore((state) => state.hydrate)
+  const scenes = useSandboxStore((state) => state.scenes)
 
   const [title, setTitle] = useState('')
   const [tone, setTone] = useState('')
@@ -89,10 +96,20 @@ export function WorldConfigDialog() {
   const [rumors, setRumors] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!open) return
-    const world = useSandboxStore.getState().world
-    if (!world) return
+  const [premise, setPremise] = useState('')
+  const [genre, setGenre] = useState('')
+  const [assisting, setAssisting] = useState(false)
+  const [assistUsage, setAssistUsage] = useState<UsageSummary | null>(null)
+
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [clearCharacters, setClearCharacters] = useState(true)
+  const [clearLorebook, setClearLorebook] = useState(true)
+  const [clearPresets, setClearPresets] = useState(true)
+  const [resetting, setResetting] = useState(false)
+
+  const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
+
+  const fillFromWorld = (world: World) => {
     setTitle(world.meta.title)
     setTone(world.meta.tone)
     setTheme(world.meta.theme)
@@ -111,10 +128,48 @@ export function WorldConfigDialog() {
         .map((rumor) => rumor.content)
         .join('\n'),
     )
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const world = useSandboxStore.getState().world
+    if (world) fillFromWorld(world)
+    setPremise('')
+    setGenre('')
+    setAssistUsage(null)
+    setConfirmReset(false)
+    setClearCharacters(true)
+    setClearLorebook(true)
+    setClearPresets(true)
     setSaving(false)
+    setAssisting(false)
+    setResetting(false)
   }, [open])
 
-  const save = async () => {
+  const generateWorldDraft = async () => {
+    const trimmed = premise.trim()
+    if (!trimmed) {
+      toast.error('请先输入一句话世界灵感')
+      return
+    }
+    setAssisting(true)
+    try {
+      const result = await api.assistWorld({
+        premise: trimmed,
+        genre: genre.trim() || null,
+        faction_count: 3,
+      })
+      fillFromWorld(result.world)
+      setAssistUsage(result.usage ?? null)
+      toast.success('AI 已起草世界设定，审阅修改后可覆写当前或创建全新世界')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'AI 创世起草失败')
+    } finally {
+      setAssisting(false)
+    }
+  }
+
+  const buildWorldPayload = (): World | null => {
     if (
       !title.trim() ||
       !tone.trim() ||
@@ -123,15 +178,15 @@ export function WorldConfigDialog() {
       !timeDesc.trim()
     ) {
       toast.error('标题、基调、主题、世界规则与时间描述不能为空')
-      return
+      return null
     }
     const day = Number.parseInt(currentDay, 10)
     if (!Number.isFinite(day) || day < 1) {
       toast.error('当前天数必须是大于等于 1 的整数')
-      return
+      return null
     }
     const factionsPayload = rowsToRecord(factions, '势力')
-    if (!factionsPayload) return
+    if (!factionsPayload) return null
 
     const currentWorld = useSandboxStore.getState().world
     const existingByContent = new Map(
@@ -154,7 +209,7 @@ export function WorldConfigDialog() {
         },
     )
 
-    const payload: World = {
+    return {
       meta: {
         title: title.trim(),
         tone: tone.trim(),
@@ -170,7 +225,11 @@ export function WorldConfigDialog() {
         public_rumors: publicRumors,
       },
     }
+  }
 
+  const save = async () => {
+    const payload = buildWorldPayload()
+    if (!payload) return
     setSaving(true)
     try {
       const updated = await api.replaceWorld(payload)
@@ -184,24 +243,150 @@ export function WorldConfigDialog() {
     }
   }
 
+  const resetToNewWorld = async () => {
+    const payload = buildWorldPayload()
+    if (!payload) return
+    setResetting(true)
+    try {
+      const overview = await api.resetWorld({
+        world: payload,
+        confirm: true,
+        clear_characters: clearCharacters,
+        clear_lorebook: clearLorebook,
+        clear_presets: clearPresets,
+      })
+      hydrate(overview)
+      setOpen(false)
+      toast.success(
+        `新世界《${overview.world.meta.title}》已创立（旧存档已自动备份并提交时光机）`,
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '重置新世界失败')
+    } finally {
+      setResetting(false)
+      setConfirmReset(false)
+    }
+  }
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !saving) setOpen(false)
+        if (!next && !saving && !assisting && !resetting) setOpen(false)
       }}
     >
       <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-3 overflow-hidden">
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <span className="seal size-7 text-[10px] leading-none">世</span>
-            世界设定 · 天道面板
+            世界设定 · 创世与天道面板
           </DialogTitle>
           <DialogDescription>
-            整体覆写 `world.json`：基调、世界常识、宏观时钟、大势力格局与公开传闻。
-            本场秘密、局部布景与副本倒计时属于场景，请在开台时填写。
+            可直接编辑覆写当前世界，或用 AI 一句话灵感起草后「创立全新世界」（系统将先自动备份并提交时光机）。
           </DialogDescription>
         </DialogHeader>
+
+        <div className="shrink-0 space-y-2 rounded-sm border border-gold/30 bg-gold/[0.04] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-gold/85">
+              <Sparkles className="size-3.5" />
+              AI 创世起草（不直接落盘）
+            </span>
+            {assistUsage ? (
+              <Badge variant="secondary" className="font-mono text-[9px]">
+                {formatUsageBrief(assistUsage)}
+              </Badge>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={premise}
+              onChange={(event) => setPremise(event.target.value)}
+              disabled={assisting || saving || resetting}
+              placeholder="输入一句话世界观灵感，例：大雪封城的晚唐孤城，三方暗探争夺一份失踪的兵符……"
+              className="h-8 min-w-[240px] flex-1 text-[11.5px]"
+            />
+            <Input
+              value={genre}
+              onChange={(event) => setGenre(event.target.value)}
+              disabled={assisting || saving || resetting}
+              placeholder="题材（可选，如：权谋 / 赛博悬疑）"
+              className="h-8 w-44 text-[11.5px]"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void generateWorldDraft()}
+              disabled={assisting || saving || resetting || !premise.trim()}
+              className="gap-1.5"
+            >
+              {assisting ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Sparkles className="size-3" />
+              )}
+              {assisting ? '正在起草……' : 'AI 起草世界'}
+            </Button>
+          </div>
+        </div>
+
+        {confirmReset ? (
+          <div className="shrink-0 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.07] p-3">
+            <div className="flex items-center gap-1.5 text-[12px] text-[hsl(var(--cinnabar-bright))]">
+              <RotateCcw className="size-3.5" />
+              以当前表单设定创立全新世界《{title.trim() || '未命名'}》？
+            </div>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/70">
+              会清空旧的场景、时间轴与章节，并按下方选项决定是否清空角色/词条/预设；系统将先自动备份到 backups 并提交时光机。
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-[10.5px] text-muted-foreground/75">
+              <label className="flex items-center gap-1.5">
+                <Switch
+                  checked={clearCharacters}
+                  onCheckedChange={setClearCharacters}
+                />
+                清空旧角色池
+              </label>
+              <label className="flex items-center gap-1.5">
+                <Switch
+                  checked={clearLorebook}
+                  onCheckedChange={setClearLorebook}
+                />
+                清空旧 Lorebook
+              </label>
+              <label className="flex items-center gap-1.5">
+                <Switch
+                  checked={clearPresets}
+                  onCheckedChange={setClearPresets}
+                />
+                清空旧推荐预设
+              </label>
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void resetToNewWorld()}
+                disabled={resetting || hasActiveScene}
+              >
+                {resetting ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <RotateCcw className="size-3" />
+                )}
+                确认创立新世界
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmReset(false)}
+                disabled={resetting}
+              >
+                取消
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           <Tabs defaultValue="meta">
@@ -330,22 +515,43 @@ export function WorldConfigDialog() {
           </Tabs>
         </div>
 
-        <DialogFooter className="shrink-0 border-t border-border/60 pt-3">
+        <DialogFooter className="shrink-0 flex-wrap justify-between gap-2 border-t border-border/60 pt-3">
           <Button
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={saving}
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmReset((value) => !value)}
+            disabled={saving || assisting || resetting || hasActiveScene}
+            title={
+              hasActiveScene
+                ? '存在进行中的场景，请先喊卡结算后再创立新世界'
+                : '备份当前存档并以本表单设定开启全新原创世界'
+            }
+            className="gap-1.5 border-cinnabar/35 text-[hsl(var(--cinnabar-bright))] hover:bg-cinnabar/10"
           >
-            取消
+            <RotateCcw className="size-3.5" />
+            创立全新世界…
           </Button>
-          <Button variant="gold" onClick={() => void save()} disabled={saving}>
-            {saving ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Save className="size-3.5" />
-            )}
-            覆写世界设定
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={saving || assisting || resetting}
+            >
+              取消
+            </Button>
+            <Button
+              variant="gold"
+              onClick={() => void save()}
+              disabled={saving || assisting || resetting}
+            >
+              {saving ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
+              覆写当前世界
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -13,6 +13,7 @@ from openai import APIError
 from pydantic import ValidationError
 
 from app.api import (
+    assist,
     characters,
     history,
     lore,
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(lore.router)
     app.include_router(templates.router)
     app.include_router(prompts.router)
+    app.include_router(assist.router)
 
     @app.get("/api/health", tags=["system"])
     async def health() -> dict[str, str]:

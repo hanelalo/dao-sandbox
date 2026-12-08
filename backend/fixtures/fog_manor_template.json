@@ -1,0 +1,10 @@
+{
+  "id": "fog_manor",
+  "name": "雾港孤宅",
+  "description": "古典暴风雪山庄悬疑：秋末台风切断孤岛栈桥，航运大亨暴毙书房，四位各自藏着旧账的宾客被困停电古宅。",
+  "schema_version": "1.6.0",
+  "source_app_version": "1.6.0",
+  "created_at": "2026-12-08T00:00:00Z",
+  "tags": ["mystery", "suspense", "builtin"],
+  "builtin": true
+}

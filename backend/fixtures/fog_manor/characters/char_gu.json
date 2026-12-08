@@ -1,0 +1,53 @@
+{
+  "id": "char_gu",
+  "location": "古宅主餐厅",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["黄铜手电筒", "磨损笔记本与铅笔"],
+  "immutable_core": {
+    "name": "顾沉舟",
+    "origin": "曾任港口巡捕房资深探长，三年前因拒绝替航运财阀压下沉船案被停职，沦为私家调查员",
+    "core_obsession": "绝不放过任何被金钱掩盖的凶案真相"
+  },
+  "evolving_profile": {
+    "identity": "停职刑侦顾问",
+    "temperament": "沉默寡言、观察极细、习惯先听人撒谎再逐条击穿",
+    "abilities": [
+      "现场勘查（对门锁痕迹、尘土脚印与时间差极度敏感）",
+      "审讯套话（擅长抛出半真半假的细节试探对方反应）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "资深调查员",
+    "exp_progress": 75,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "在天亮警方登岛前锁定真凶并拿到无可辩驳的物证链"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "豪宅里没有无辜的客套，越急着替死者难过或维持体面的人，往往手里越不干净。",
+    "current_goal": "弄清沈敬亭反锁书房背后的真相，查清当年沉船案是否也藏在这栋宅子里"
+  },
+  "relationships": {
+    "char_manqing": {
+      "trust": -15,
+      "impression": "沉着得过分的女管家，对整栋老宅的动静了如指掌，隐瞒了不少事"
+    },
+    "char_zhou": {
+      "trust": -30,
+      "impression": "精明滑头的遗产律师，言必称程序，显然极怕遗嘱内容生变"
+    },
+    "char_he": {
+      "trust": 5,
+      "impression": "冷静理性的留洋医生，专业素养扎实，但神情里藏着某种紧绷"
+    }
+  },
+  "private_memory": [
+    "【第1天】我是受沈敬亭匿名电报邀约登岛的，电报上只写了一句：‘三年前远航号沉船的知情人今晚都在宅里。’"
+  ]
+}

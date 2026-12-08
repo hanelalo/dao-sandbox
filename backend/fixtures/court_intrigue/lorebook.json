@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "id": "lore_court_kanhe",
+      "title": "军饷勘合制度",
+      "keywords": ["勘合", "账册", "军饷", "木匣"],
+      "content": "朝廷拨付边军粮饷实行两联勘合：正本存户部与工部，副本随押运官入边镇核对。无户部骑缝印与押运官签押的领银凭据一律无效。",
+      "priority": 10,
+      "visibility": "public",
+      "enabled": true
+    },
+    {
+      "id": "lore_court_night_lock",
+      "title": "雪夜宫禁规矩",
+      "keywords": ["落锁", "宫禁", "文华殿", "侍卫"],
+      "content": "九门与午门一旦提前落锁，值房内官员非得圣旨或司礼监加盖双印的手谕不得擅离殿阁；擅闯宫道者，禁军有权就地拿问。",
+      "priority": 8,
+      "visibility": "public",
+      "enabled": true
+    }
+  ]
+}

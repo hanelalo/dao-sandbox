@@ -9,7 +9,8 @@
   3. `docs/02_Architecture.md` & `docs/03_Detailed_Design.md`（目录结构、JSON Schema、核心算法与 Jinja2 Prompt 模板）
   4. `docs/04_Frontend_and_Interaction_Design.md`（三栏工作台布局与 SSE 时序交互）
   5. `docs/05_V1.5_Design.md`（V1.5 唯一设计基线：时光机、usage、Lorebook、模板、Prompt 热更新及 ADR）
-  6. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
+  6. `docs/06_V1.6_Design.md`（V1.6 唯一设计基线：M12–M16 自由创世、舞台导演手感、章节库、记忆压缩与关系图谱及 ADR）
+  7. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
 - **严格范围边界**：当前开发 **V1.6**（M12–M16）。严禁提前实现 `ROADMAP.md` 中列出的 V2.0+ 特性（数据库、RAG 向量检索、多线并行、登录系统等）。
 
 ## 2. 技术栈与工程约定（最高优先级）

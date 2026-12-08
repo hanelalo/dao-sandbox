@@ -12,6 +12,7 @@ from app.schemas.agent_io import (
     ProgressionProposal,
 )
 from app.schemas.character import (
+    Bottleneck,
     Character,
     CharacterStatus,
     CognitiveCard,
@@ -21,6 +22,7 @@ from app.schemas.character import (
     Relationship,
 )
 from app.schemas.common import (
+    CHARACTER_ID_RE,
     ChapterId,
     CharacterId,
     NonEmptyStr,
@@ -30,6 +32,7 @@ from app.schemas.common import (
     TrimmedStr,
 )
 from app.schemas.lore import Lorebook
+from app.schemas.preset import ScenePreset
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
 from app.schemas.timeline import Timeline, TimelineEntry
 from app.schemas.usage import UsageSummary
@@ -69,6 +72,71 @@ class WorldOverview(StrictModel):
     scenes: list[Scene] = Field(default_factory=list)
     timeline: Timeline = Field(default_factory=Timeline)
     lorebook: Lorebook = Field(default_factory=Lorebook)
+    scene_presets: list[ScenePreset] = Field(default_factory=list)
+
+
+class ResetWorldRequest(StrictModel):
+    """从零新建 / 重置世界；需显式 confirm=true，先备份再替换故事树。"""
+
+    world: World
+    confirm: bool = False
+    clear_characters: bool = True
+    clear_lorebook: bool = True
+    clear_presets: bool = True
+
+
+class CreateCharacterRequest(StrictModel):
+    """新建角色请求；省略 id 时由服务端生成唯一 char_* ID。"""
+
+    id: CharacterId | None = None
+    location: NonEmptyStr
+    status: CharacterStatus = Field(
+        default_factory=lambda: CharacterStatus(hp="健康", alive=True, debuffs=[])
+    )
+    inventory: list[NonEmptyStr] = Field(default_factory=list)
+    immutable_core: ImmutableCore
+    evolving_profile: EvolvingProfile
+    progression: Progression = Field(
+        default_factory=lambda: Progression(
+            tier="初入局",
+            exp_progress=0,
+            bottleneck=Bottleneck(locked=False, requirement="经历重大抉择或顿悟"),
+        )
+    )
+    cognitive_card: CognitiveCard
+    relationships: dict[str, Relationship] = Field(default_factory=dict)
+    private_memory: list[NonEmptyStr] = Field(default_factory=list)
+    revealed_phrases: list[NonEmptyStr] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_relationship_keys(self) -> CreateCharacterRequest:
+        for other_id in self.relationships:
+            if not CHARACTER_ID_RE.fullmatch(other_id):
+                raise ValueError(f"relationships 包含非法角色 ID：{other_id!r}")
+            if self.id is not None and other_id == self.id:
+                raise ValueError("relationships 不允许包含角色自身")
+        return self
+
+    def to_character(self, character_id: str) -> Character:
+        return Character(
+            id=character_id,
+            location=self.location,
+            status=self.status,
+            inventory=self.inventory,
+            immutable_core=self.immutable_core,
+            evolving_profile=self.evolving_profile,
+            progression=self.progression,
+            cognitive_card=self.cognitive_card,
+            relationships=self.relationships,
+            private_memory=self.private_memory,
+            revealed_phrases=self.revealed_phrases,
+        )
+
+
+class DeleteCharacterResponse(StrictModel):
+    deleted: bool = True
+    character_id: CharacterId
+    updated_characters: list[Character] = Field(default_factory=list)
 
 
 class WorldPatch(StrictModel):
@@ -218,13 +286,64 @@ class WriterPayload(StrictModel):
     usage: UsageSummary | None = None
 
 
+class AssistWorldRequest(StrictModel):
+    premise: NonEmptyStr = Field(max_length=1000)
+    genre: TrimmedStr | None = Field(default=None, max_length=80)
+    tone_hint: TrimmedStr | None = Field(default=None, max_length=160)
+    faction_count: int = Field(default=3, ge=1, le=6)
+
+
+class AssistWorldResponse(StrictModel):
+    world: World
+    usage: UsageSummary | None = None
+
+
+class AssistCharacterRequest(StrictModel):
+    concept: NonEmptyStr = Field(max_length=1000)
+    role_hint: TrimmedStr | None = Field(default=None, max_length=120)
+    include_relationships: bool = True
+
+
+class AssistCharacterResponse(StrictModel):
+    character: CreateCharacterRequest
+    usage: UsageSummary | None = None
+
+
+class AssistSceneRequest(StrictModel):
+    concept: NonEmptyStr = Field(max_length=1000)
+    mode: SceneMode = "DUNGEON"
+    participant_ids: list[CharacterId] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def _validate_participants(self) -> AssistSceneRequest:
+        if len(self.participant_ids) != len(set(self.participant_ids)):
+            raise ValueError("participant_ids 中存在重复角色")
+        if self.mode == "DUNGEON" and len(self.participant_ids) < 2:
+            raise ValueError("副本模式企划至少需要 2 名参与者")
+        return self
+
+
+class AssistSceneResponse(StrictModel):
+    scene: CreateSceneRequest
+    usage: UsageSummary | None = None
+
+
 __all__ = [
     "AftermathOutput",
+    "AssistCharacterRequest",
+    "AssistCharacterResponse",
+    "AssistSceneRequest",
+    "AssistSceneResponse",
+    "AssistWorldRequest",
+    "AssistWorldResponse",
     "CharacterPatch",
+    "CreateCharacterRequest",
     "CreateSceneRequest",
+    "DeleteCharacterResponse",
     "InjectRequest",
     "NextTurnPayload",
     "NextTurnRequest",
+    "ResetWorldRequest",
     "SettlePayload",
     "SettleRequest",
     "TimeskipPayload",

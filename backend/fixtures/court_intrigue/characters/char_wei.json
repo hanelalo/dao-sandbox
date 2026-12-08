@@ -1,0 +1,53 @@
+{
+  "id": "char_wei",
+  "location": "文华殿偏阁",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["礼部侍郎牙牌", "鎏金暖手炉"],
+  "immutable_core": {
+    "name": "魏长宁",
+    "origin": "世家旁支出身，少年时受尽宗族冷眼，凭替首辅料理脏活一步步爬上礼部高位",
+    "core_obsession": "掌控朝局秩序，绝不沦为他人博弈的弃子"
+  },
+  "evolving_profile": {
+    "identity": "礼部右侍郎兼内阁行走",
+    "temperament": "从容儒雅、笑意不达眼底、极其擅长利益交换与祸水东引",
+    "abilities": [
+      "朝仪法度（熟稔祖制先例，总能找到程序漏洞拖延或翻案）",
+      "人情拿捏（洞悉百官软肋，擅长私下交易瓦解同盟）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "正三品侍郎",
+    "exp_progress": 85,
+    "bottleneck": {
+      "locked": true,
+      "requirement": "平稳度过今夜宫廷风波并借机入阁拜相"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "朝堂没有清官与贪官，只有能维持体面秩序的能臣与把天下搅乱的蠢货；今夜谁先亮出底牌，谁就输了一半。",
+    "current_goal": "压下军饷案火苗，确保任何不利于内阁的文书在天亮前从偏阁消失"
+  },
+  "relationships": {
+    "char_shen": {
+      "trust": -45,
+      "impression": "不知变通的硬骨头御史，若不今夜把他按死，早晚会坏内阁大事"
+    },
+    "char_xiao": {
+      "trust": -20,
+      "impression": "手握边军余威的质子，既可短暂联手制衡内廷，又必须严防他借机生乱"
+    },
+    "char_liu": {
+      "trust": 15,
+      "impression": "司礼监的老狐狸，彼此心照不宣，只要价码合适便能共事"
+    }
+  },
+  "private_memory": [
+    "【第1天】首辅嘱咐我今夜坐镇偏阁，盯着军饷勘合文书交接，绝不能让台谏借题发挥。"
+  ]
+}

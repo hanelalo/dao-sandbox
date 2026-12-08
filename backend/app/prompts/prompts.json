@@ -178,5 +178,59 @@
     ],
     "forbidden_variables": [],
     "required_tokens": ["title", "markdown"]
+  },
+  "assist_world.j2": {
+    "label": "AI 创世：世界",
+    "description": "根据一句话灵感起草世界设定草稿（仅返回给作者审阅）。",
+    "variables": ["premise", "genre", "tone_hint", "faction_count"],
+    "forbidden_variables": [],
+    "required_tokens": ["meta", "world_rules", "clock", "macro_state"]
+  },
+  "assist_character.j2": {
+    "label": "AI 创世：角色",
+    "description": "结合当前世界与角色公开概览起草原创角色档案，严禁接触隐藏真相。",
+    "variables": [
+      "world_title",
+      "tone",
+      "theme",
+      "world_rules",
+      "factions",
+      "public_rumors",
+      "existing_characters",
+      "concept",
+      "role_hint",
+      "include_relationships"
+    ],
+    "forbidden_variables": [
+      "hidden_truth",
+      "hidden_opportunities",
+      "secret_keywords"
+    ],
+    "required_tokens": [
+      "immutable_core",
+      "evolving_profile",
+      "cognitive_card"
+    ]
+  },
+  "assist_scene.j2": {
+    "label": "AI 创世：场景",
+    "description": "面向天道/作者企划新场景或高压副本草稿，严格区分公开字段与隐藏秘密。",
+    "variables": [
+      "world_title",
+      "tone",
+      "theme",
+      "world_rules",
+      "selected_characters",
+      "participant_ids",
+      "mode",
+      "concept"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": [
+      "location",
+      "participants",
+      "initial_conflict",
+      "hidden_opportunities"
+    ]
   }
 }

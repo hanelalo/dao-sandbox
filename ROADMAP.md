@@ -132,11 +132,14 @@
 
 **核心目标**：在坚持“纯本地 JSON / Markdown 存储 + 严格信息隔离”的前提下，补齐从“工程引擎原型”到“可顺手长期游玩、可原创开书、可稳定出稿”的关键产品体验断层。
 
+- [x] **V1.6 详细设计基线**：`docs/06_V1.6_Design.md`（2026-12-08），含 M12–M16 数据布局、事务扩展、API/SSE 契约、隔离边界、ADR 决策与测试验收矩阵；后续 V1.6 实现以该文档为准。
+
 ### Milestone 12：自由创世与角色管理（打破 3 人剧本限制）
-- [ ] **角色全生命周期 API 与前端管理**：新增 `POST /api/characters`（新建角色，含 ID 生成、Schema 校验与秘密安检）与 `DELETE /api/characters/{id}`（归档/删除非进行中场景的角色并妥善处理关联关系）；左侧角色池支持「新建角色」与归档操作。
-- [ ] **AI 辅助创世向导（世界 / 角色 / 副本企划）**：新增辅助生成接口（如 `POST /api/assist/world`、`POST /api/assist/character`、`POST /api/assist/scene`），支持输入一句话灵感生成结构化草稿，用户可在弹窗中修改微调后再落盘。
-- [ ] **开台预设解耦与多题材内置剧本**：移除开台弹窗中硬编码的「落日残碑」修仙预设，改为由剧本模板自带推荐场景预设；在 `backend/fixtures/` 中扩充 1~2 套不同题材的开箱剧本模板（如权谋/悬疑）。
+- [x] **角色全生命周期 API 与前端管理**：新增 `POST /api/characters`（新建角色，含 ID 生成、Schema 校验与秘密安检）与 `DELETE /api/characters/{id}`（物理删除非进行中场景的角色，单事务清理其他角色关系并提交时光机）；左侧角色池支持「新建角色」，X 光抽屉支持二次确认删除；新增 `POST /api/world/reset` 支持从零创立新世界（自动备份+Git 提交）。
+- [x] **AI 辅助创世向导（世界 / 角色 / 副本企划）**：新增只读草稿接口 `POST /api/assist/world`、`POST /api/assist/character`、`POST /api/assist/scene` 及 3 个 `.j2` Prompt 模板（注册进 `prompts.json` 支持热更新与隔离安检），前端世界/角色/开台弹窗均支持一句话灵感起草并微调后再落盘。
+- [x] **开台预设解耦与多题材内置剧本**：移除开台弹窗硬编码的「落日残碑」修仙预设，改为由故事树 `scene_presets.json` 承载（`GET/PUT /api/scenes/presets` 并随模板导出/导入/激活）；`TemplateService` 升级为多内置模板自动发现，在 `backend/fixtures/` 扩充《雪夜金殿》（古风权谋）与《雾港孤宅》（古典悬疑）两套开箱剧本并补齐 `initial/scene_presets.json`。
 - **验收标准（DoD）**：无需手改任何 JSON 文件，在浏览器内即可从零新建世界、AI 辅助生成 3 名原创角色并开演一场原创副本；`pytest`、`ruff`、`mypy`、`npm run build` 全部通过。
+- **完成记录（2026-12-08）**：`APP_VERSION` / `SCHEMA_VERSION` 升级至 `1.6.0`（无损兼容 V1.5 存档）；`StateManager.commit()` 扩展事务原子文件删除与崩溃回滚能力。验证：后端 `pytest -q` **308 passed**（含新增 `tests/test_v16_m12_genesis.py` 8 项，覆盖角色 CRUD/事务删回滚/重置世界/AI 创世隔离负向测试/从零创世端到端闭环/3 套内置模板巡检/Prompt 防泄密）；`ruff check app tests scripts`、`mypy app`（52 源文件）与前端 `npm run build`（`vite build && tsc --noEmit`）全部零报错；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）均通过且未污染 `backend/data/`。
 
 ### Milestone 13：微观舞台导演手感升级（可逆、可改局、可流式）
 - [ ] **单轮撤回与重骰（Undo / Regenerate Turn）**：新增 `POST /api/scenes/{id}/undo_turn` 与 `POST /api/scenes/{id}/regenerate_turn`（基于事务与轮前状态还原角色状态、物品与场景局部状态），支持撤销最近一轮或重新生成本轮，并在前端单轮卡片提供快捷操作与叙事微调。

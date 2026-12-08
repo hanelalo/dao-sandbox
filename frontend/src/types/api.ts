@@ -209,6 +209,7 @@ export interface WorldOverview {
   scenes: Scene[]
   timeline: Timeline
   lorebook: Lorebook
+  scene_presets?: ScenePreset[]
 }
 
 export interface EvolutionProposal {
@@ -590,4 +591,84 @@ export interface CommitDiffFile {
 export interface CommitDiffResult {
   sha: string
   files: CommitDiffFile[]
+}
+
+/* ------------------------------- V1.6 M12 -------------------------------- */
+
+export interface ScenePreset {
+  id: string
+  name: string
+  description: string
+  mode: SceneMode
+  location: string
+  participant_ids: string[]
+  initial_conflict: string
+  override_rules: string | null
+  hidden_truth: string | null
+  secret_keywords: string[]
+  local_state: Record<string, unknown>
+  ticking_clocks: TickingClock[]
+  hidden_opportunities: HiddenOpportunity[]
+}
+
+export interface CreateCharacterRequest {
+  id?: string | null
+  location: string
+  status?: CharacterStatus
+  inventory?: string[]
+  immutable_core: ImmutableCore
+  evolving_profile: EvolvingProfile
+  progression?: Progression
+  cognitive_card: CognitiveCard
+  relationships?: Record<string, Relationship>
+  private_memory?: string[]
+  revealed_phrases?: string[]
+}
+
+export interface DeleteCharacterResponse {
+  deleted: boolean
+  character_id: string
+  updated_characters: Character[]
+}
+
+export interface ResetWorldRequest {
+  world: World
+  confirm: boolean
+  clear_characters?: boolean
+  clear_lorebook?: boolean
+  clear_presets?: boolean
+}
+
+export interface AssistWorldRequest {
+  premise: string
+  genre?: string | null
+  tone_hint?: string | null
+  faction_count?: number
+}
+
+export interface AssistWorldResponse {
+  world: World
+  usage?: UsageSummary | null
+}
+
+export interface AssistCharacterRequest {
+  concept: string
+  role_hint?: string | null
+  include_relationships?: boolean
+}
+
+export interface AssistCharacterResponse {
+  character: CreateCharacterRequest
+  usage?: UsageSummary | null
+}
+
+export interface AssistSceneRequest {
+  concept: string
+  mode: SceneMode
+  participant_ids: string[]
+}
+
+export interface AssistSceneResponse {
+  scene: CreateSceneRequest
+  usage?: UsageSummary | null
 }

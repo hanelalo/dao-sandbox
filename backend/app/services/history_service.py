@@ -34,6 +34,7 @@ from app.schemas.history import (
 )
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
+from app.schemas.preset import ScenePresetLibrary
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
 from app.schemas.world import World
@@ -696,6 +697,8 @@ class HistoryService:
                     Timeline.model_validate_json(payload)
                 elif path == "lorebook.json":
                     Lorebook.model_validate_json(payload)
+                elif path == "scene_presets.json":
+                    ScenePresetLibrary.model_validate_json(payload)
                 elif path.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(path).stem:

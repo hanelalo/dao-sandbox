@@ -1,0 +1,35 @@
+{
+  "presets": [
+    {
+      "id": "preset_sunset_stele",
+      "name": "落日残碑 · 秘境石室",
+      "description": "三人同时抵达秘境石室，丹药与残碑并立，大门渗入毒瘴。",
+      "mode": "DUNGEON",
+      "location": "秘境石室",
+      "participant_ids": ["char_lin", "char_su", "char_zhao"],
+      "initial_conflict": "石室中央石台上放着一只玉瓶（筑基丹），西北角落立着一块落满灰尘的焦黑残碑；三人同时抵达，大门正缓慢渗入毒瘴。",
+      "override_rules": "秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。",
+      "hidden_truth": "落日秘境并非善意传承，而是上古剑修设下的养蛊场：1. 石室中央的【筑基丹】表面涂有无色慢性散功毒，服用后会灵力紊乱；2. 秘境出口的传送阵最多只能承受两人重量，第三人强行踏入会导致阵法崩毁；3. 真正的无害机缘藏在石室角落那块不起眼的焦黑石碑里。",
+      "secret_keywords": ["养蛊场", "散功毒", "传送阵"],
+      "local_state": {
+        "环境": "石室大门正在缓慢渗入毒瘴，北侧通道已被落石封死。",
+        "场上物件": "石台中央的玉瓶（筑基丹）；西北角落的焦黑残碑"
+      },
+      "ticking_clocks": [
+        {
+          "id": "clk_realm_collapse",
+          "name": "落日秘境毒瘴合拢、彻底崩塌",
+          "remaining_hours": 72
+        }
+      ],
+      "hidden_opportunities": [
+        {
+          "id": "opp_1",
+          "name": "残缺剑意石碑",
+          "trigger_condition": "放弃争夺丹药并观察角落焦黑石碑",
+          "reward": "领悟剑意，解锁筑基瓶颈"
+        }
+      ]
+    }
+  ]
+}

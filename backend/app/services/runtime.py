@@ -10,6 +10,7 @@ from app.core.llm_gateway import LLMGateway
 from app.core.pricing_table import PricingTable
 from app.core.state_manager import StateManager
 from app.core.usage_tracker import UsageTracker
+from app.services.assist_service import AssistService
 from app.services.daily_service import DailyService
 from app.services.history_service import HistoryService
 from app.services.lore_service import LoreService
@@ -32,6 +33,7 @@ class Services:
     lore: LoreService
     templates: TemplateService
     prompts: PromptService
+    assist: AssistService
     stage: StageService
     settle: SettleService
     daily: DailyService
@@ -95,6 +97,12 @@ def build_services(
         lore=lore,
         templates=templates,
         prompts=prompts,
+        assist=AssistService(
+            state=resolved_state,
+            context=resolved_context,
+            gateway=resolved_gateway,
+            usage=usage,
+        ),
         stage=StageService(
             state=resolved_state,
             context=resolved_context,

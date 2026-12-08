@@ -1,0 +1,53 @@
+{
+  "id": "char_he",
+  "location": "古宅主餐厅",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["黑色出诊箱（听诊器、镇静剂、纱布）"],
+  "immutable_core": {
+    "name": "何静怡",
+    "origin": "留洋归国的外科医师，兄长三年前作为轮机长死在沈氏远航号沉船事故中，被定性为醉酒失职",
+    "core_obsession": "洗清兄长蒙受的污名，让真正下令超载封舱的人付出代价"
+  },
+  "evolving_profile": {
+    "identity": "沈氏私人医生",
+    "temperament": "冷静理性、惜字如金、面对质疑从不轻易动怒，逻辑严密",
+    "abilities": [
+      "法医与药理常识（能准确辨认毒物症状、死亡时间与外伤成因）",
+      "急救处置（能在简陋条件下迅速止血或施救）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "执业医师",
+    "exp_progress": 70,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "在复仇执念与医者底线之间做出不可逆的抉择"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "法律替财阀兜底，巡捕房收钱办事，唯有医学不会撒谎——尸体和药瓶会把每个人的罪证吐出来。",
+    "current_goal": "借今晚查验沈敬亭状况的机会，找出他藏在书房里的沉船事故原始电报底稿"
+  },
+  "relationships": {
+    "char_gu": {
+      "trust": 10,
+      "impression": "当年唯一拒绝在假结案报告上签字的探长，或许是今晚唯一值得有限合作的人"
+    },
+    "char_manqing": {
+      "trust": 0,
+      "impression": "对沈敬亭愚忠又隐忍的管家，肯定知道三年前的那份电报藏在哪里"
+    },
+    "char_zhou": {
+      "trust": -35,
+      "impression": "当年替沈氏写免责公关稿的律师，满嘴谎言"
+    }
+  },
+  "private_memory": [
+    "【第1天】晚上八点半我按例替沈敬亭配好晚间心脏药交给管家，半小时后主楼突然跳闸停电。"
+  ]
+}

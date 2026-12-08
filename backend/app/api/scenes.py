@@ -20,12 +20,46 @@ from app.schemas.api import (
     SettlePayload,
     SettleRequest,
 )
+from app.schemas.preset import ScenePreset, ScenePresetLibrary
 from app.schemas.scene import Scene, SceneEvent
-from app.services.errors import ServiceError
+from app.services.errors import InvalidOperationError, ServiceError
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/scenes", tags=["scenes"])
+
+
+@router.get("/presets", response_model=list[ScenePreset])
+async def list_scene_presets(services: ServicesDep) -> list[ScenePreset]:
+    return services.state.load_scene_presets().presets
+
+
+@router.put("/presets", response_model=list[ScenePreset])
+async def replace_scene_presets(
+    library: ScenePresetLibrary,
+    services: ServicesDep,
+) -> list[ScenePreset]:
+    async with services.locks.write_lock():
+        world = services.state.load_world()
+        for preset in library.presets:
+            try:
+                services.context.assert_scene_setup_safe(
+                    world,
+                    preset.to_validation_scene(),
+                )
+            except ContextIsolationError as exc:
+                raise InvalidOperationError(
+                    f"场景预设 {preset.name} 未通过信息隔离安检：{exc}"
+                ) from exc
+        services.history.ensure_repo()
+        services.state.save_scene_presets(library)
+        services.history.commit(
+            "update_presets",
+            summary=f"{len(library.presets)} presets",
+            day=world.clock.current_day,
+            required=False,
+        )
+        return library.presets
 
 
 @router.post("", response_model=Scene, status_code=status.HTTP_201_CREATED)

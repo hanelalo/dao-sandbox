@@ -1,0 +1,53 @@
+{
+  "id": "char_shen",
+  "location": "文华殿偏阁",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["都察院弹劾空白折", "袖中旧账抄本"],
+  "immutable_core": {
+    "name": "沈清晏",
+    "origin": "江南落魄书香门第，恩师十年前因清查漕运案含冤下狱病死，孤身考中进士入台谏",
+    "core_obsession": "绝不让当年的冤狱与权贵遮天之事在自己眼前重演"
+  },
+  "evolving_profile": {
+    "identity": "都察院左佥都御史",
+    "temperament": "表面温润知礼、言辞锋利如刀、擅抓逻辑破绽、宁折不弯却懂借势",
+    "abilities": [
+      "公文核账（能从零碎凭据中反推出资金流向）",
+      "廷辩诘问（擅长以礼法大义逼对手自露马脚）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "正四品御史",
+    "exp_progress": 70,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "扳倒一名三品以上实权政敌，或在储位之争中拿到关键铁证"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "内阁、内廷与藩王皆把社稷当作筹码；台谏手里没有兵，唯一能杀人的只有摆到台面上的铁证与众口难辩的公论。",
+    "current_goal": "查清北境军饷亏空背后的京中主谋，在今夜风雪封宫前护住关键证物"
+  },
+  "relationships": {
+    "char_wei": {
+      "trust": -35,
+      "impression": "首辅最倚重的门生，城府极深，处处滴水不漏，是军饷案最大的嫌疑幕后"
+    },
+    "char_xiao": {
+      "trust": -10,
+      "impression": "北境质子，平日装作纨绔，实则眼神冷厉，今夜入宫绝非单纯请安"
+    },
+    "char_liu": {
+      "trust": -25,
+      "impression": "司礼监随堂太监，笑里藏刀，左右逢源，只在稳赚不赔时出手"
+    }
+  },
+  "private_memory": [
+    "【第1天】酉时三刻，我收到一封无署名急信，约我雪夜赴文华殿偏阁核验北境军饷原册。"
+  ]
+}

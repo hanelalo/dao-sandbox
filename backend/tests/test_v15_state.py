@@ -44,7 +44,7 @@ def test_lower_schema_version_is_migrated_with_backup(tmp_path: Path) -> None:
     manifest = manager.ensure_manifest()
 
     assert manifest.schema_version == SCHEMA_VERSION
-    backup = manager.backups_dir / "migrate_1.0.0_to_1.5.0"
+    backup = manager.backups_dir / f"migrate_1.0.0_to_{SCHEMA_VERSION}"
     assert (backup / "manifest.json").is_file()
 
 

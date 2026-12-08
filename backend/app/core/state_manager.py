@@ -35,6 +35,7 @@ from app.schemas.common import (
 )
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
+from app.schemas.preset import ScenePresetLibrary
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
 from app.schemas.usage import UsageLedger
@@ -48,7 +49,13 @@ _LEGACY_SCHEMA_HINT = (
 )
 
 _STORY_SINGLE_FILES = frozenset(
-    {"manifest.json", "world.json", "timeline.json", "lorebook.json"}
+    {
+        "manifest.json",
+        "world.json",
+        "timeline.json",
+        "lorebook.json",
+        "scene_presets.json",
+    }
 )
 _STORY_DIRS = frozenset({"characters", "scenes", "chapters"})
 _PROMPT_HISTORY_DIR = ".history"
@@ -102,8 +109,11 @@ class StateWrites:
     world: World | None = None
     timeline: Timeline | None = None
     characters: Sequence[Character] = ()
+    delete_character_ids: Sequence[str] = ()
     scene: Scene | None = None
+    scene_presets: ScenePresetLibrary | None = None
     chapter: tuple[str, str] | None = None
+    delete_relative_paths: Sequence[str] = ()
     allow_immutable_core_change: bool = False
 
 
@@ -155,6 +165,10 @@ class StateManager:
     @property
     def lorebook_path(self) -> Path:
         return self.data_dir / "lorebook.json"
+
+    @property
+    def scene_presets_path(self) -> Path:
+        return self.data_dir / "scene_presets.json"
 
     @property
     def usage_path(self) -> Path:
@@ -376,6 +390,28 @@ class StateManager:
             )
             self._touch_manifest_best_effort()
 
+    # -------------------------------------------------------------- 场景预设
+    def load_scene_presets(self) -> ScenePresetLibrary:
+        with self._commit_lock:
+            if not self.scene_presets_path.exists():
+                return ScenePresetLibrary()
+            try:
+                return ScenePresetLibrary.model_validate(
+                    self._read_json(self.scene_presets_path)
+                )
+            except ValidationError as exc:
+                raise StateError(
+                    f"场景预设校验失败：{self.scene_presets_path}\n{exc}"
+                ) from exc
+
+    def save_scene_presets(self, library: ScenePresetLibrary) -> None:
+        with self._commit_lock:
+            self._atomic_write_json(
+                self.scene_presets_path,
+                library.model_dump(mode="json"),
+            )
+            self._touch_manifest_best_effort()
+
     # -------------------------------------------------------------- Usage
     def load_usage_ledger(self) -> UsageLedger | None:
         with self._commit_lock:
@@ -411,6 +447,16 @@ class StateManager:
                 self._load_character_file(path)
                 for path in sorted(self.characters_dir.glob("char_*.json"))
             ]
+
+    def create_character(self, character: Character) -> Path:
+        """原子创建角色文件；若已存在则拒绝覆盖。"""
+        path = self.character_path(character.id)
+        with self._commit_lock:
+            if path.exists():
+                raise FileExistsError(f"角色已存在，拒绝覆盖：{character.id}")
+            self._atomic_write_json(path, character.model_dump(mode="json"))
+            self._touch_manifest_best_effort()
+        return path
 
     def save_character(
         self,
@@ -558,11 +604,36 @@ class StateManager:
                 "json",
                 writes.scene.model_dump(mode="json"),
             )
+        if writes.scene_presets is not None:
+            add(
+                self.scene_presets_path,
+                "json",
+                writes.scene_presets.model_dump(mode="json"),
+            )
         if writes.chapter is not None:
             chapter_id, markdown = writes.chapter
             add(self.chapter_path(chapter_id), "text", markdown)
 
-        if not pending:
+        deletes: list[Path] = []
+        delete_seen: set[Path] = set()
+
+        def add_delete(path: Path) -> None:
+            if path in seen:
+                raise StateError(f"同一事务不能同时写入与删除路径：{path}")
+            if path in delete_seen:
+                return
+            delete_seen.add(path)
+            deletes.append(path)
+
+        for character_id in writes.delete_character_ids:
+            add_delete(self.character_path(character_id))
+        for raw_relative in writes.delete_relative_paths:
+            relative = self._norm_story_relative(raw_relative)
+            if relative == "manifest.json":
+                raise StateError("事务不允许删除 manifest.json")
+            add_delete(self.data_dir / relative)
+
+        if not pending and not deletes:
             return
 
         with self._commit_lock:
@@ -572,7 +643,7 @@ class StateManager:
                 writes.characters,
                 allow=writes.allow_immutable_core_change,
             )
-            self._commit_locked(pending)
+            self._commit_locked(pending, deletes)
             self._touch_manifest_best_effort()
 
     def _ensure_immutable_cores(
@@ -594,7 +665,11 @@ class StateManager:
                     "天道手动编辑请显式传入 allow_immutable_core_change=True"
                 )
 
-    def _commit_locked(self, pending: Sequence[_PendingWrite]) -> None:
+    def _commit_locked(
+        self,
+        pending: Sequence[_PendingWrite],
+        deletes: Sequence[Path] = (),
+    ) -> None:
         transaction_id = uuid.uuid4().hex
         tx_dir = self.transactions_dir / transaction_id
         backup_dir = tx_dir / "backup"
@@ -603,15 +678,16 @@ class StateManager:
 
         try:
             tx_dir.mkdir(parents=True, exist_ok=False)
-            for write in pending:
-                relative = write.path.relative_to(self.data_dir)
-                existed = write.path.is_file()
+            all_paths = [*(write.path for write in pending), *deletes]
+            for path in all_paths:
+                relative = path.relative_to(self.data_dir)
+                existed = path.is_file()
                 backup_relative: str | None = None
                 if existed:
                     backup_path = backup_dir / relative
                     self._atomic_write_bytes(
                         backup_path,
-                        write.path.read_bytes(),
+                        path.read_bytes(),
                     )
                     backup_relative = backup_path.relative_to(
                         self.data_dir
@@ -639,6 +715,8 @@ class StateManager:
                 else:
                     assert isinstance(write.payload, str)
                     self._atomic_write_text(write.path, write.payload)
+            for path in deletes:
+                path.unlink(missing_ok=True)
 
             manifest["state"] = "COMMITTED"
             self._write_manifest(tx_dir, manifest)
@@ -912,6 +990,7 @@ class StateManager:
             self.world_path,
             self.timeline_path,
             self.lorebook_path,
+            self.scene_presets_path,
         ):
             if path.is_file():
                 paths.append(path)
@@ -1242,7 +1321,12 @@ class StateManager:
     # ------------------------------------------------------------------ 内部
     def _snapshot_sources(self) -> list[Path]:
         sources: list[Path] = []
-        for path in (self.world_path, self.timeline_path, self.lorebook_path):
+        for path in (
+            self.world_path,
+            self.timeline_path,
+            self.lorebook_path,
+            self.scene_presets_path,
+        ):
             if path.is_file():
                 sources.append(path)
         for directory, pattern in (

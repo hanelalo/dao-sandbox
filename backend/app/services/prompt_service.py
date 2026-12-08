@@ -357,6 +357,44 @@ class PromptService:
             "scenes_text": "### 场景 scene_sample\n【示样角色】后退半步。",
             "pov_label": "上帝视角（全知）",
             "word_count": 1200,
+            "premise": "一座被大雾封锁的百年港口孤岛。",
+            "genre": "古典悬疑",
+            "tone_hint": "阴郁写实、心理博弈",
+            "faction_count": 3,
+            "world_title": "示样世界",
+            "factions": {"甲派": "把持码头航运", "乙派": "暗中调查旧案"},
+            "existing_characters": [
+                SimpleNamespace(
+                    id="char_other",
+                    name="示样他人",
+                    identity="散修",
+                    tier="炼气后期",
+                    location="秘境石室",
+                )
+            ],
+            "concept": "背负灭门旧债的冷面刺客。",
+            "role_hint": "搅局者",
+            "include_relationships": True,
+            "selected_characters": [
+                SimpleNamespace(
+                    id="char_sample",
+                    name="示样角色",
+                    identity="散修",
+                    tier="炼气后期",
+                    goal="寻找出口",
+                    obsession="活下去",
+                ),
+                SimpleNamespace(
+                    id="char_other",
+                    name="示样他人",
+                    identity="宗门精英",
+                    tier="炼气圆满",
+                    goal="独占丹药",
+                    obsession="绝不败于底层",
+                ),
+            ],
+            "participant_ids": ["char_sample", "char_other"],
+            "mode": "DUNGEON",
         }
         if name == "aftermath_rumors.j2":
             context["public_rumors"] = rumor_objects

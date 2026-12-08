@@ -21,11 +21,12 @@ from app.config import (
     Settings,
     get_settings,
 )
-from app.core.context_builder import ContextBuilder
+from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.state_manager import StateManager
 from app.schemas.character import Character
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
+from app.schemas.preset import ScenePresetLibrary
 from app.schemas.scene import Scene
 from app.schemas.template import (
     TemplateCreateRequest,
@@ -50,8 +51,7 @@ logger = logging.getLogger(__name__)
 BUILTIN_TEMPLATE_ID = "initial"
 # 与 `GET /api/templates/current/export` 路由冲突，禁止用户创建同名模板。
 RESERVED_TEMPLATE_IDS = frozenset({"current"})
-_BUILTIN_MANIFEST = FIXTURES_DIR / "initial_template.json"
-_BUILTIN_STORY_DIR = FIXTURES_DIR / "initial"
+_BUILTIN_MANIFEST_SUFFIX = "_template.json"
 
 # zip 炸弹防御：正常 JSON/Markdown 的压缩比远低于此阈值。
 _MAX_ZIP_COMPRESSION_RATIO = 200
@@ -62,6 +62,7 @@ _TEMPLATE_SINGLE_FILES = {
     "world.json",
     "lorebook.json",
     "timeline.json",
+    "scene_presets.json",
 }
 
 
@@ -82,10 +83,15 @@ class TemplateService:
     # ------------------------------------------------------------------ 查询
     def list_templates(self) -> list[TemplateSummary]:
         summaries: list[TemplateSummary] = []
-        builtin = self._builtin_summary()
-        summaries.append(builtin)
+        builtin_ids = self._builtin_template_ids()
+        for builtin_id in builtin_ids:
+            try:
+                summaries.append(self._builtin_summary(builtin_id))
+            except (OSError, ValidationError, TemplateError) as exc:
+                logger.warning("跳过损坏的内置模板 %s：%s", builtin_id, exc)
+        builtin_set = set(builtin_ids)
         for template_id in self._state.list_template_ids():
-            if template_id == BUILTIN_TEMPLATE_ID:
+            if template_id in builtin_set:
                 continue
             try:
                 files = self._state.read_template_tree(template_id)
@@ -110,8 +116,8 @@ class TemplateService:
 
     # ------------------------------------------------------------------ 保存
     def save_current(self, request: TemplateCreateRequest) -> TemplateSummary:
-        if request.id == BUILTIN_TEMPLATE_ID:
-            raise ReadOnlyTemplateError("不能覆盖内置模板 initial")
+        if request.id in self._builtin_template_ids():
+            raise ReadOnlyTemplateError(f"不能覆盖内置模板 {request.id}")
         if request.id in RESERVED_TEMPLATE_IDS:
             raise InvalidOperationError(
                 f"模板 ID {request.id!r} 为系统保留，不能用于用户模板"
@@ -158,6 +164,10 @@ class TemplateService:
                 "lorebook.json",
                 _json_bytes(Lorebook().model_dump(mode="json")),
             ),
+            "scene_presets.json": story.get(
+                "scene_presets.json",
+                _json_bytes(ScenePresetLibrary().model_dump(mode="json")),
+            ),
         }
         for path, payload in story.items():
             if path.startswith("characters/"):
@@ -173,7 +183,7 @@ class TemplateService:
         return files
 
     def delete(self, template_id: str) -> None:
-        if template_id == BUILTIN_TEMPLATE_ID:
+        if template_id in self._builtin_template_ids():
             raise ReadOnlyTemplateError("内置模板只读，不能删除")
         if not self._state.template_exists(template_id):
             raise ResourceNotFoundError(f"模板不存在：{template_id}")
@@ -223,9 +233,9 @@ class TemplateService:
         with archive:
             files, manifest = self._read_zip(archive)
             template_id = manifest.id
-            if template_id == BUILTIN_TEMPLATE_ID:
+            if template_id in self._builtin_template_ids():
                 raise ReadOnlyTemplateError(
-                    "不能导入 id 为 initial 的内置模板"
+                    f"不能导入与内置模板同名的模板：{template_id}"
                 )
             if template_id in RESERVED_TEMPLATE_IDS:
                 raise TemplateError(
@@ -389,6 +399,11 @@ class TemplateService:
             if "timeline.json" in files
             else Timeline()
         )
+        scene_presets = (
+            ScenePresetLibrary.model_validate_json(files["scene_presets.json"])
+            if "scene_presets.json" in files
+            else ScenePresetLibrary()
+        )
         characters: list[bytes] = [
             payload
             for path, payload in files.items()
@@ -422,6 +437,9 @@ class TemplateService:
             ),
             "timeline.json": _json_bytes(
                 timeline.model_dump(mode="json")
+            ),
+            "scene_presets.json": _json_bytes(
+                scene_presets.model_dump(mode="json")
             ),
         }
         for payload in characters:
@@ -484,42 +502,68 @@ class TemplateService:
                 f"模板 Lorebook 未通过信息隔离安检：{exc}"
             ) from exc
 
+    def _builtin_template_ids(self) -> list[str]:
+        if not FIXTURES_DIR.is_dir():
+            return []
+        discovered: list[str] = []
+        for path in sorted(FIXTURES_DIR.glob(f"*{_BUILTIN_MANIFEST_SUFFIX}")):
+            if not path.is_file():
+                continue
+            template_id = path.name[: -len(_BUILTIN_MANIFEST_SUFFIX)]
+            if not template_id:
+                continue
+            if (FIXTURES_DIR / template_id).is_dir():
+                discovered.append(template_id)
+        if BUILTIN_TEMPLATE_ID in discovered:
+            discovered.remove(BUILTIN_TEMPLATE_ID)
+            discovered.insert(0, BUILTIN_TEMPLATE_ID)
+        return discovered
+
     def _read_template_files(self, template_id: str) -> dict[str, bytes]:
-        if template_id == BUILTIN_TEMPLATE_ID:
-            return self._read_builtin_tree()
+        if template_id in self._builtin_template_ids():
+            return self._read_builtin_tree(template_id)
         files = self._state.read_template_tree(template_id)
         self._validate_template_files(files, expected_id=template_id)
         return files
 
-    def _read_builtin_tree(self) -> dict[str, bytes]:
+    def _read_builtin_tree(self, template_id: str) -> dict[str, bytes]:
+        manifest_path = FIXTURES_DIR / f"{template_id}{_BUILTIN_MANIFEST_SUFFIX}"
+        story_dir = FIXTURES_DIR / template_id
         try:
             manifest = TemplateManifest.model_validate_json(
-                _BUILTIN_MANIFEST.read_bytes()
+                manifest_path.read_bytes()
             )
         except (OSError, ValidationError) as exc:
-            raise TemplateError("内置模板清单缺失或损坏") from exc
+            raise TemplateError(f"内置模板清单缺失或损坏：{template_id}") from exc
         files: dict[str, bytes] = {
             "template.json": _json_bytes(
                 manifest.model_dump(mode="json")
             ),
         }
-        if not _BUILTIN_STORY_DIR.is_dir():
-            raise TemplateError("内置剧本目录缺失")
-        for path in sorted(_BUILTIN_STORY_DIR.rglob("*")):
+        if not story_dir.is_dir():
+            raise TemplateError(f"内置剧本目录缺失：{template_id}")
+        for path in sorted(story_dir.rglob("*")):
             if not path.is_file() or path.is_symlink():
                 continue
-            relative = path.relative_to(_BUILTIN_STORY_DIR).as_posix()
+            relative = path.relative_to(story_dir).as_posix()
             if _template_relative_allowed(relative):
                 files[relative] = path.read_bytes()
         files.setdefault(
             "lorebook.json",
             _json_bytes(Lorebook().model_dump(mode="json")),
         )
+        files.setdefault(
+            "scene_presets.json",
+            _json_bytes(ScenePresetLibrary().model_dump(mode="json")),
+        )
         return files
 
-    def _builtin_summary(self) -> TemplateSummary:
-        files = self._read_builtin_tree()
-        return self._summary_from_files(BUILTIN_TEMPLATE_ID, files)
+    def _builtin_summary(
+        self,
+        template_id: str = BUILTIN_TEMPLATE_ID,
+    ) -> TemplateSummary:
+        files = self._read_builtin_tree(template_id)
+        return self._summary_from_files(template_id, files)
 
     def _summary_from_files(
         self,
@@ -535,7 +579,7 @@ class TemplateService:
             source_app_version=manifest.source_app_version,
             created_at=manifest.created_at,
             tags=manifest.tags,
-            builtin=template_id == BUILTIN_TEMPLATE_ID,
+            builtin=template_id in self._builtin_template_ids(),
             character_count=self._count(files, "characters/"),
             scene_count=self._count(files, "scenes/"),
         )
@@ -569,16 +613,20 @@ class TemplateService:
             raise TemplateError(str(exc)) from exc
         if "world.json" not in files:
             raise TemplateError("模板缺少 world.json")
+        world: World | None = None
+        presets: ScenePresetLibrary | None = None
         for relative, payload in files.items():
             if not _template_relative_allowed(relative):
                 raise TemplateError(f"模板包含不允许的文件：{relative}")
             try:
                 if relative == "world.json":
-                    World.model_validate_json(payload)
+                    world = World.model_validate_json(payload)
                 elif relative == "lorebook.json":
                     Lorebook.model_validate_json(payload)
                 elif relative == "timeline.json":
                     Timeline.model_validate_json(payload)
+                elif relative == "scene_presets.json":
+                    presets = ScenePresetLibrary.model_validate_json(payload)
                 elif relative.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(relative).stem:
@@ -601,6 +649,17 @@ class TemplateService:
                 raise TemplateError(
                     f"章节文件不是 UTF-8：{relative}"
                 ) from exc
+        if world is not None and presets is not None:
+            for preset in presets.presets:
+                try:
+                    self._context.assert_scene_setup_safe(
+                        world,
+                        preset.to_validation_scene(),
+                    )
+                except ContextIsolationError as exc:
+                    raise TemplateError(
+                        f"模板场景预设 {preset.name} 未通过信息隔离安检：{exc}"
+                    ) from exc
         return manifest
 
     @staticmethod

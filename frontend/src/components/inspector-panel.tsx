@@ -7,6 +7,7 @@ import {
   ScrollText,
   ShieldAlert,
   Sparkles,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react'
@@ -303,7 +304,9 @@ function InspectorBody({
   onClose: () => void
 }) {
   const characters = useSandboxStore((state) => state.characters)
+  const scenes = useSandboxStore((state) => state.scenes)
   const setCharacter = useSandboxStore((state) => state.setCharacter)
+  const setCharacters = useSandboxStore((state) => state.setCharacters)
   const isGenerating = useSandboxStore((state) => state.isGenerating)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isInjecting = useSandboxStore((state) => state.isInjecting)
@@ -312,6 +315,8 @@ function InspectorBody({
     isGenerating || isSettling || isInjecting || isTimeskipping
   const [form, setForm] = useState<InspectorForm>(() => toForm(character))
   const [saving, setSaving] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const formRef = useRef(form)
   formRef.current = form
   const syncedRef = useRef(toForm(character))
@@ -358,6 +363,27 @@ function InspectorBody({
 
   const otherCharacters = characters.filter((item) => item.id !== character.id)
   const dirty = !isSameForm(form, syncedRef.current)
+  const inActiveScene = scenes.some(
+    (scene) =>
+      scene.status === 'ACTIVE' && scene.participants.includes(character.id),
+  )
+
+  const handleDelete = async () => {
+    setDeleting(true)
+    try {
+      const result = await api.deleteCharacter(character.id)
+      setCharacters(result.updated_characters)
+      onClose()
+      toast.success(
+        `已删除角色「${character.immutable_core.name}」并清理关联关系（可通过时光机恢复）`,
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '删除角色失败')
+    } finally {
+      setDeleting(false)
+      setConfirmDelete(false)
+    }
+  }
 
   const save = async () => {
     // 用实时 store 判断，避免渲染快照在长请求开始/结束时过期。
@@ -748,12 +774,46 @@ function InspectorBody({
       </div>
 
       <div className="shrink-0 border-t border-border/70 bg-ink-900/80 p-3">
+        {confirmDelete ? (
+          <div className="mb-2.5 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.08] p-2.5">
+            <p className="text-[11px] font-medium text-[hsl(var(--cinnabar-bright))]">
+              永久删除「{character.immutable_core.name}」？
+            </p>
+            <p className="mt-1 text-[9.5px] leading-relaxed text-muted-foreground/70">
+              将删除该角色档案并清理其他角色指向其的关系网；历史已结算场景保持原貌，误删可在时光机中回滚恢复。
+            </p>
+            <div className="mt-2 flex items-center gap-1.5">
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void handleDelete()}
+                disabled={deleting || busy}
+              >
+                {deleting ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Trash2 className="size-3" />
+                )}
+                确认删除
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+              >
+                取消
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-2">
           <Button
             variant="gold"
             className="flex-1"
             onClick={save}
-            disabled={saving || !dirty || busy}
+            disabled={saving || deleting || !dirty || busy}
             title={
               busy
                 ? '推演 / 结算进行中，保存会覆盖新状态，请等待本轮落盘'
@@ -775,10 +835,24 @@ function InspectorBody({
               syncedRef.current = next
               setForm(next)
             }}
-            disabled={!dirty || saving}
+            disabled={!dirty || saving || deleting}
             title="还原未保存修改"
           >
             <X className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setConfirmDelete((value) => !value)}
+            disabled={busy || saving || deleting || inActiveScene}
+            title={
+              inActiveScene
+                ? '该角色正在进行中的场景中，请先喊卡结算后再删除'
+                : '删除该角色（误删可通过时光机恢复）'
+            }
+            className="text-muted-foreground/60 hover:bg-cinnabar/10 hover:text-cinnabar"
+          >
+            <Trash2 className="size-3.5" />
           </Button>
         </div>
         <p className="mt-1.5 text-center text-[9px] tracking-wide text-muted-foreground/40">

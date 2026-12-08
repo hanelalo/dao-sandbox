@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_module
+from app.config import APP_VERSION
 from app.core.state_manager import StateManager
 from app.services.runtime import build_services
 from tests.fakes import FakeGateway
@@ -27,7 +28,7 @@ def test_lifespan_bootstraps_runtime_state(
     with TestClient(app) as client:
         response = client.get("/api/health")
         assert response.status_code == 200
-        assert response.json()["version"] == "1.5.0"
+        assert response.json()["version"] == APP_VERSION
 
     assert temp_state.characters_dir.is_dir()
     assert temp_state.prompts_dir.is_dir()

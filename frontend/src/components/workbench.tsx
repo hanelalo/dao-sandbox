@@ -7,6 +7,7 @@ import { LeftPanel } from '@/components/left-panel'
 import { MacroTimeline } from '@/components/macro-timeline'
 import { MicroStage } from '@/components/micro-stage'
 import { TopBar } from '@/components/top-bar'
+import { CreateCharacterDialog } from '@/components/modals/create-character-dialog'
 import { CreateSceneDialog } from '@/components/modals/create-scene-dialog'
 import { HistoryDialog } from '@/components/modals/history-dialog'
 import { LorebookDialog } from '@/components/modals/lorebook-dialog'
@@ -117,6 +118,7 @@ export function Workbench() {
         <InspectorPanel />
       </div>
 
+      <CreateCharacterDialog />
       <CreateSceneDialog />
       <SettleDialog />
       <WorldConfigDialog />

@@ -5,6 +5,7 @@ import {
   Loader2,
   Plus,
   ScrollText,
+  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react'
@@ -24,12 +25,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
+import { formatUsageBrief } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
 import type {
+  CreateSceneRequest,
   HiddenOpportunity,
   SceneMode,
+  ScenePreset,
   TickingClock,
+  UsageSummary,
 } from '@/types/api'
 
 interface OpportunityDraft {
@@ -125,6 +130,7 @@ export function CreateSceneDialog() {
   const prefill = useSandboxStore((state) => state.createScenePrefill)
   const closeCreateScene = useSandboxStore((state) => state.closeCreateScene)
   const characters = useSandboxStore((state) => state.characters)
+  const scenePresets = useSandboxStore((state) => state.scenePresets)
   const addScene = useSandboxStore((state) => state.addScene)
   const selectScene = useSandboxStore((state) => state.selectScene)
 
@@ -139,30 +145,33 @@ export function CreateSceneDialog() {
   const [clocks, setClocks] = useState<ClockDraft[]>([])
   const [opportunities, setOpportunities] = useState<OpportunityDraft[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [assistConcept, setAssistConcept] = useState('')
+  const [assisting, setAssisting] = useState(false)
+  const [assistUsage, setAssistUsage] = useState<UsageSummary | null>(null)
   const [minParticipants, setMinParticipants] = useState(2)
-  const [maxParticipants, setMaxParticipants] = useState(5)
+  const [maxParticipants, setMaxParticipants] = useState(8)
 
   // 余韵小剧场（NORMAL + prefill 1~2 人）按 PRD 4.4 收窄；
-  // 副本仍按 docs/04 要求至少 2 人。
+  // 副本仍按 docs/04 要求至少 2 人；V1.6 支持最多 8 人同台。
   const requiredParticipants =
     mode === 'DUNGEON' ? Math.max(2, minParticipants) : minParticipants
   const participantLimit = Math.max(
     requiredParticipants,
-    Math.min(5, maxParticipants),
+    Math.min(8, maxParticipants),
   )
 
   useEffect(() => {
     if (!open) return
     const snapshot = useSandboxStore.getState()
     const roster = snapshot.characters
-    const fallbackLocation = prefill?.location || '秘境石室'
+    const fallbackLocation = prefill?.location || ''
     const aliveIds = prefill?.participants?.filter((id) =>
       roster.some((char) => char.id === id && char.status.alive),
     )
-    const nextMin = Math.min(5, Math.max(1, prefill?.minParticipants ?? 2))
+    const nextMin = Math.min(8, Math.max(1, prefill?.minParticipants ?? 2))
     const nextMax = Math.max(
       nextMin,
-      Math.min(5, prefill?.maxParticipants ?? 5),
+      Math.min(8, prefill?.maxParticipants ?? 8),
     )
     setMode(prefill?.mode ?? 'DUNGEON')
     setLocation(fallbackLocation)
@@ -180,6 +189,9 @@ export function CreateSceneDialog() {
     )
     setMinParticipants(nextMin)
     setMaxParticipants(nextMax)
+    setAssistConcept('')
+    setAssisting(false)
+    setAssistUsage(null)
     setSubmitting(false)
   }, [open, prefill])
 
@@ -196,47 +208,89 @@ export function CreateSceneDialog() {
     })
   }
 
-  const applyRealmPreset = () => {
-    setLocation('秘境石室')
-    setConflict(
-      '石室中央石台上放着一只玉瓶（筑基丹），西北角落立着一块落满灰尘的焦黑残碑；三人同时抵达，大门正缓慢渗入毒瘴。',
-    )
-    setRules('秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。')
-    setHiddenTruth(
-      '落日秘境并非善意传承，而是上古剑修设下的养蛊场：' +
-        '1. 石室中央的【筑基丹】表面涂有无色慢性散功毒，服用后会灵力紊乱；' +
-        '2. 秘境出口的传送阵最多只能承受两人重量，第三人强行踏入会导致阵法崩毁；' +
-        '3. 真正的无害机缘藏在石室角落那块不起眼的焦黑石碑里。',
-    )
-    setSecretKeywords('养蛊场\n散功毒\n传送阵')
-    setLocalState([
-      {
+  const fillFromScenePayload = (
+    draft: Pick<
+      CreateSceneRequest,
+      | 'mode'
+      | 'location'
+      | 'initial_conflict'
+      | 'override_rules'
+      | 'hidden_truth'
+      | 'secret_keywords'
+      | 'local_state'
+      | 'ticking_clocks'
+      | 'hidden_opportunities'
+    >,
+    preferredParticipants?: string[],
+  ) => {
+    setMode(draft.mode)
+    setLocation(draft.location)
+    setConflict(draft.initial_conflict)
+    setRules(draft.override_rules ?? '')
+    setHiddenTruth(draft.hidden_truth ?? '')
+    setSecretKeywords((draft.secret_keywords ?? []).join('\n'))
+    setLocalState(
+      Object.entries(draft.local_state ?? {}).map(([name, value]) => ({
         ...newLocalRow(),
-        name: '环境',
-        value: '石室大门正在缓慢渗入毒瘴，北侧通道已被落石封死。',
-      },
-      {
-        ...newLocalRow(),
-        name: '场上物件',
-        value: '石台中央的玉瓶（筑基丹）；西北角落的焦黑残碑',
-      },
-    ])
-    setClocks([
-      {
-        id: 'clk_realm_collapse',
-        name: '落日秘境毒瘴合拢、彻底崩塌',
-        hours: '72',
-      },
-    ])
-    setOpportunities([
-      {
+        name,
+        value: typeof value === 'string' ? value : JSON.stringify(value),
+      })),
+    )
+    setClocks(
+      (draft.ticking_clocks ?? []).map((clock) => ({
+        id: clock.id,
+        name: clock.name,
+        hours: String(clock.remaining_hours),
+      })),
+    )
+    setOpportunities(
+      (draft.hidden_opportunities ?? []).map((opp) => ({
         ...EMPTY_OPPORTUNITY(),
-        name: '残缺剑意石碑',
-        trigger: '放弃争夺丹药并观察角落焦黑石碑',
-        reward: '领悟剑意，解锁筑基瓶颈',
-      },
-    ])
-    toast.success('已填入「落日残碑」秘境配置')
+        name: opp.name,
+        trigger: opp.trigger_condition,
+        reward: opp.reward,
+      })),
+    )
+    if (preferredParticipants && preferredParticipants.length > 0) {
+      const aliveValid = preferredParticipants.filter((id) =>
+        characters.some((char) => char.id === id && char.status.alive),
+      )
+      if (aliveValid.length > 0) {
+        setParticipants(aliveValid.slice(0, participantLimit))
+      }
+    }
+  }
+
+  const applyPreset = (preset: ScenePreset) => {
+    fillFromScenePayload(preset, preset.participant_ids)
+    toast.success(`已填入剧本预设「${preset.name}」`)
+  }
+
+  const generateSceneDraft = async () => {
+    if (participants.length < requiredParticipants) {
+      toast.error(`请先勾选至少 ${requiredParticipants} 名参与角色`)
+      return
+    }
+    const trimmed = assistConcept.trim()
+    if (!trimmed) {
+      toast.error('请先输入一句话场景冲突灵感')
+      return
+    }
+    setAssisting(true)
+    try {
+      const result = await api.assistScene({
+        concept: trimmed,
+        mode,
+        participant_ids: participants,
+      })
+      fillFromScenePayload(result.scene)
+      setAssistUsage(result.usage ?? null)
+      toast.success('AI 已生成本场企划草稿，请审阅微调后再开台')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'AI 企划场景失败')
+    } finally {
+      setAssisting(false)
+    }
   }
 
   const updateOpportunity = (
@@ -253,7 +307,9 @@ export function CreateSceneDialog() {
 
   const submit = async () => {
     if (participants.length < requiredParticipants) {
-      toast.error(`至少选择 ${requiredParticipants} 名在场角色（最多 5 人）`)
+      toast.error(
+        `至少选择 ${requiredParticipants} 名在场角色（最多 ${participantLimit} 人）`,
+      )
       return
     }
     if (!location.trim() || !conflict.trim()) {
@@ -383,13 +439,51 @@ export function CreateSceneDialog() {
             })}
           </div>
 
+          {scenePresets.length > 0 ? (
+            <div className="space-y-1.5 rounded-sm border border-gold/30 bg-gold/[0.04] p-3">
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-gold/80">
+                <Wand2 className="size-3" />
+                本剧本推荐预设
+              </div>
+              <div className="space-y-1.5">
+                {scenePresets.map((preset) => (
+                  <div
+                    key={preset.id}
+                    className="flex items-center justify-between gap-3 rounded-sm border border-border/50 bg-ink-900/40 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[11.5px] text-foreground/85">
+                        {preset.name}
+                      </div>
+                      {preset.description ? (
+                        <div className="truncate text-[9.5px] text-muted-foreground/55">
+                          {preset.description}
+                        </div>
+                      ) : null}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0 gap-1"
+                      disabled={submitting || assisting}
+                      onClick={() => applyPreset(preset)}
+                    >
+                      <Wand2 className="size-3" />
+                      填入
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <Label htmlFor="scene-location">地点</Label>
             <Input
               id="scene-location"
               value={location}
               onChange={(event) => setLocation(event.target.value)}
-              placeholder="例：秘境石室"
+              placeholder="例：封闭石室 / 文华殿偏阁 / 停电主餐厅"
             />
           </div>
 
@@ -444,8 +538,50 @@ export function CreateSceneDialog() {
             <p className="text-[9px] leading-relaxed text-muted-foreground/40">
               {requiredParticipants === 1
                 ? `余韵小剧场允许 1~${participantLimit} 人开演。`
-                : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；从时间轴“拉入舞台”只会预填 1 人，请再勾选至少 1 名对手/同伴。`}
+                : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；勾选参与角色后可使用下方 AI 企划本场。`}
             </p>
+          </div>
+
+          <div className="space-y-1.5 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-gold/80">
+                <Sparkles className="size-3" />
+                AI 企划本场（草稿审阅后再开台）
+              </span>
+              {assistUsage ? (
+                <Badge variant="secondary" className="font-mono text-[9px]">
+                  {formatUsageBrief(assistUsage)}
+                </Badge>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={assistConcept}
+                onChange={(event) => setAssistConcept(event.target.value)}
+                disabled={assisting || submitting}
+                placeholder="一句话灵感，例：众人被困停电阁楼，桌上摆着一封真假难辨的遗嘱……"
+                className="h-8 flex-1 text-[11.5px]"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void generateSceneDraft()}
+                disabled={
+                  assisting ||
+                  submitting ||
+                  !assistConcept.trim() ||
+                  participants.length < requiredParticipants
+                }
+                className="shrink-0 gap-1"
+              >
+                {assisting ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Sparkles className="size-3" />
+                )}
+                {assisting ? '企划中…' : 'AI 企划'}
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -454,7 +590,7 @@ export function CreateSceneDialog() {
               id="scene-conflict"
               value={conflict}
               onChange={(event) => setConflict(event.target.value)}
-              placeholder="例：石室中央有一瓶筑基丹，两人同时抵达，门口开始出现毒瘴。"
+              placeholder="描述众人登场时面对的紧迫局势与可见物件（切勿提前泄露隐藏真相）。"
               className="min-h-[70px]"
             />
           </div>
@@ -467,24 +603,9 @@ export function CreateSceneDialog() {
                   id="scene-rules"
                   value={rules}
                   onChange={(event) => setRules(event.target.value)}
-                  placeholder="例：秘境内空间紊乱，所有传音符彻底失效；灵力消耗速度加倍。"
+                  placeholder="本场特殊环境限制、封锁规则或代价加倍（喊卡结算后自动卸载）。"
                   className="min-h-[52px]"
                 />
-              </div>
-
-              <div className="flex items-center justify-between gap-3 rounded-sm border border-gold/30 bg-gold/[0.04] px-3 py-2">
-                <span className="text-[10.5px] leading-relaxed text-muted-foreground/65">
-                  快速填入「落日残碑」秘境：隐藏真相、局部布景、倒计时与机缘。
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 gap-1.5"
-                  onClick={applyRealmPreset}
-                >
-                  <Wand2 className="size-3" />
-                  填入
-                </Button>
               </div>
 
               <div className="space-y-1.5 rounded-sm border border-cinnabar/25 bg-cinnabar/[0.035] p-3">

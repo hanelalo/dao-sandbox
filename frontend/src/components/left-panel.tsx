@@ -30,6 +30,7 @@ export function LeftPanel() {
   const selectCharacter = useSandboxStore((state) => state.selectCharacter)
   const selectScene = useSandboxStore((state) => state.selectScene)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const setCreateCharOpen = useSandboxStore((state) => state.setCreateCharOpen)
   const setWorldConfigOpen = useSandboxStore(
     (state) => state.setWorldConfigOpen,
   )
@@ -175,10 +176,23 @@ export function LeftPanel() {
               <Users className="size-3" />
               角色池
             </span>
-            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/40">
-              click to x-ray
-            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setCreateCharOpen(true)}
+              disabled={busy}
+              className="h-6 gap-1 px-1.5 text-[10px] text-gold/80 hover:text-gold"
+              title="新建原创角色（支持 AI 灵感起草）"
+            >
+              <Plus className="size-3" />
+              新建
+            </Button>
           </div>
+          {characters.length === 0 ? (
+            <p className="rounded-sm border border-dashed border-border/60 px-2.5 py-3 text-[10.5px] leading-relaxed text-muted-foreground/50">
+              当前世界暂无角色。点击上方「新建」手动或用 AI 生成原创角色。
+            </p>
+          ) : null}
           <div className="space-y-1">
             {characters.map((character) => {
               const selected = character.id === selectedCharId
@@ -437,7 +451,7 @@ export function LeftPanel() {
               : '开启新场景 / 副本'}
         </Button>
         <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/40">
-          角色档案由初始剧本定义，V1 通过 X 光抽屉即时微调。
+          点击角色可开启 X 光透视；支持随时新建原创角色或通过剧本管理切换世界。
         </p>
       </div>
     </aside>

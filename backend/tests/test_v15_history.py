@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from app.config import Settings
+from app.config import SCHEMA_VERSION, Settings
 from app.core.state_manager import StateManager
 from app.main import create_app
 from app.schemas.api import CreateSceneRequest
@@ -77,7 +77,7 @@ def test_manual_commit_parses_metadata(temp_state: StateManager) -> None:
 
     assert commit.operation == "manual"
     assert commit.summary == "检查点甲"
-    assert commit.schema_version == "1.5.0"
+    assert commit.schema_version == SCHEMA_VERSION
     assert commit.day == world.clock.current_day
     assert commit.prompt_rev
     latest = history.list_commits(5)[0]

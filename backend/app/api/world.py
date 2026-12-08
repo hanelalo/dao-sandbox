@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
+
 from fastapi import APIRouter
 
 from app.api.deps import ServicesDep
+from app.config import APP_VERSION, SCHEMA_VERSION, get_settings
 from app.core.context_builder import ContextIsolationError
 from app.schemas.api import (
+    ResetWorldRequest,
     TimeskipPayload,
     TimeskipRequest,
     WorldOverview,
     WorldPatch,
 )
+from app.schemas.lore import Lorebook
+from app.schemas.manifest import DataManifest
+from app.schemas.preset import ScenePresetLibrary
+from app.schemas.timeline import Timeline
 from app.schemas.world import World
-from app.services.errors import InvalidOperationError
+from app.services.errors import InvalidOperationError, OperationConflictError
 from app.services.guards import validate_world_visible_fields
 from app.services.runtime import Services
 
@@ -63,12 +72,14 @@ async def get_world(services: ServicesDep) -> WorldOverview:
     with services.state.consistent_read():
         world, characters, scenes, timeline = services.state.read_overview()
         lorebook = services.state.load_lorebook()
+        presets = services.state.load_scene_presets()
     return WorldOverview(
         world=world,
         characters=characters,
         scenes=scenes,
         timeline=timeline,
         lorebook=lorebook,
+        scene_presets=presets.presets,
     )
 
 
@@ -116,6 +127,115 @@ async def replace_world(world: World, services: ServicesDep) -> World:
         )
         services.state.save_world(world)
         return world
+
+
+@router.post("/world/reset", response_model=WorldOverview)
+async def reset_world(
+    request: ResetWorldRequest,
+    services: ServicesDep,
+) -> WorldOverview:
+    """从零新建 / 重置世界：先自动备份并提交 Git，再原子替换故事树。"""
+    if not request.confirm:
+        raise InvalidOperationError("重置世界必须显式 confirm=true")
+    async with services.locks.write_lock():
+        active = [
+            scene
+            for scene in services.state.list_scenes()
+            if scene.status == "ACTIVE"
+        ]
+        if active:
+            raise OperationConflictError(
+                f"存在进行中的场景 {active[0].scene_id}，请先喊卡结算后再重置世界"
+            )
+
+        retained_characters = (
+            []
+            if request.clear_characters
+            else services.state.list_characters()
+        )
+        retained_lorebook = (
+            Lorebook()
+            if request.clear_lorebook
+            else services.state.load_lorebook()
+        )
+        retained_presets = (
+            ScenePresetLibrary()
+            if request.clear_presets
+            else services.state.load_scene_presets()
+        )
+
+        # 保留预设时校验新世界下预设自身依然满足隔离安检。
+        for preset in retained_presets.presets:
+            try:
+                services.context.assert_scene_setup_safe(
+                    request.world,
+                    preset.to_validation_scene(),
+                )
+            except ContextIsolationError as exc:
+                raise InvalidOperationError(
+                    f"保留的场景预设 {preset.name} 与新世界冲突：{exc}"
+                ) from exc
+
+        services.history.ensure_repo()
+        services.history.commit(
+            "pre_reset",
+            summary=f"before reset to {request.world.meta.title}",
+            required=False,
+            allow_empty=True,
+        )
+        services.state.backup_story_tree("reset_world")
+        services.state.prune_backups(get_settings().backup_max_count)
+
+        def _dump(payload: object) -> bytes:
+            return (
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            ).encode("utf-8")
+
+        manifest = DataManifest(
+            schema_version=SCHEMA_VERSION,
+            app_version=APP_VERSION,
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        )
+        targets: dict[str, bytes] = {
+            "manifest.json": _dump(manifest.model_dump(mode="json")),
+            "world.json": _dump(request.world.model_dump(mode="json")),
+            "lorebook.json": _dump(retained_lorebook.model_dump(mode="json")),
+            "timeline.json": _dump(Timeline().model_dump(mode="json")),
+            "scene_presets.json": _dump(
+                retained_presets.model_dump(mode="json")
+            ),
+        }
+        for character in retained_characters:
+            targets[f"characters/{character.id}.json"] = _dump(
+                character.model_dump(mode="json")
+            )
+
+        services.state.replace_story_tree(
+            targets,
+            delete_missing=True,
+            reason=f"reset_world:{request.world.meta.title}",
+        )
+        services.history.commit(
+            "reset_world",
+            summary=request.world.meta.title,
+            day=request.world.clock.current_day,
+            required=False,
+            allow_empty=True,
+        )
+
+        with services.state.consistent_read():
+            world, characters, scenes, timeline = services.state.read_overview()
+            lorebook = services.state.load_lorebook()
+            presets = services.state.load_scene_presets()
+        return WorldOverview(
+            world=world,
+            characters=characters,
+            scenes=scenes,
+            timeline=timeline,
+            lorebook=lorebook,
+            scene_presets=presets.presets,
+        )
 
 
 @router.post("/world/timeskip", response_model=TimeskipPayload)

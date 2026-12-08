@@ -1,0 +1,53 @@
+{
+  "id": "char_xiao",
+  "location": "文华殿偏阁",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["钦赐玄铁腰牌", "北境密信竹筒（已拆封）"],
+  "immutable_core": {
+    "name": "萧景琰",
+    "origin": "北境镇边王嫡长子，十六岁被召入京为质，亲眼目睹父王旧部被京中暗削兵权",
+    "core_obsession": "保住北境十万袍泽与萧氏满门，绝不任京师文官宰割"
+  },
+  "evolving_profile": {
+    "identity": "镇边王世子（京师质子）",
+    "temperament": "表面疏狂轻佻、骨子里冷硬果决、习惯以攻代守",
+    "abilities": [
+      "近身搏击（虽未佩剑，空手亦可制住寻常侍卫）",
+      "边军威慑（言辞带兵家煞气，擅用局势紧迫感迫人表态）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "从二品世子",
+    "exp_progress": 60,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "摆脱质子困局，拿到足以与京师平起平坐的筹码"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "京里这些穿绯袍的文官，打仗时缩在城后，和平时便拿军饷卡边军脖子；想活着离开京师，只能让他们互相咬起来。",
+    "current_goal": "弄清是谁在北境军饷案里嫁祸镇边府，并在必要时反咬内阁一口"
+  },
+  "relationships": {
+    "char_shen": {
+      "trust": 5,
+      "impression": "少见的真敢查账的书生，虽然天真，但若用得好是一把锋利的刀"
+    },
+    "char_wei": {
+      "trust": -50,
+      "impression": "首辅的鹰犬，笑面虎一只，削藩克扣军饷的折子多半出他之手"
+    },
+    "char_liu": {
+      "trust": -15,
+      "impression": "皇帝近侍，深不可测，或许知道乾清宫里的真实消息"
+    }
+  },
+  "private_memory": [
+    "【第1天】北境密探冒雪传信：工部运京的军饷原册里夹着一份仿造父王私印的领银凭据。"
+  ]
+}

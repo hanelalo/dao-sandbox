@@ -117,4 +117,5 @@ async def activate_template(
             scenes=scenes,
             timeline=timeline,
             lorebook=services.state.load_lorebook(),
+            scene_presets=services.state.load_scene_presets().presets,
         )

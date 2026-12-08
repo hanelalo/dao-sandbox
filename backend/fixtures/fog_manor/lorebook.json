@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "id": "lore_manor_generator",
+      "title": "柴油备用发电机",
+      "keywords": ["停电", "跳闸", "发电机", "地下室"],
+      "content": "雾港古宅建于礁石之上，遇台风停电时依靠地下室的柴油备用发电机供电；配电闸位于地下室铁门内侧，需管家铜钥匙方可开启。",
+      "priority": 10,
+      "visibility": "public",
+      "enabled": true
+    },
+    {
+      "id": "lore_manor_shipwreck",
+      "title": "远航号沉船旧案",
+      "keywords": ["远航号", "沉船", "航海日志", "电报"],
+      "content": "三年前秋，沈氏航运货轮“远航号”在雾港外海触礁沉没，十四名船员遇难。官方最终以轮机长醉酒操作失误草草结案，沈氏获赔巨额保险金。",
+      "priority": 9,
+      "visibility": "public",
+      "enabled": true
+    }
+  ]
+}

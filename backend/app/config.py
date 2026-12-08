@@ -13,9 +13,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = BACKEND_DIR / "data"
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 
-# V1.5 数据/应用版本。manifest.json 与模板必须声明兼容版本。
-APP_VERSION = "1.5.0"
-SCHEMA_VERSION = "1.5.0"
+# V1.6 数据/应用版本。manifest.json 与模板必须声明兼容版本。
+APP_VERSION = "1.6.0"
+SCHEMA_VERSION = "1.6.0"
 
 StructuredOutputMode = Literal["json_object", "json_schema"]
 

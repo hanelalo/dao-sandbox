@@ -1,0 +1,53 @@
+{
+  "id": "char_manqing",
+  "location": "古宅主餐厅",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["庄园主串铜钥匙", "银质怀表"],
+  "immutable_core": {
+    "name": "林曼青",
+    "origin": "沈家收养的孤女，自幼在庄园长大，替年迈庄主打理全部家务与私密往来二十年",
+    "core_obsession": "守住庄园里最后的体面与她视若亲人的秘密，不让外人践踏"
+  },
+  "evolving_profile": {
+    "identity": "雾港古宅总管家",
+    "temperament": "克制端庄、礼节周全、关键时刻冷硬如铁、极擅转移焦点",
+    "abilities": [
+      "宅邸掌控（熟知每扇门窗、备用电路与仆役通道位置）",
+      "情绪伪装（即便惊慌也能保持声音平稳、表情无波）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "庄园总管",
+    "exp_progress": 65,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "决定究竟是替旧主掩盖秘密，还是亲手撕开二十年旧债"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "外来的律师和探长只看账本与条文，根本不懂这栋宅子维系了多少人的活路。",
+    "current_goal": "稳住停电后的混乱局面，防止众人贸然闯入二楼西侧禁闭杂物间"
+  },
+  "relationships": {
+    "char_gu": {
+      "trust": -25,
+      "impression": "眼神像猎犬一样的侦探，极其危险，不能让他单独在宅里乱逛"
+    },
+    "char_zhou": {
+      "trust": -20,
+      "impression": "眼里只有佣金的律师，只要遗产归属生变就会翻脸"
+    },
+    "char_he": {
+      "trust": 15,
+      "impression": "照料老爷多年的家庭医生，为人还算可靠，但也各怀心事"
+    }
+  },
+  "private_memory": [
+    "【第1天】八点四十我送红茶去书房时，老爷正在烧一叠泛黄的航海日志，神色前所未有地惊恐。"
+  ]
+}

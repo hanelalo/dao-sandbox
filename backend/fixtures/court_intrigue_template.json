@@ -1,0 +1,10 @@
+{
+  "id": "court_intrigue",
+  "name": "雪夜金殿",
+  "description": "古风朝堂权谋：先帝骤崩前夜，一封来历不明的密折牵动寒门御史、首辅门生、北境质子与内廷大珰四方角力。",
+  "schema_version": "1.6.0",
+  "source_app_version": "1.6.0",
+  "created_at": "2026-12-08T00:00:00Z",
+  "tags": ["court", "intrigue", "builtin"],
+  "builtin": true
+}

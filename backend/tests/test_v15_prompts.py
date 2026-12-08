@@ -140,7 +140,7 @@ async def test_prompt_api(tmp_path: Path) -> None:
     ) as client:
         listing = await client.get("/api/prompts")
         assert listing.status_code == 200
-        assert len(listing.json()) == 10
+        assert len(listing.json()) == 13
 
         detail = await client.get("/api/prompts/character_system.j2")
         assert detail.status_code == 200

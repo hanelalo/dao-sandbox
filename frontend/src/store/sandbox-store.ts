@@ -11,6 +11,7 @@ import type {
   RumorItem,
   Scene,
   SceneMode,
+  ScenePreset,
   SettlePayload,
   StageErrorData,
   TimelineEntry,
@@ -83,11 +84,12 @@ interface SandboxState {
   /* modalSlice */
   createSceneOpen: boolean
   createScenePrefill: CreateScenePrefill | null
+  createCharOpen: boolean
   settleData: SettlePayload | null
   writerOpen: boolean
   worldConfigOpen: boolean
 
-  /* systemSlice (V1.5) */
+  /* systemSlice (V1.5 / V1.6) */
   systemMenuOpen: boolean
   historyOpen: boolean
   usageOpen: boolean
@@ -95,6 +97,7 @@ interface SandboxState {
   templateOpen: boolean
   promptEditorOpen: boolean
   lorebook: Lorebook
+  scenePresets: ScenePreset[]
   turnUsage: UsageSummary | null
   timeskipUsage: UsageSummary | null
 
@@ -102,6 +105,8 @@ interface SandboxState {
   setLoadError: (message: string | null) => void
   setLoading: (loading: boolean) => void
   setWorld: (world: World) => void
+  setCharacters: (characters: Character[]) => void
+  addCharacter: (character: Character) => void
   mergeCharacters: (characters: Character[]) => void
   setCharacter: (character: Character) => void
   updateScene: (scene: Scene) => void
@@ -124,6 +129,7 @@ interface SandboxState {
   selectCharacter: (characterId: string | null) => void
   openCreateScene: (prefill?: CreateScenePrefill) => void
   closeCreateScene: () => void
+  setCreateCharOpen: (value: boolean) => void
   openSettle: (payload: SettlePayload) => void
   closeSettle: () => void
   setWriterOpen: (value: boolean) => void
@@ -135,6 +141,7 @@ interface SandboxState {
   setTemplateOpen: (value: boolean) => void
   setPromptEditorOpen: (value: boolean) => void
   setLorebook: (lorebook: Lorebook) => void
+  setScenePresets: (presets: ScenePreset[]) => void
   setTimeskipUsage: (usage: UsageSummary | null) => void
 }
 
@@ -164,6 +171,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   createSceneOpen: false,
   createScenePrefill: null,
+  createCharOpen: false,
   settleData: null,
   writerOpen: false,
   worldConfigOpen: false,
@@ -175,6 +183,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   templateOpen: false,
   promptEditorOpen: false,
   lorebook: { entries: [] },
+  scenePresets: [],
   turnUsage: null,
   timeskipUsage: null,
 
@@ -183,6 +192,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       const orderedScenes = sortScenes(overview.scenes)
       const currentStillExists = state.currentSceneId
         ? orderedScenes.some((scene) => scene.scene_id === state.currentSceneId)
+        : false
+      const selectedStillExists = state.selectedCharId
+        ? overview.characters.some((char) => char.id === state.selectedCharId)
         : false
       const fallbackScene =
         orderedScenes.find((scene) => scene.status === 'ACTIVE') ??
@@ -199,11 +211,13 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
             b.created_at.localeCompare(a.created_at),
         ),
         lorebook: overview.lorebook ?? { entries: [] },
+        scenePresets: overview.scene_presets ?? [],
         // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
         turnUsage: null,
         timeskipUsage: null,
         loading: false,
         loadError: null,
+        selectedCharId: selectedStillExists ? state.selectedCharId : null,
         currentSceneId: currentStillExists
           ? state.currentSceneId
           : (fallbackScene?.scene_id ?? null),
@@ -214,6 +228,22 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   setLoading: (loading) => set({ loading }),
 
   setWorld: (world) => set({ world }),
+
+  setCharacters: (characters) =>
+    set((state) => ({
+      characters,
+      selectedCharId: characters.some((char) => char.id === state.selectedCharId)
+        ? state.selectedCharId
+        : null,
+    })),
+
+  addCharacter: (character) =>
+    set((state) => ({
+      characters: [
+        ...state.characters.filter((item) => item.id !== character.id),
+        character,
+      ],
+    })),
 
   mergeCharacters: (characters) =>
     set((state) => {
@@ -401,6 +431,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   closeCreateScene: () =>
     set({ createSceneOpen: false, createScenePrefill: null }),
 
+  setCreateCharOpen: (value) =>
+    set({ createCharOpen: value, isAutoPlaying: false }),
+
   openSettle: (payload) => set({ settleData: payload, isSettling: false }),
   closeSettle: () => set({ settleData: null }),
 
@@ -426,6 +459,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       isAutoPlaying: false,
     }),
   setLorebook: (lorebook) => set({ lorebook }),
+  setScenePresets: (scenePresets) => set({ scenePresets }),
   setTimeskipUsage: (usage) => set({ timeskipUsage: usage }),
 }))
 

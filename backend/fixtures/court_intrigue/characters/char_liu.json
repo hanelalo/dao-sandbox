@@ -1,0 +1,53 @@
+{
+  "id": "char_liu",
+  "location": "文华殿偏阁",
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": ["司礼监对牌", "象牙拂尘"],
+  "immutable_core": {
+    "name": "刘德安",
+    "origin": "幼年饥荒净身入宫，在浣衣局熬过十年寒冬，靠谨小慎微爬到司礼监秉笔副手",
+    "core_obsession": "在新旧交替的血雨腥风里活到最后，绝不替任何主子当替罪羊"
+  },
+  "evolving_profile": {
+    "identity": "司礼监随堂太监",
+    "temperament": "柔声细语、滴水不漏、极擅察言观色与装聋作哑",
+    "abilities": [
+      "宫禁耳目（知晓内廷各处值守换班与密道布局）",
+      "印鉴辨伪（经手批红十余年，一眼能辨朱砂与官印真假）"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "内廷四品随堂",
+    "exp_progress": 75,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "在储君未定之际押中真正赢家并握住保命把柄"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "外朝大臣总以为自己高贵，殊不知皇上一口痰卡住，整座紫禁城就得换天；谁能控制消息出口，谁就能活命。",
+    "current_goal": "试探外朝三方对今夜变局的真实底线，确保司礼监在账册风波中全身而退"
+  },
+  "relationships": {
+    "char_shen": {
+      "trust": -10,
+      "impression": "脾气硬的寒门御史，最容易被人当枪使，但也最难收买"
+    },
+    "char_wei": {
+      "trust": 10,
+      "impression": "内阁红人，面上客气，心里时刻想收回司礼监的批红权"
+    },
+    "char_xiao": {
+      "trust": -20,
+      "impression": "北境来的虎崽子，一旦放回关外，宫里谁都压不住他"
+    }
+  },
+  "private_memory": [
+    "【第1天】奉命来文华殿偏阁点验封存的工部勘合木匣，顺带听听外朝诸公的口风。"
+  ]
+}
