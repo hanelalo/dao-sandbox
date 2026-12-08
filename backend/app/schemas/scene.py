@@ -7,10 +7,12 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from app.schemas.agent_io import AftermathOutput, RefereeStateDiff
+from app.schemas.character import Character
 from app.schemas.common import (
     CharacterId,
     NonEmptyStr,
     OpportunityId,
+    RumorId,
     SceneId,
     StrictModel,
     TrimmedStr,
@@ -20,6 +22,20 @@ from app.schemas.world import TickingClock
 SceneMode = Literal["NORMAL", "DUNGEON"]
 SceneStatus = Literal["ACTIVE", "SETTLED"]
 SceneEventType = Literal["CHARACTER_TURN", "DIVINE_INJECT"]
+MAX_TURN_SNAPSHOTS = 5
+
+
+class TurnSnapshot(StrictModel):
+    """单轮执行前的精确恢复点；仅 ACTIVE 场景保留最近 5 轮，settle 时清空。"""
+
+    turn: int = Field(ge=1)
+    event_type: SceneEventType
+    previous_characters: list[Character] = Field(default_factory=list)
+    previous_local_state: dict[str, Any] = Field(default_factory=dict)
+    previous_ticking_clocks: list[TickingClock] = Field(default_factory=list)
+    added_rumor_ids: list[RumorId] = Field(default_factory=list)
+    # 若该轮触发了同轮自动追加的倒计时危机事件，撤回/重骰时一并回滚。
+    extra_event_count: int = Field(default=0, ge=0)
 
 
 class HiddenOpportunity(StrictModel):
@@ -104,6 +120,8 @@ class Scene(StrictModel):
     status: SceneStatus = "ACTIVE"
     location: NonEmptyStr
     participants: list[CharacterId] = Field(min_length=1)
+    # V1.6 新增：中途退场角色名单（participants 子集），保持历史校验与结算复盘兼容。
+    exited_participants: list[CharacterId] = Field(default_factory=list)
     initial_conflict: NonEmptyStr
     override_rules: TrimmedStr | None = None
     # 本场 / 副本专属隐藏真相，仅裁判与天道可见，绝不进入角色上下文。
@@ -117,12 +135,21 @@ class Scene(StrictModel):
     ticking_clocks: list[TickingClock] = Field(default_factory=list)
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
     events: list[SceneEvent] = Field(default_factory=list)
+    # V1.6 新增：最近最多 5 轮轮前快照，供撤回 / 重骰使用；结算时清空。
+    turn_snapshots: list[TurnSnapshot] = Field(default_factory=list)
     aftermath: AftermathOutput | None = None
 
     @model_validator(mode="after")
     def _validate_scene_consistency(self) -> Scene:
         if len(self.participants) != len(set(self.participants)):
             raise ValueError("participants 中存在重复角色")
+        if len(self.exited_participants) != len(set(self.exited_participants)):
+            raise ValueError("exited_participants 中存在重复角色")
+        unknown_exited = set(self.exited_participants) - set(self.participants)
+        if unknown_exited:
+            raise ValueError(
+                f"exited_participants 包含非本场参与者：{sorted(unknown_exited)}"
+            )
 
         clock_ids = [clock.id for clock in self.ticking_clocks]
         if len(clock_ids) != len(set(clock_ids)):
@@ -177,6 +204,11 @@ class Scene(StrictModel):
                     f"余波单包含非在场角色：{sorted(unknown_notes)}"
                 )
         return self
+
+    def active_participants(self) -> list[str]:
+        """返回当前仍在舞台上的角色 ID 列表（排除已退场角色）。"""
+        exited = set(self.exited_participants)
+        return [cid for cid in self.participants if cid not in exited]
 
     def opportunity(self, opportunity_id: str) -> HiddenOpportunity | None:
         for item in self.hidden_opportunities:

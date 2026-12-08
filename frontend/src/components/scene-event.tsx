@@ -1,12 +1,17 @@
 import {
+  Dices,
   Eye,
   Gavel,
   Quote,
   Sparkles,
+  Undo2,
   UserRound,
+  X,
 } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { Character, Scene, SceneEvent } from '@/types/api'
 
@@ -16,17 +21,28 @@ interface SceneEventCardProps {
   characters: Character[]
   showThoughts: boolean
   index: number
+  canUndo?: boolean
+  canRegenerate?: boolean
+  busy?: boolean
+  onUndo?: () => void
+  onRegenerate?: (options: {
+    forcedActorId?: string | null
+    directorNote?: string | null
+  }) => void
 }
 
 function stateDiffChips(event: SceneEvent, characters: Character[]) {
   const nameOf = (id: string) =>
     characters.find((item) => item.id === id)?.immutable_core.name ?? id
-  const chips: Array<{ key: string; label: string; tone: 'jade' | 'cinnabar' | 'secondary' }> = []
+  const chips: Array<{
+    key: string
+    label: string
+    tone: 'jade' | 'cinnabar' | 'secondary'
+  }> = []
   for (const [name, value] of Object.entries(
     event.state_diff.scene_local_state,
   )) {
-    const rendered =
-      typeof value === 'string' ? value : JSON.stringify(value)
+    const rendered = typeof value === 'string' ? value : JSON.stringify(value)
     chips.push({
       key: `local-${name}`,
       label: `${name} → ${rendered}`,
@@ -88,9 +104,30 @@ export function SceneEventCard({
   characters,
   showThoughts,
   index,
+  canUndo = false,
+  canRegenerate = false,
+  busy = false,
+  onUndo,
+  onRegenerate,
 }: SceneEventCardProps) {
+  const [regenOpen, setRegenOpen] = useState(false)
+  const [directorNote, setDirectorNote] = useState('')
+  const [keepSameActor, setKeepSameActor] = useState(true)
+
   const style: CSSProperties = {
     animationDelay: `${Math.min(index, 8) * 35}ms`,
+  }
+
+  const submitRegenerate = () => {
+    if (!onRegenerate) return
+    const forcedActorId =
+      keepSameActor && event.actor_id ? event.actor_id : null
+    onRegenerate({
+      forcedActorId,
+      directorNote: directorNote.trim() || null,
+    })
+    setRegenOpen(false)
+    setDirectorNote('')
   }
 
   if (event.type === 'DIVINE_INJECT') {
@@ -102,7 +139,7 @@ export function SceneEventCard({
           : `仅 ${event.visible_to.length} 人可见`
     return (
       <div className="animate-rise" style={style}>
-        <div className="gold-banner rounded-sm px-4 py-3 pr-16">
+        <div className="gold-banner rounded-sm px-4 py-3">
           <div className="flex items-center gap-2">
             <Sparkles className="size-3.5 text-gold" />
             <span className="text-[10px] uppercase tracking-[0.26em] text-gold/80">
@@ -111,6 +148,19 @@ export function SceneEventCard({
             <span className="ml-auto text-[9.5px] tracking-wide text-gold/50">
               {visibleLabel}
             </span>
+            {canUndo && onUndo ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={onUndo}
+                className="h-6 gap-1 px-1.5 text-[10px] text-gold/70 hover:text-gold"
+                title="撤回此条天道事件"
+              >
+                <Undo2 className="size-3" />
+                撤回
+              </Button>
+            ) : null}
           </div>
           <p className="mt-1.5 font-display text-[14px] leading-relaxed text-[hsl(var(--gold))] text-shadow-gold">
             {event.referee_result}
@@ -153,7 +203,85 @@ export function SceneEventCard({
             机缘 · {opportunity.name}
           </Badge>
         ) : null}
+        {canRegenerate && onRegenerate ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => setRegenOpen((value) => !value)}
+            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground/70 hover:text-gold"
+            title="重骰本轮（支持附带导演微调指令）"
+          >
+            <Dices className="size-3" />
+            重骰
+          </Button>
+        ) : null}
+        {canUndo && onUndo ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={onUndo}
+            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground/70 hover:text-cinnabar"
+            title="撤回本轮并还原血量、物品、局部布景、倒计时与传闻"
+          >
+            <Undo2 className="size-3" />
+            撤回
+          </Button>
+        ) : null}
       </div>
+
+      {regenOpen && canRegenerate && onRegenerate ? (
+        <div className="mb-2 ml-7 space-y-2 rounded-sm border border-gold/30 bg-gold/[0.05] p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] tracking-wide text-gold/80">
+              重骰第 {event.turn} 轮 · 可选导演微调指令（仅本轮生效，失败不覆盖原轮）
+            </span>
+            <button
+              type="button"
+              onClick={() => setRegenOpen(false)}
+              className="text-muted-foreground/60 hover:text-foreground"
+              aria-label="关闭重骰面板"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={directorNote}
+              onChange={(e) => setDirectorNote(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  submitRegenerate()
+                }
+              }}
+              placeholder="例：语气更强硬，不要退让，直接逼问玉瓶来历（可留空）"
+              className="h-8 flex-1 text-[11.5px]"
+              maxLength={300}
+            />
+            <label className="flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground/75">
+              <input
+                type="checkbox"
+                checked={keepSameActor}
+                onChange={(e) => setKeepSameActor(e.target.checked)}
+                className="accent-[hsl(var(--gold))]"
+              />
+              保持同角色
+            </label>
+            <Button
+              variant="gold"
+              size="sm"
+              disabled={busy}
+              onClick={submitRegenerate}
+              className="h-8 gap-1"
+            >
+              <Dices className="size-3" />
+              确认重骰
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="space-y-2 pl-7">
         {showThoughts && event.private_thought ? (

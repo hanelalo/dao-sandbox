@@ -18,6 +18,18 @@ export interface TickingClock {
   id: string
   name: string
   remaining_hours: number
+  /** V1.6：每轮自动扣减小时数；0 表示仅靠快进或裁判扣减。 */
+  hours_per_turn?: number
+  /** V1.6：归零时自动生成的危机钩子正文。 */
+  expiry_hook?: string | null
+  /** V1.6：是否已触发过归零危机。 */
+  expired_triggered?: boolean
+}
+
+export interface ExpiredClockNotice {
+  clock_id: string
+  name: string
+  expiry_hook?: string | null
 }
 
 export interface WorldClock {
@@ -159,12 +171,24 @@ export interface AftermathOutput {
   character_notes: AftermathCharacterNote[]
 }
 
+export interface TurnSnapshot {
+  turn: number
+  event_type: SceneEventType
+  previous_characters: Character[]
+  previous_local_state: Record<string, unknown>
+  previous_ticking_clocks: TickingClock[]
+  added_rumor_ids: string[]
+  extra_event_count?: number
+}
+
 export interface Scene {
   scene_id: string
   mode: SceneMode
   status: SceneStatus
   location: string
   participants: string[]
+  /** V1.6：中途退场角色 ID 列表（participants 的子集）。 */
+  exited_participants?: string[]
   initial_conflict: string
   override_rules: string | null
   /** 本场 / 副本专属隐藏真相：仅裁判与天道可见。 */
@@ -177,6 +201,8 @@ export interface Scene {
   ticking_clocks: TickingClock[]
   hidden_opportunities: HiddenOpportunity[]
   events: SceneEvent[]
+  /** V1.6：最近最多 5 轮轮前快照，供撤回 / 重骰判断。 */
+  turn_snapshots?: TurnSnapshot[]
   aftermath: AftermathOutput | null
 }
 
@@ -231,8 +257,37 @@ export interface NextTurnPayload {
   event: SceneEvent
   scene: Scene
   characters: Character[]
+  /** 本轮刚归零的倒计时危机提示。 */
+  triggered_clocks?: ExpiredClockNotice[]
   /** 本轮所有 LLM 调用的消耗；旧后端可能省略。 */
   usage?: UsageSummary | null
+}
+
+export interface UndoTurnPayload {
+  undone_event: SceneEvent
+  undone_extra_events?: SceneEvent[]
+  scene: Scene
+  world: World
+  characters: Character[]
+}
+
+export interface RegenerateTurnRequest {
+  forced_actor_id?: string | null
+  director_note?: string | null
+}
+
+export interface ScenePatch {
+  location?: string
+  override_rules?: string | null
+  clear_override_rules?: boolean
+  hidden_truth?: string | null
+  clear_hidden_truth?: boolean
+  secret_keywords?: string[]
+  local_state?: Record<string, unknown>
+  ticking_clocks?: TickingClock[]
+  hidden_opportunities?: HiddenOpportunity[]
+  add_participants?: string[]
+  remove_participants?: string[]
 }
 
 export interface SettlePayload {
@@ -250,6 +305,7 @@ export interface TimeskipPayload {
   characters: Character[]
   /** 快进会推进当前 ACTIVE 场景的 ticking_clocks。 */
   scenes: Scene[]
+  triggered_clocks?: ExpiredClockNotice[]
   usage?: UsageSummary | null
 }
 
@@ -333,6 +389,20 @@ export interface CharActedData {
   speech: string
 }
 
+export interface CharDeltaData {
+  scene_id: string
+  turn: number
+  actor_id: string
+  field: 'thought' | 'action_intent' | 'speech'
+  delta: string
+}
+
+export interface RefereeDeltaData {
+  scene_id: string
+  turn: number
+  delta: string
+}
+
 export interface StageErrorData {
   message: string
   error_type: string
@@ -341,7 +411,9 @@ export interface StageErrorData {
 
 export type StageStreamEvent =
   | { name: 'actor_picked'; data: ActorPickedData }
+  | { name: 'char_delta'; data: CharDeltaData }
   | { name: 'char_acted'; data: CharActedData }
+  | { name: 'referee_delta'; data: RefereeDeltaData }
   | { name: 'turn_done'; data: NextTurnPayload }
   | { name: 'error'; data: StageErrorData }
 

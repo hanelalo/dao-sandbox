@@ -4,10 +4,12 @@ import type {
   ActiveView,
   ActorPickedData,
   CharActedData,
+  CharDeltaData,
   Character,
   InjectRequest,
   Lorebook,
   NextTurnPayload,
+  RefereeDeltaData,
   RumorItem,
   Scene,
   SceneMode,
@@ -15,6 +17,7 @@ import type {
   SettlePayload,
   StageErrorData,
   TimelineEntry,
+  UndoTurnPayload,
   UsageSummary,
   World,
   WorldOverview,
@@ -45,7 +48,28 @@ function sortScenes(scenes: Scene[]): Scene[] {
 
 export interface StageFailure extends StageErrorData {
   /** 区分失败来源：只有推演失败才应提供“重试本轮”。 */
-  source: 'turn' | 'inject' | 'settle' | 'timeskip'
+  source: 'turn' | 'inject' | 'settle' | 'timeskip' | 'undo'
+  /** M13：天道 422 命中秘密短语时的错误码与候选列表（不含他人内心）。 */
+  code?: string
+  candidates?: string[]
+  /** 触发 422 的原始天道提交载荷，供一键勾选揭示并重发。 */
+  failedInject?: InjectRequest
+}
+
+export interface LiveCharDraft {
+  scene_id: string
+  turn: number
+  actor_id: string
+  actor_name: string
+  thought: string
+  action_intent: string
+  speech: string
+}
+
+export interface LiveRefereeDraft {
+  scene_id: string
+  turn: number
+  text: string
 }
 
 /** 排队中的天道事件必须绑定提交时的场景，避免切换场景后误注入。 */
@@ -70,10 +94,13 @@ interface SandboxState {
   isAutoPlaying: boolean
   forcedNextActorId: string | null
   pendingActor: ActorPickedData | null
+  liveDraft: LiveCharDraft | null
   liveEvent: CharActedData | null
+  liveRefereeDraft: LiveRefereeDraft | null
   stageError: StageFailure | null
   pendingInject: QueuedInject | null
   isInjecting: boolean
+  isUndoing: boolean
   isSettling: boolean
   isTimeskipping: boolean
   showThoughts: boolean
@@ -84,6 +111,7 @@ interface SandboxState {
   /* modalSlice */
   createSceneOpen: boolean
   createScenePrefill: CreateScenePrefill | null
+  editSceneOpen: boolean
   createCharOpen: boolean
   settleData: SettlePayload | null
   writerOpen: boolean
@@ -118,17 +146,23 @@ interface SandboxState {
   setAutoPlaying: (value: boolean) => void
   setForcedNextActorId: (characterId: string | null) => void
   setPendingActor: (actor: ActorPickedData | null) => void
+  appendCharDelta: (delta: CharDeltaData) => void
   setLiveEvent: (event: CharActedData | null) => void
+  appendRefereeDelta: (delta: RefereeDeltaData) => void
+  clearLiveDrafts: () => void
   setStageError: (error: StageFailure | null) => void
   setPendingInject: (payload: QueuedInject | null) => void
   setInjecting: (value: boolean) => void
+  setUndoing: (value: boolean) => void
   setSettling: (value: boolean) => void
   setTimeskipping: (value: boolean) => void
   toggleThoughts: () => void
   applyTurn: (payload: NextTurnPayload) => void
+  applyUndo: (payload: UndoTurnPayload) => void
   selectCharacter: (characterId: string | null) => void
   openCreateScene: (prefill?: CreateScenePrefill) => void
   closeCreateScene: () => void
+  setEditSceneOpen: (value: boolean) => void
   setCreateCharOpen: (value: boolean) => void
   openSettle: (payload: SettlePayload) => void
   closeSettle: () => void
@@ -159,10 +193,13 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   isAutoPlaying: false,
   forcedNextActorId: null,
   pendingActor: null,
+  liveDraft: null,
   liveEvent: null,
+  liveRefereeDraft: null,
   stageError: null,
   pendingInject: null,
   isInjecting: false,
+  isUndoing: false,
   isSettling: false,
   isTimeskipping: false,
   showThoughts: true,
@@ -171,6 +208,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   createSceneOpen: false,
   createScenePrefill: null,
+  editSceneOpen: false,
   createCharOpen: false,
   settleData: null,
   writerOpen: false,
@@ -316,7 +354,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       activeView: 'MICRO',
       stageError: null,
       pendingActor: null,
+      liveDraft: null,
       liveEvent: null,
+      liveRefereeDraft: null,
       isAutoPlaying: false,
       forcedNextActorId: null,
       pendingInject: null,
@@ -332,10 +372,55 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   setForcedNextActorId: (characterId) =>
     set({ forcedNextActorId: characterId }),
   setPendingActor: (actor) => set({ pendingActor: actor }),
-  setLiveEvent: (event) => set({ liveEvent: event }),
+  appendCharDelta: (delta) =>
+    set((state) => {
+      const base: LiveCharDraft =
+        state.liveDraft &&
+        state.liveDraft.scene_id === delta.scene_id &&
+        state.liveDraft.turn === delta.turn
+          ? state.liveDraft
+          : {
+              scene_id: delta.scene_id,
+              turn: delta.turn,
+              actor_id: delta.actor_id,
+              actor_name:
+                state.pendingActor?.actor_id === delta.actor_id
+                  ? state.pendingActor.actor_name
+                  : (state.characters.find((c) => c.id === delta.actor_id)
+                      ?.immutable_core.name ?? delta.actor_id),
+              thought: '',
+              action_intent: '',
+              speech: '',
+            }
+      return {
+        liveDraft: {
+          ...base,
+          [delta.field]: base[delta.field] + delta.delta,
+        },
+      }
+    }),
+  setLiveEvent: (event) => set({ liveEvent: event, liveDraft: null }),
+  appendRefereeDelta: (delta) =>
+    set((state) => {
+      const base: LiveRefereeDraft =
+        state.liveRefereeDraft &&
+        state.liveRefereeDraft.scene_id === delta.scene_id &&
+        state.liveRefereeDraft.turn === delta.turn
+          ? state.liveRefereeDraft
+          : { scene_id: delta.scene_id, turn: delta.turn, text: '' }
+      return {
+        liveRefereeDraft: {
+          ...base,
+          text: base.text + delta.delta,
+        },
+      }
+    }),
+  clearLiveDrafts: () =>
+    set({ pendingActor: null, liveDraft: null, liveEvent: null, liveRefereeDraft: null }),
   setStageError: (error) => set({ stageError: error }),
   setPendingInject: (payload) => set({ pendingInject: payload }),
   setInjecting: (value) => set({ isInjecting: value }),
+  setUndoing: (value) => set({ isUndoing: value }),
   setSettling: (value) => set({ isSettling: value }),
   setTimeskipping: (value) => set({ isTimeskipping: value }),
 
@@ -393,13 +478,35 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         characters: Array.from(byId.values()),
         // 旧场景的 turn_done 不应清掉当前场景自己的实时状态/注入错误。
         pendingActor: stillCurrent ? null : state.pendingActor,
+        liveDraft: stillCurrent ? null : state.liveDraft,
         liveEvent: stillCurrent ? null : state.liveEvent,
+        liveRefereeDraft: stillCurrent ? null : state.liveRefereeDraft,
         stageError: stillCurrent ? null : state.stageError,
         isGenerating: false,
         forcedNextActorId: forced?.status.alive
           ? state.forcedNextActorId
           : null,
         turnUsage: usage,
+      }
+    }),
+
+  applyUndo: (payload) =>
+    set((state) => {
+      const byId = new Map(state.characters.map((char) => [char.id, char]))
+      for (const char of payload.characters) byId.set(char.id, char)
+      const stillCurrent = state.currentSceneId === payload.scene.scene_id
+      return {
+        world: payload.world,
+        scenes: state.scenes.map((scene) =>
+          scene.scene_id === payload.scene.scene_id ? payload.scene : scene,
+        ),
+        characters: Array.from(byId.values()),
+        pendingActor: stillCurrent ? null : state.pendingActor,
+        liveDraft: stillCurrent ? null : state.liveDraft,
+        liveEvent: stillCurrent ? null : state.liveEvent,
+        liveRefereeDraft: stillCurrent ? null : state.liveRefereeDraft,
+        stageError: stillCurrent ? null : state.stageError,
+        isUndoing: false,
       }
     }),
 
@@ -412,6 +519,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       state.isGenerating ||
       state.isSettling ||
       state.isInjecting ||
+      state.isUndoing ||
       state.isTimeskipping
     ) {
       toast.info('当前有操作在进行，请稍后再开启新场景')
@@ -430,6 +538,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
 
   closeCreateScene: () =>
     set({ createSceneOpen: false, createScenePrefill: null }),
+
+  setEditSceneOpen: (value) =>
+    set({ editSceneOpen: value, isAutoPlaying: false }),
 
   setCreateCharOpen: (value) =>
     set({ createCharOpen: value, isAutoPlaying: false }),

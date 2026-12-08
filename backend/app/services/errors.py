@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 
 class ServiceError(RuntimeError):
     """服务层可预期的业务错误。"""
@@ -19,6 +21,24 @@ class OperationConflictError(ServiceError):
 
 class InvalidOperationError(ServiceError):
     status_code = 422
+
+
+class SecretLeakError(InvalidOperationError):
+    """天道事件包含未声明的秘密短语，返回可一键勾选揭示的候选短语列表。
+
+    红线（ADR-V16-06）：candidates 严禁包含任何他人的 private_thought。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        candidates: Sequence[str] = (),
+        code: str = "SECRET_REVEAL_REQUIRED",
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.candidates = list(candidates)
 
 
 class HistoryError(ServiceError):

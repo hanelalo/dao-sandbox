@@ -28,7 +28,7 @@ from app.config import APP_VERSION
 from app.core.context_builder import ContextIsolationError
 from app.core.llm_gateway import LLMStructuredOutputError
 from app.core.state_manager import StateError
-from app.services.errors import ServiceError
+from app.services.errors import SecretLeakError, ServiceError
 from app.services.runtime import Services, build_services
 
 # 端口池 9000~9002：默认后端 9000、前端 9001，可用 start.sh 环境变量覆盖。
@@ -106,6 +106,15 @@ def _register_error_handlers(app: FastAPI) -> None:
         exc: ServiceError,
     ) -> JSONResponse:
         del request
+        if isinstance(exc, SecretLeakError):
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "detail": str(exc),
+                    "code": exc.code,
+                    "candidates": exc.candidates,
+                },
+            )
         return _error_response(exc.status_code, str(exc))
 
     @app.exception_handler(FileNotFoundError)

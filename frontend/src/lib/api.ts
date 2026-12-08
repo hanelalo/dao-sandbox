@@ -28,6 +28,7 @@ import type {
   RestoreResult,
   Scene,
   SceneEvent,
+  ScenePatch,
   ScenePreset,
   SettlePayload,
   SettleRequest,
@@ -35,6 +36,7 @@ import type {
   TemplateDetail,
   TemplateSummary,
   TimeskipPayload,
+  UndoTurnPayload,
   UsageGroupBy,
   UsagePeriod,
   UsageRecord,
@@ -54,16 +56,39 @@ export const API_BASE = RAW_BASE.replace(/\/+$/, '')
 
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
+  readonly candidates?: string[]
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    options?: { code?: string; candidates?: string[] },
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = options?.code
+    this.candidates = options?.candidates
   }
 }
 
 interface ProblemDetail {
   detail?: unknown
+  code?: unknown
+  candidates?: unknown
+}
+
+function extractErrorOptions(
+  payload: unknown,
+): { code?: string; candidates?: string[] } | undefined {
+  if (typeof payload !== 'object' || payload === null) return undefined
+  const problem = payload as ProblemDetail
+  const code = typeof problem.code === 'string' ? problem.code : undefined
+  const candidates = Array.isArray(problem.candidates)
+    ? problem.candidates.filter((item): item is string => typeof item === 'string')
+    : undefined
+  if (!code && (!candidates || candidates.length === 0)) return undefined
+  return { code, candidates }
 }
 
 function extractDetail(payload: unknown, fallback: string): string {
@@ -108,6 +133,7 @@ async function request<T>(
     throw new ApiError(
       response.status,
       extractDetail(payload, `请求失败（HTTP ${response.status}）`),
+      extractErrorOptions(payload),
     )
   }
 
@@ -129,6 +155,7 @@ async function requestBlob(
     throw new ApiError(
       response.status,
       extractDetail(payload, `请求失败（HTTP ${response.status}）`),
+      extractErrorOptions(payload),
     )
   }
   return response.blob()
@@ -149,6 +176,7 @@ async function requestForm<T>(path: string, form: FormData): Promise<T> {
     throw new ApiError(
       response.status,
       extractDetail(payload, `请求失败（HTTP ${response.status}）`),
+      extractErrorOptions(payload),
     )
   }
   return (await response.json()) as T
@@ -257,6 +285,20 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  patchScene(sceneId: string, patch: ScenePatch): Promise<Scene> {
+    return request<Scene>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+  },
+
+  undoTurn(sceneId: string): Promise<UndoTurnPayload> {
+    return request<UndoTurnPayload>(
+      `/api/scenes/${encodeURIComponent(sceneId)}/undo_turn`,
+      { method: 'POST', body: JSON.stringify({}) },
+    )
   },
 
   inject(sceneId: string, payload: InjectRequest): Promise<SceneEvent> {

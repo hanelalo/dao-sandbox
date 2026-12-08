@@ -25,7 +25,7 @@
   装饰。
 - **可能方向**：每轮/每 N 轮扣固定小时；或明确“仅在宏观快进时流逝”，并在
   开台弹窗中提示；归零时生成强制结算或天道事件。
-- **状态**：V1 暂不处理（产品决策：先保留现状）。
+- **状态**：已解决（V1.6 Milestone 13，2026-12-08）。`TickingClock` 已扩展 `hours_per_turn`、`expiry_hook` 与 `expired_triggered`：`next_turn` 逐轮自动扣减未被裁判修改的倒计时，`next_turn` / `timeskip` 归零时置位防重并自动注入危机 `DIVINE_INJECT` 与返回 `triggered_clocks`，且支持随 `undo_turn` 联动回滚。
 
 ## 3. 断线重试的幂等性
 

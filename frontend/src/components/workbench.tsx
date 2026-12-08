@@ -9,6 +9,7 @@ import { MicroStage } from '@/components/micro-stage'
 import { TopBar } from '@/components/top-bar'
 import { CreateCharacterDialog } from '@/components/modals/create-character-dialog'
 import { CreateSceneDialog } from '@/components/modals/create-scene-dialog'
+import { EditSceneDialog } from '@/components/modals/edit-scene-dialog'
 import { HistoryDialog } from '@/components/modals/history-dialog'
 import { LorebookDialog } from '@/components/modals/lorebook-dialog'
 import { PromptEditorDialog } from '@/components/modals/prompt-editor-dialog'
@@ -104,6 +105,12 @@ export function Workbench() {
                 onRetry={() => {
                   void runner.runTurn()
                 }}
+                onUndo={() => {
+                  void runner.undoLastTurn()
+                }}
+                onRegenerate={(options) => {
+                  void runner.regenerateLastTurn(options)
+                }}
               />
             )}
           </main>
@@ -120,6 +127,7 @@ export function Workbench() {
 
       <CreateCharacterDialog />
       <CreateSceneDialog />
+      <EditSceneDialog />
       <SettleDialog />
       <WorldConfigDialog />
       <WriterRoomDialog />

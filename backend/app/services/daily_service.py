@@ -11,9 +11,9 @@ from app.core.llm_gateway import LLMGateway
 from app.core.state_manager import StateManager, StateWrites
 from app.core.usage_tracker import OperationHandle, UsageTracker
 from app.schemas.agent_io import DailyBriefOutput
-from app.schemas.api import TimeskipPayload
+from app.schemas.api import ExpiredClockNotice, TimeskipPayload
 from app.schemas.character import Character
-from app.schemas.scene import Scene
+from app.schemas.scene import Scene, SceneEvent
 from app.schemas.timeline import DailyBrief, TimelineEntry
 from app.schemas.world import World
 from app.services.history_service import HistoryService
@@ -116,14 +116,56 @@ class DailyService:
                 # 副本倒计时属于场景；V1 单舞台最多一个 ACTIVE 场景。
                 updated_active_scene: Scene | None = None
                 updated_scenes: list[Scene] = []
+                triggered_clocks: list[ExpiredClockNotice] = []
                 for scene in scenes:
                     updated_scene = scene.model_copy(deep=True)
                     if updated_scene.status == "ACTIVE":
+                        next_turn = (
+                            max(event.turn for event in updated_scene.events) + 1
+                            if updated_scene.events
+                            else 1
+                        )
+                        event_visible_to = (
+                            list(updated_scene.active_participants())
+                            if updated_scene.exited_participants
+                            else None
+                        )
+                        extra_events: list[SceneEvent] = []
                         for clock in updated_scene.ticking_clocks:
                             clock.remaining_hours = max(
                                 0,
                                 clock.remaining_hours - days * 24,
                             )
+                            if (
+                                clock.remaining_hours == 0
+                                and not clock.expired_triggered
+                            ):
+                                clock.expired_triggered = True
+                                triggered_clocks.append(
+                                    ExpiredClockNotice(
+                                        clock_id=clock.id,
+                                        name=clock.name,
+                                        expiry_hook=clock.expiry_hook,
+                                    )
+                                )
+                                if clock.expiry_hook:
+                                    extra_events.append(
+                                        SceneEvent(
+                                            turn=next_turn,
+                                            type="DIVINE_INJECT",
+                                            referee_result=(
+                                                f"【倒计时归零 · {clock.name}】"
+                                                f"{clock.expiry_hook}"
+                                            ),
+                                            visible_to=event_visible_to,
+                                        )
+                                    )
+                                    next_turn += 1
+                        if extra_events:
+                            updated_scene.events = [
+                                *updated_scene.events,
+                                *extra_events,
+                            ]
                         updated_active_scene = updated_scene
                     updated_scenes.append(updated_scene)
 
@@ -189,6 +231,7 @@ class DailyService:
                         for character in characters
                     ],
                     scenes=updated_scenes,
+                    triggered_clocks=triggered_clocks,
                     usage=(
                         self._usage.summary_for(handle)
                         if self._usage is not None and handle is not None

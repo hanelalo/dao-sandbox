@@ -48,6 +48,22 @@ def ensure_participant(scene: Scene, character_id: str, *, label: str) -> None:
         )
 
 
+def ensure_active_participant(
+    scene: Scene,
+    character_id: str,
+    *,
+    label: str,
+) -> None:
+    if character_id not in scene.participants:
+        raise InvalidOperationError(
+            f"{label} {character_id} 不在场景 {scene.scene_id} 的参与者中"
+        )
+    if character_id in scene.exited_participants:
+        raise InvalidOperationError(
+            f"{label} {character_id} 已退场，当前不在场景 {scene.scene_id} 的舞台上"
+        )
+
+
 def ensure_alive(character: Character, *, label: str) -> None:
     if not character.status.alive:
         raise InvalidOperationError(f"{label} {character.id} 已死亡，不能参与行动")
@@ -59,9 +75,13 @@ def select_actor(
     *,
     character_id: str,
     label: str,
+    active_only: bool = True,
 ) -> Character:
     """校验被指定/被选中的角色在场且存活。"""
-    ensure_participant(scene, character_id, label=label)
+    if active_only:
+        ensure_active_participant(scene, character_id, label=label)
+    else:
+        ensure_participant(scene, character_id, label=label)
     character = characters[character_id]
     ensure_alive(character, label=label)
     return character
@@ -101,15 +121,23 @@ def validate_triggered_opportunity(
         )
 
 
-def validate_visible_to(scene: Scene, visible_to: Sequence[str] | None) -> None:
+def validate_visible_to(
+    scene: Scene,
+    visible_to: Sequence[str] | None,
+    *,
+    active_only: bool = True,
+) -> None:
     if visible_to is None:
         return
     if len(visible_to) != len(set(visible_to)):
         raise InvalidOperationError("visible_to 中存在重复角色")
-    unknown = set(visible_to) - set(scene.participants)
+    allowed = set(
+        scene.active_participants() if active_only else scene.participants
+    )
+    unknown = set(visible_to) - allowed
     if unknown:
         raise InvalidOperationError(
-            f"visible_to 包含非在场角色：{sorted(unknown)}"
+            f"visible_to 包含非在场角色（含已退场）：{sorted(unknown)}"
         )
 
 
@@ -118,7 +146,7 @@ def validate_evolution_targets(
     characters: Mapping[str, Character],
     character_ids: Sequence[str],
 ) -> list[str]:
-    """去重并校验手动触发蜕变的角色：必须在场且存活。"""
+    """去重并校验手动触发蜕变的角色：必须曾参演本场且存活（含中途退场者）。"""
     result: list[str] = []
     for character_id in character_ids:
         if character_id in result:
@@ -128,6 +156,7 @@ def validate_evolution_targets(
             characters,
             character_id=character_id,
             label="蜕变目标",
+            active_only=False,
         )
         result.append(character_id)
     return result
@@ -190,15 +219,30 @@ def validate_scene_setup(
     state: StateManager,
     world: World,
     scene: Scene,
+    *,
+    exclude_scene_id: str | None = None,
 ) -> None:
-    """建场时拒绝会进入角色上下文的秘密或他人内心。"""
+    """建场或改场时拒绝会进入角色上下文的秘密或他人内心。
+
+    `exclude_scene_id` 用于 `PATCH /api/scenes/{id}`：排除本场景落盘前的旧版本
+    秘密，防止作者修改/清除旧秘密后被旧版本自身拦截；但本场景已有事件的
+    `private_thought` 仍必须纳入禁止列表，防止改局把角色内心写进布景。
+    """
     existing = state.list_scenes()
+    other_scenes = (
+        [item for item in existing if item.scene_id != exclude_scene_id]
+        if exclude_scene_id is not None
+        else existing
+    )
+    thought_scenes = (
+        [*other_scenes, scene] if exclude_scene_id is not None else existing
+    )
     try:
         context.assert_scene_setup_safe(
             world,
             scene,
-            forbidden_private_thoughts=_private_thoughts(context, existing),
-            extra_secret_phrases=_all_scene_secret_phrases(context, existing),
+            forbidden_private_thoughts=_private_thoughts(context, thought_scenes),
+            extra_secret_phrases=_all_scene_secret_phrases(context, other_scenes),
         )
     except ContextIsolationError as exc:
         raise InvalidOperationError(str(exc)) from exc
@@ -270,7 +314,7 @@ def apply_referee_state_diff(
     - `scene_local_state` 浅合并进当前场景；
     - `new_public_rumors` 转为带默认保质期的 `RumorItem` 写入天下公告板。
     """
-    participant_set = set(scene.participants)
+    participant_set = set(scene.active_participants())
     updated_world = world.model_copy(deep=True)
     updated_scene = scene.model_copy(deep=True)
     updated_characters = {

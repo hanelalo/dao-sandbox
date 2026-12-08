@@ -77,7 +77,7 @@
 - [x] **单条关系删除**：`CharacterPatch.relationship_removals` + X 光保存，支持只删除指定关系而不清空整个关系网
 - [x] **busy 时禁用刷新与作家室**：推演 / 结算 / 注入 / 快进期间禁止重新读取存档与打开作家室，避免读半提交状态或并发长请求
 - [x] **文档一致性**：README 重置流程、测试基线、DUNGEON 人数、422/409 提示、目录结构与 `.gitignore` 同步更新
-- [ ] **副本倒计时语义**：`ticking_clocks` 随宏观快进推进，归零不触发事件；场景内逐轮推演不自动流逝。V1 暂不处理，记录于 `docs/open_questions.md`（已纳入 V1.6 Milestone 13 解决）
+- [x] **副本倒计时语义**：已在 V1.6 Milestone 13 解决（支持 `hours_per_turn` 逐轮流逝与 `expiry_hook` 归零危机钩子，`docs/open_questions.md` #2 已关闭）
 - [x] **快照保留策略**：V1.5 已移除 `create_scene` 自动快照，并保留最近 10 个 / 30 天手动快照（`docs/05` ADR-V15-07）。
 - **验收标准（DoD）**：`pytest`、`ruff`、`mypy`、`npm run build` 全部通过；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）以固定基线跑通；`backend/data/` 不被测试污染。
 - **完成记录（2026-12-05）**：后端 `pytest` **202 passed**；`ruff check app tests scripts` 与 `mypy` 通过；`npm run build` 通过；`demo_flow`、`demo_http_flow`、`playtest --offline` 均以固定基线跑通。新增 `docs/open_questions.md` 记录倒计时语义、快照增长、断线幂等、世界编辑器 last-write-wins 等后续决策项。
@@ -145,12 +145,13 @@
 - **完成记录（2026-12-08）**：`APP_VERSION` / `SCHEMA_VERSION` 升级至 `1.6.0`（无损兼容 V1.5 存档）；`StateManager.commit()` 扩展事务原子文件删除与崩溃回滚能力。验证：后端 `pytest -q` **308 passed**（含新增 `tests/test_v16_m12_genesis.py` 8 项，覆盖角色 CRUD/事务删回滚/重置世界/AI 创世隔离负向测试/从零创世端到端闭环/3 套内置模板巡检/Prompt 防泄密）；`ruff check app tests scripts`、`mypy app`（52 源文件）与前端 `npm run build`（`vite build && tsc --noEmit`）全部零报错；三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）均通过且未污染 `backend/data/`。
 
 ### Milestone 13：微观舞台导演手感升级（可逆、可改局、可流式）
-- [ ] **单轮撤回与重骰（Undo / Regenerate Turn）**：新增 `POST /api/scenes/{id}/undo_turn` 与 `POST /api/scenes/{id}/regenerate_turn`（基于事务与轮前状态还原角色状态、物品与场景局部状态），支持撤销最近一轮或重新生成本轮，并在前端单轮卡片提供快捷操作与叙事微调。
-- [ ] **场内动态改局（`PATCH /api/scenes/{id}`）**：支持在 `ACTIVE` 场景进行中动态拉入新角色进场、让角色中途退场，以及随时调整局部布景 `local_state`、倒计时与隐藏机缘（保持写入时秘密安检）。
-- [ ] **副本倒计时真实流逝与到期触发**：补齐 `docs/open_questions.md` 中的倒计时语义——支持按轮次推进或裁判显式扣减 `remaining_hours`，倒计时归零时自动生成高优先级危机提示 / 天道事件钩子，不再只是静态展示。
-- [ ] **422 秘密安检交互平滑化**：天道 `inject` 命中秘密短语时，后端在 422 响应中返回命中的候选秘密短语列表（不泄露他人内心原文），前端提供“一键勾选加入 `reveal_phrases` 并重发”的快捷确认。
-- [ ] **流式演出反馈体验**：`LLMGateway` 与 `next_turn` SSE 升级实时输出/阶段增量推送体验，减少每轮 5~15 秒空白等待感。
+- [x] **单轮撤回与重骰（Undo / Regenerate Turn）**：新增 `POST /api/scenes/{id}/undo_turn` 与 `POST /api/scenes/{id}/regenerate_turn`（基于事务与轮前状态还原角色状态、物品与场景局部状态），支持撤销最近一轮或重新生成本轮，并在前端单轮卡片提供快捷操作与叙事微调。
+- [x] **场内动态改局（`PATCH /api/scenes/{id}`）**：支持在 `ACTIVE` 场景进行中动态拉入新角色进场、让角色中途退场，以及随时调整局部布景 `local_state`、倒计时与隐藏机缘（保持写入时秘密安检）。
+- [x] **副本倒计时真实流逝与到期触发**：补齐 `docs/open_questions.md` 中的倒计时语义——支持按轮次推进或裁判显式扣减 `remaining_hours`，倒计时归零时自动生成高优先级危机提示 / 天道事件钩子，不再只是静态展示。
+- [x] **422 秘密安检交互平滑化**：天道 `inject` 命中秘密短语时，后端在 422 响应中返回命中的候选秘密短语列表（不泄露他人内心原文），前端提供“一键勾选加入 `reveal_phrases` 并重发”的快捷确认。
+- [x] **流式演出反馈体验**：`LLMGateway` 与 `next_turn` SSE 升级实时输出/阶段增量推送体验，减少每轮 5~15 秒空白等待感。
 - **验收标准（DoD）**：演戏中途可随时撤回/重骰最后一轮且血量/物品/局部状态精确回滚；可中途拉新角色入场；倒计时归零有明确危机反馈；422 揭示可一键确认重发；全部信息隔离负向测试保持通过。
+- **完成记录（2026-12-08）**：`Scene` 新增 `exited_participants` 与 `turn_snapshots`（上限 5 轮、结算清空），`TickingClock` 扩展 `hours_per_turn` / `expiry_hook` / `expired_triggered`；新增 `StreamingJsonFieldExtractor` 与 `LLMGateway.stream_structured`（含 `stream_options` 400 自动降级与重试回退非流式）；新增 `SecretLeakError`（严格排除他人 `private_thought`）；前端新增 `EditSceneDialog` 改局弹窗、流式打字机预览、最新轮撤回/重骰（含导演微调）、倒计时归零告警条与 422 一键揭示重发条。验证：后端 `pytest -q` **319 passed**（含新增 `tests/test_v16_m13_stage_director.py` 11 项，覆盖撤回/重骰失败零破坏与异角色状态/传闻回滚、`director_note` 隔离与前缀缓存不变、场内进退场物理信息隔离负向测试、倒计时逐轮扣减/归零钩子/撤回联动、422 候选短语红线、流式提取器与 SSE 增量顺序）；`ruff check app tests scripts`、`mypy app`（53 源文件）、前端 `npm run build` 与三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）均零报错通过，`backend/data/` 未被污染。
 
 ### Milestone 14：离线作家室升级（从“一次性预览”到“可连载章节库”）
 - [ ] **章节库 CRUD API 与持久化管理**：新增 `GET /api/writer/chapters`、`GET /api/writer/chapters/{id}`、`PATCH /api/writer/chapters/{id}`、`DELETE /api/writer/chapters/{id}`，记录章节元数据（标题、关联场景、POV、字数、更新时间）；关闭弹窗或刷新页面后仍可在作家室浏览与管理全部历史章节。

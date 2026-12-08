@@ -25,6 +25,7 @@ from app.schemas.common import (
     CHARACTER_ID_RE,
     ChapterId,
     CharacterId,
+    ClockId,
     NonEmptyStr,
     PovId,
     SceneId,
@@ -228,6 +229,64 @@ class NextTurnRequest(StrictModel):
     forced_actor_id: CharacterId | None = None
 
 
+class RegenerateTurnRequest(StrictModel):
+    forced_actor_id: CharacterId | None = None
+    director_note: TrimmedStr | None = Field(default=None, max_length=300)
+
+
+class ScenePatch(StrictModel):
+    """ACTIVE 场景动态改局补丁（ADR-V16-02）。"""
+
+    location: NonEmptyStr | None = None
+    override_rules: TrimmedStr | None = None
+    clear_override_rules: bool = False
+    hidden_truth: NonEmptyStr | None = None
+    clear_hidden_truth: bool = False
+    secret_keywords: list[NonEmptyStr] | None = None
+    local_state: dict[str, Any] | None = None
+    ticking_clocks: list[TickingClock] | None = None
+    hidden_opportunities: list[HiddenOpportunity] | None = None
+    add_participants: list[CharacterId] = Field(default_factory=list)
+    remove_participants: list[CharacterId] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_patch_shape(self) -> ScenePatch:
+        if len(self.add_participants) != len(set(self.add_participants)):
+            raise ValueError("add_participants 中存在重复角色")
+        if len(self.remove_participants) != len(set(self.remove_participants)):
+            raise ValueError("remove_participants 中存在重复角色")
+        overlap = set(self.add_participants) & set(self.remove_participants)
+        if overlap:
+            raise ValueError(
+                f"add_participants 与 remove_participants 存在重叠：{sorted(overlap)}"
+            )
+        if self.ticking_clocks is not None:
+            clock_ids = [clock.id for clock in self.ticking_clocks]
+            if len(clock_ids) != len(set(clock_ids)):
+                raise ValueError("ticking_clocks 中存在重复的 id")
+        if self.hidden_opportunities is not None:
+            opp_ids = [item.id for item in self.hidden_opportunities]
+            if len(opp_ids) != len(set(opp_ids)):
+                raise ValueError("hidden_opportunities 中存在重复的 id")
+        return self
+
+
+class ExpiredClockNotice(StrictModel):
+    """本轮推演或宏观快进中刚归零的倒计时危机提示。"""
+
+    clock_id: ClockId
+    name: NonEmptyStr
+    expiry_hook: TrimmedStr | None = None
+
+
+class UndoTurnPayload(StrictModel):
+    undone_event: SceneEvent
+    undone_extra_events: list[SceneEvent] = Field(default_factory=list)
+    scene: Scene
+    world: World
+    characters: list[Character]
+
+
 class InjectRequest(StrictModel):
     event_text: NonEmptyStr
     visible_to: list[CharacterId] | None = None
@@ -253,6 +312,7 @@ class NextTurnPayload(StrictModel):
     event: SceneEvent
     scene: Scene
     characters: list[Character]
+    triggered_clocks: list[ExpiredClockNotice] = Field(default_factory=list)
     usage: UsageSummary | None = None
 
 
@@ -275,6 +335,7 @@ class TimeskipPayload(StrictModel):
     characters: list[Character]
     # 快进会推进当前 ACTIVE 场景的 ticking_clocks，前端据此同步舞台倒计时。
     scenes: list[Scene] = Field(default_factory=list)
+    triggered_clocks: list[ExpiredClockNotice] = Field(default_factory=list)
     usage: UsageSummary | None = None
 
 
@@ -340,14 +401,18 @@ __all__ = [
     "CreateCharacterRequest",
     "CreateSceneRequest",
     "DeleteCharacterResponse",
+    "ExpiredClockNotice",
     "InjectRequest",
     "NextTurnPayload",
     "NextTurnRequest",
+    "RegenerateTurnRequest",
     "ResetWorldRequest",
+    "ScenePatch",
     "SettlePayload",
     "SettleRequest",
     "TimeskipPayload",
     "TimeskipRequest",
+    "UndoTurnPayload",
     "WorldOverview",
     "WorldPatch",
     "WriterPayload",

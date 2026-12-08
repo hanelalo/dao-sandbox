@@ -17,8 +17,11 @@ from app.schemas.api import (
     InjectRequest,
     NextTurnPayload,
     NextTurnRequest,
+    RegenerateTurnRequest,
+    ScenePatch,
     SettlePayload,
     SettleRequest,
+    UndoTurnPayload,
 )
 from app.schemas.preset import ScenePreset, ScenePresetLibrary
 from app.schemas.scene import Scene, SceneEvent
@@ -125,6 +128,84 @@ async def next_turn(
             last = event.data
     if last is None:
         raise RuntimeError("next_turn 未产出 turn_done")
+    return last
+
+
+@router.patch("/{scene_id}", response_model=Scene)
+async def patch_scene(
+    scene_id: str,
+    patch: ScenePatch,
+    services: ServicesDep,
+) -> Scene:
+    return await services.stage.patch_scene(scene_id, patch)
+
+
+@router.post("/{scene_id}/undo_turn", response_model=UndoTurnPayload)
+async def undo_turn(
+    scene_id: str,
+    services: ServicesDep,
+) -> UndoTurnPayload:
+    return await services.stage.undo_turn(scene_id)
+
+
+@router.post("/{scene_id}/regenerate_turn", response_model=NextTurnPayload)
+async def regenerate_turn(
+    scene_id: str,
+    http_request: Request,
+    services: ServicesDep,
+    body: RegenerateTurnRequest | None = None,
+) -> StreamingResponse | dict[str, Any]:
+    forced_actor_id = body.forced_actor_id if body is not None else None
+    director_note = body.director_note if body is not None else None
+    accept = http_request.headers.get("accept", "").lower()
+
+    if "text/event-stream" in accept:
+
+        async def event_stream() -> AsyncIterator[str]:
+            try:
+                async for event in services.stage.regenerate_turn(
+                    scene_id,
+                    forced_actor_id=forced_actor_id,
+                    director_note=director_note,
+                ):
+                    yield format_sse(event.name, event.data)
+            except Exception as exc:
+                logger.exception("regenerate_turn SSE 失败：%s", scene_id)
+                if isinstance(exc, ServiceError):
+                    message = str(exc)
+                elif isinstance(exc, ContextIsolationError):
+                    message = "信息隔离安检拦截，原轮未被覆盖"
+                else:
+                    message = "重骰本轮失败，原轮未被修改，请重试"
+                yield format_sse(
+                    "error",
+                    {
+                        "message": message,
+                        "error_type": type(exc).__name__,
+                        "status_code": getattr(exc, "status_code", 500),
+                    },
+                )
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    last: dict[str, Any] | None = None
+    async for event in services.stage.regenerate_turn(
+        scene_id,
+        forced_actor_id=forced_actor_id,
+        director_note=director_note,
+    ):
+        if event.name == "turn_done":
+            last = event.data
+    if last is None:
+        raise RuntimeError("regenerate_turn 未产出 turn_done")
     return last
 
 

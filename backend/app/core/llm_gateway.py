@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -19,6 +20,7 @@ from openai import (
 from pydantic import BaseModel, ValidationError
 
 from app.config import Settings, get_settings
+from app.core.streaming_json import StreamingJsonFieldExtractor
 from app.core.usage_tracker import UsageTracker
 
 logger = logging.getLogger(__name__)
@@ -118,31 +120,8 @@ class LLMGateway:
 
         client = await self._ensure_client()
         model = self._select_model(tier)
-        prepared_messages = [
-            {
-                "role": str(message.get("role", "user")),
-                "content": str(message["content"]),
-            }
-            for message in messages
-        ]
+        prepared_messages = self._prepare_messages(messages, response_model)
         response_format = self._build_response_format(response_model)
-        if self._settings.llm_structured_output_mode == "json_object":
-            schema_instruction = self._schema_instruction(response_model)
-            if prepared_messages and prepared_messages[0]["role"] == "system":
-                # 合并进原 System，既保留人设在前，也避免部分兼容厂商
-                # 只接受单条 System 的实现差异。
-                prepared_messages[0] = {
-                    "role": "system",
-                    "content": (
-                        f"{prepared_messages[0]['content'].rstrip()}\n\n"
-                        f"{schema_instruction}"
-                    ),
-                }
-            else:
-                prepared_messages = [
-                    {"role": "system", "content": schema_instruction},
-                    *prepared_messages,
-                ]
 
         api_attempt = 0
         while True:
@@ -178,6 +157,224 @@ class LLMGateway:
                 if delay > 0:
                     await self._sleep(delay)
 
+    async def stream_structured(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        response_model: type[TModel],
+        *,
+        tier: ModelTier = "strong",
+        temperature: float | None = 0.7,
+        max_tokens: int | None = None,
+        max_validation_retries: int = 2,
+        operation: str = "unknown",
+        scene_id: str | None = None,
+        character_id: str | None = None,
+        stream_fields: Sequence[str] = (),
+        on_field_delta: Callable[[str, str], Awaitable[None] | None] | None = None,
+    ) -> TModel:
+        """首轮流式接收并实时产出指定字符串字段增量；校验失败时回退非流式重试。
+
+        - 若兼容厂商在携带 `stream_options` 时返回 HTTP 400，自动去掉
+          `stream_options` 重试一次；
+        - 若流式响应未提供 `usage`，按 V1.5 规则记为 `usage_available=False`；
+        - 流式增量仅用于前端实时预览，最终始终以通过 Pydantic 校验的对象为准。
+        """
+        if not messages:
+            raise ValueError("messages 不能为空")
+        if max_validation_retries < 0:
+            raise ValueError("max_validation_retries 不能为负数")
+
+        client = await self._ensure_client()
+        model = self._select_model(tier)
+        prepared_messages = self._prepare_messages(messages, response_model)
+        response_format = self._build_response_format(response_model)
+
+        api_attempt = 0
+        while True:
+            try:
+                return await self._stream_then_validate(
+                    client=client,
+                    messages=prepared_messages,
+                    response_model=response_model,
+                    model=model,
+                    response_format=response_format,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    max_validation_retries=max_validation_retries,
+                    tier=tier,
+                    operation=operation,
+                    scene_id=scene_id,
+                    character_id=character_id,
+                    stream_fields=stream_fields,
+                    on_field_delta=on_field_delta,
+                )
+            except APIError as exc:
+                if (
+                    not self._is_transient(exc)
+                    or api_attempt >= self._settings.llm_api_max_retries
+                ):
+                    raise
+                delay = self._settings.llm_backoff_seconds * (2**api_attempt)
+                api_attempt += 1
+                logger.warning(
+                    "LLM 流式网络瞬时错误，第 %s 次退避重试（%.2fs）：%s",
+                    api_attempt,
+                    delay,
+                    type(exc).__name__,
+                )
+                if delay > 0:
+                    await self._sleep(delay)
+
+    def _prepare_messages(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        response_model: type[BaseModel],
+    ) -> list[dict[str, str]]:
+        prepared_messages = [
+            {
+                "role": str(message.get("role", "user")),
+                "content": str(message["content"]),
+            }
+            for message in messages
+        ]
+        if self._settings.llm_structured_output_mode == "json_object":
+            schema_instruction = self._schema_instruction(response_model)
+            if prepared_messages and prepared_messages[0]["role"] == "system":
+                prepared_messages[0] = {
+                    "role": "system",
+                    "content": (
+                        f"{prepared_messages[0]['content'].rstrip()}\n\n"
+                        f"{schema_instruction}"
+                    ),
+                }
+            else:
+                prepared_messages = [
+                    {"role": "system", "content": schema_instruction},
+                    *prepared_messages,
+                ]
+        return prepared_messages
+
+    async def _stream_then_validate(
+        self,
+        *,
+        client: Any,
+        messages: list[dict[str, str]],
+        response_model: type[TModel],
+        model: str,
+        response_format: dict[str, Any],
+        temperature: float | None,
+        max_tokens: int | None,
+        max_validation_retries: int,
+        tier: ModelTier,
+        operation: str,
+        scene_id: str | None,
+        character_id: str | None,
+        stream_fields: Sequence[str],
+        on_field_delta: Callable[[str, str], Awaitable[None] | None] | None,
+    ) -> TModel:
+        request: dict[str, Any] = {
+            "model": model,
+            "messages": list(messages),
+            "response_format": response_format,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if temperature is not None:
+            request["temperature"] = temperature
+        if max_tokens is not None:
+            request["max_tokens"] = max_tokens
+
+        started = time.perf_counter()
+        try:
+            stream = await client.chat.completions.create(**request)
+        except APIStatusError as exc:
+            if exc.status_code == 400 and "stream_options" in request:
+                logger.info(
+                    "LLM 厂商不支持 stream_options，自动降级为无 usage 流式请求"
+                )
+                request.pop("stream_options", None)
+                stream = await client.chat.completions.create(**request)
+            else:
+                raise
+
+        extractor = (
+            StreamingJsonFieldExtractor(stream_fields)
+            if stream_fields and on_field_delta is not None
+            else None
+        )
+        chunks: list[str] = []
+        usage_holder: dict[str, Any] = {}
+        async for chunk in stream:
+            chunk_usage = self._response_usage(chunk)
+            if chunk_usage is not None:
+                usage_holder["usage"] = chunk_usage
+            delta_text = self._extract_stream_delta(chunk)
+            if not delta_text:
+                continue
+            chunks.append(delta_text)
+            if extractor is not None and on_field_delta is not None:
+                for field_name, piece in extractor.feed(delta_text):
+                    if not piece:
+                        continue
+                    maybe = on_field_delta(field_name, piece)
+                    if inspect.isawaitable(maybe):
+                        await maybe
+
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        self._record_usage(
+            usage_holder,
+            tier=tier,
+            model=model,
+            operation=operation,
+            scene_id=scene_id,
+            character_id=character_id,
+            validation_attempt=1,
+            duration_ms=duration_ms,
+        )
+        last_output = "".join(chunks)
+
+        try:
+            payload = json.loads(self._strip_code_fence(last_output))
+            return response_model.model_validate(payload)
+        except (json.JSONDecodeError, ValidationError) as exc:
+            if max_validation_retries <= 0:
+                raise LLMStructuredOutputError(
+                    f"{response_model.__name__} 结构化输出校验失败"
+                    f"（共尝试 1 次）：{exc}",
+                    attempts=1,
+                    last_output=last_output,
+                    last_error=exc,
+                ) from exc
+            logger.warning(
+                "LLM 流式输出未通过 %s 校验，回退非流式修正重试：%s",
+                response_model.__name__,
+                type(exc).__name__,
+            )
+            conversation = list(messages)
+            if last_output.strip():
+                conversation.append({"role": "assistant", "content": last_output})
+            conversation.append(
+                {
+                    "role": "user",
+                    "content": self._retry_instruction(response_model, exc),
+                }
+            )
+            return await self._complete_with_validation(
+                client=client,
+                messages=conversation,
+                response_model=response_model,
+                model=model,
+                response_format=response_format,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                max_validation_retries=max_validation_retries - 1,
+                tier=tier,
+                operation=operation,
+                scene_id=scene_id,
+                character_id=character_id,
+                attempt_offset=1,
+            )
+
     async def _complete_with_validation(
         self,
         *,
@@ -193,6 +390,7 @@ class LLMGateway:
         operation: str,
         scene_id: str | None,
         character_id: str | None,
+        attempt_offset: int = 0,
     ) -> TModel:
         conversation = list(messages)
         last_error: Exception | None = None
@@ -219,7 +417,7 @@ class LLMGateway:
                 operation=operation,
                 scene_id=scene_id,
                 character_id=character_id,
-                validation_attempt=validation_attempt + 1,
+                validation_attempt=attempt_offset + validation_attempt + 1,
                 duration_ms=duration_ms,
             )
             last_output = self._extract_content(response)
@@ -234,7 +432,7 @@ class LLMGateway:
                 logger.warning(
                     "LLM 输出未通过 %s 校验，第 %s 次修正重试：%s",
                     response_model.__name__,
-                    validation_attempt + 1,
+                    attempt_offset + validation_attempt + 1,
                     type(exc).__name__,
                 )
                 if last_output.strip():
@@ -246,10 +444,11 @@ class LLMGateway:
                     }
                 )
 
+        total_attempts = attempt_offset + max_validation_retries + 1
         raise LLMStructuredOutputError(
             f"{response_model.__name__} 结构化输出校验失败"
-            f"（共尝试 {max_validation_retries + 1} 次）：{last_error}",
-            attempts=max_validation_retries + 1,
+            f"（共尝试 {total_attempts} 次）：{last_error}",
+            attempts=total_attempts,
             last_output=last_output,
             last_error=last_error,
         ) from last_error
@@ -344,6 +543,39 @@ class LLMGateway:
                 "schema": response_model.model_json_schema(),
             },
         }
+
+    @staticmethod
+    def _extract_stream_delta(chunk: Any) -> str:
+        try:
+            choices = chunk.choices
+        except AttributeError:
+            choices = chunk.get("choices") if isinstance(chunk, Mapping) else None
+        if not choices:
+            return ""
+        first = choices[0]
+        delta = (
+            first.get("delta")
+            if isinstance(first, Mapping)
+            else getattr(first, "delta", None)
+        )
+        if delta is None:
+            return ""
+        content = (
+            delta.get("content")
+            if isinstance(delta, Mapping)
+            else getattr(delta, "content", None)
+        )
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for part in content:
+                if isinstance(part, Mapping) and isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+                elif isinstance(part, str):
+                    parts.append(part)
+            return "".join(parts)
+        return ""
 
     @staticmethod
     def _extract_content(response: Any) -> str:

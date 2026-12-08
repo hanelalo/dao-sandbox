@@ -22,7 +22,8 @@
       "local_state_text",
       "ticking_clocks",
       "known_names",
-      "lore_entries"
+      "lore_entries",
+      "director_note"
     ],
     "forbidden_variables": [
       "hidden_truth",

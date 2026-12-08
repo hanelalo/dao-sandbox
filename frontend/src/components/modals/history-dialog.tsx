@@ -42,9 +42,17 @@ type ConfirmAction =
 const OPERATION_LABELS: Record<string, string> = {
   initial: '初始基线',
   create_scene: '建场',
+  patch_scene: '场内改局',
   inject: '天道注入',
+  undo_turn: '撤回轮次',
+  regenerate_turn: '重骰轮次',
   settle: '喊卡结算',
   timeskip: '宏观快进',
+  create_character: '新建角色',
+  delete_character: '删除角色',
+  reset_world: '重置世界',
+  pre_reset: '重置前快照',
+  update_presets: '更新预设',
   manual: '手动检查点',
   pre_activate: '激活前快照',
   activate: '激活模板',
@@ -61,8 +69,10 @@ export function HistoryDialog() {
   const isGenerating = useSandboxStore((state) => state.isGenerating)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const isUndoing = useSandboxStore((state) => state.isUndoing)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy = isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy =
+    isGenerating || isSettling || isInjecting || isUndoing || isTimeskipping
 
   const [overview, setOverview] = useState<HistoryOverview | null>(null)
   const [selectedSha, setSelectedSha] = useState<string | null>(null)

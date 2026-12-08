@@ -87,6 +87,7 @@ class ContextBuilder:
         known_names: Mapping[str, str] | None = None,
         lore_entries: Iterable[LoreEntry] = (),
         all_scenes: Iterable[Scene] | None = None,
+        director_note: str | None = None,
     ) -> list[ChatMessage]:
         """按“静态 → 场景级 → 逐轮递增 → 每轮动态”的顺序拼装。
 
@@ -148,6 +149,7 @@ class ContextBuilder:
             ticking_clocks=scene.ticking_clocks,
             known_names=names,
             lore_entries=safe_lore_entries,
+            director_note=director_note,
         )
 
         messages: list[ChatMessage] = [
@@ -199,12 +201,105 @@ class ContextBuilder:
         return self._format_objective_history(scene, broadcast_only=False)
 
     def format_pick_history(self, scene: Scene) -> str:
-        """选角视角：只含对全场广播的客观事件，避免把秘密事件发给快模型。"""
-        return self._format_objective_history(scene, broadcast_only=True)
+        """选角视角：只含对当前在场全员广播的客观事件，避免把秘密事件发给快模型。"""
+        return self._format_objective_history(
+            scene,
+            broadcast_only=True,
+            active_only=True,
+        )
 
     def format_public_history(self, scene: Scene) -> str:
         """公开历史：只含对全场广播的客观事件，供公开传闻生成使用。"""
-        return self._format_objective_history(scene, broadcast_only=True)
+        return self._format_objective_history(
+            scene,
+            broadcast_only=True,
+            active_only=False,
+        )
+
+    def find_unallowed_secret_candidates(
+        self,
+        text: str,
+        world: World,
+        scene: Scene,
+        *,
+        allowed_phrases: Iterable[str] = (),
+        extra_secret_phrases: Iterable[str] = (),
+    ) -> list[str]:
+        """提取文本中命中的未授权秘密候选短语（严格排除他人内心）。
+
+        返回的短语直接截取自 `text` 原文，确保用户勾选加入 `reveal_phrases`
+        后必然满足 `phrase in event_text` 且按正文出现顺序去重。
+        若较短候选被同一文本中更长的已命中候选包含，仅保留更长候选，
+        避免用户勾选短词后仍因长子句命中而被拒。
+        """
+        phrases = self._dedupe(
+            [*self._hard_secret_phrases(scene), *extra_secret_phrases]
+        )
+        allowed = [
+            *allowed_phrases,
+            *self.public_revealed_phrases(
+                world,
+                scene,
+                extra_phrases=extra_secret_phrases,
+            ),
+        ]
+        normalized_allowed = {
+            normalized
+            for normalized in (
+                normalize_secret_text(item)
+                for item in self._dedupe(list(allowed))
+            )
+            if normalized
+        }
+
+        norm_chars: list[str] = []
+        orig_indices: list[int] = []
+        for idx, ch in enumerate(text):
+            norm = normalize_secret_text(ch)
+            for nc in norm:
+                norm_chars.append(nc)
+                orig_indices.append(idx)
+        normalized_text = "".join(norm_chars)
+
+        matches: list[tuple[int, int, str]] = []
+        for phrase in phrases:
+            needle = normalize_secret_text(phrase)
+            if not needle or needle in normalized_allowed:
+                continue
+            pos = normalized_text.find(needle)
+            if pos == -1:
+                continue
+            if any(
+                needle in item and item in normalized_text
+                for item in normalized_allowed
+            ):
+                continue
+            start_orig = orig_indices[pos]
+            end_orig = orig_indices[pos + len(needle) - 1] + 1
+            exact_slice = text[start_orig:end_orig].strip()
+            if not exact_slice:
+                continue
+            matches.append((start_orig, end_orig, exact_slice))
+
+        # 若某个候选被更长的命中候选在原文中完整包含，剔除冗余短候选。
+        maximal: list[tuple[int, str]] = []
+        seen_norm: set[str] = set()
+        for start, _end, candidate in matches:
+            cand_norm = normalize_secret_text(candidate)
+            if not cand_norm or cand_norm in seen_norm:
+                continue
+            covered = any(
+                cand_norm != normalize_secret_text(other)
+                and cand_norm in normalize_secret_text(other)
+                for _s, _e, other in matches
+            )
+            if covered:
+                continue
+            seen_norm.add(cand_norm)
+            maximal.append((start, candidate))
+
+        maximal.sort(key=lambda item: item[0])
+        return [candidate for _pos, candidate in maximal]
 
     def assert_text_safe(
         self,
@@ -492,6 +587,8 @@ class ContextBuilder:
             fields.append((f"局部环境[{key}]", text))
         for clock in scene.ticking_clocks:
             fields.append((f"倒计时名称[{clock.id}]", clock.name))
+            if clock.expiry_hook:
+                fields.append((f"倒计时危机钩子[{clock.id}]", clock.expiry_hook))
 
         for field_name, value in fields:
             if not value:
@@ -627,15 +724,18 @@ class ContextBuilder:
         *,
         character_id: str | None = None,
         broadcast_only: bool = False,
+        active_only: bool = False,
     ) -> list[str]:
         """返回天道 inject 显式声明的合法揭示短语。"""
-        participants = set(scene.participants)
+        audience = set(
+            scene.active_participants() if active_only else scene.participants
+        )
         phrases: list[str] = []
         for event in scene.events:
             if not event.revealed_phrases:
                 continue
             if broadcast_only and not ContextBuilder._is_broadcast(
-                event, participants
+                event, audience
             ):
                 continue
             if (
@@ -685,6 +785,7 @@ class ContextBuilder:
         character_id: str | None = None,
         broadcast_only: bool = False,
         include_details: bool = False,
+        active_only: bool = False,
     ) -> list[str]:
         """返回本场已触发机缘的 allowlist 短语。
 
@@ -692,14 +793,16 @@ class ContextBuilder:
         `include_details=True` 额外放行触发条件与奖励，用于角色已经
         亲眼见过裁判结果的复盘、蜕变与成文路径。
         """
-        participants = set(scene.participants)
+        audience = set(
+            scene.active_participants() if active_only else scene.participants
+        )
         phrases: list[str] = []
         for event in scene.events:
             opportunity_id = event.triggered_opportunity_id
             if opportunity_id is None:
                 continue
             if broadcast_only and not ContextBuilder._is_broadcast(
-                event, participants
+                event, audience
             ):
                 continue
             if (
@@ -755,12 +858,18 @@ class ContextBuilder:
         ]
 
     @staticmethod
-    def private_event_texts(scene: Scene) -> list[str]:
-        """返回所有非广播事件的正文片段，供公开传闻输出侧兜底。"""
-        participants = set(scene.participants)
+    def private_event_texts(
+        scene: Scene,
+        *,
+        active_only: bool = False,
+    ) -> list[str]:
+        """返回所有非广播事件的正文片段，供裁判广播与公开传闻输出侧兜底。"""
+        audience = set(
+            scene.active_participants() if active_only else scene.participants
+        )
         texts: list[str] = []
         for event in scene.events:
-            if ContextBuilder._is_broadcast(event, participants):
+            if ContextBuilder._is_broadcast(event, audience):
                 continue
             for value in (
                 event.referee_result,
@@ -820,12 +929,15 @@ class ContextBuilder:
         scene: Scene,
         *,
         broadcast_only: bool,
+        active_only: bool = False,
     ) -> str:
         lines: list[str] = []
-        participant_set = set(scene.participants)
+        audience = set(
+            scene.active_participants() if active_only else scene.participants
+        )
         for event in scene.events:
             if broadcast_only and not ContextBuilder._is_broadcast(
-                event, participant_set
+                event, audience
             ):
                 continue
             if event.type == "DIVINE_INJECT":
@@ -836,10 +948,10 @@ class ContextBuilder:
         return "\n".join(lines) if lines else "本场尚无公开事件。"
 
     @staticmethod
-    def _is_broadcast(event: SceneEvent, participants: set[str]) -> bool:
+    def _is_broadcast(event: SceneEvent, audience: set[str]) -> bool:
         if event.visible_to is None:
             return True
-        return set(event.visible_to) == participants
+        return audience.issubset(set(event.visible_to))
 
     @staticmethod
     def _format_scene_intro(
@@ -858,7 +970,7 @@ class ContextBuilder:
             f"{names[character_id]}（{character_id}）"
             if character_id in names
             else character_id
-            for character_id in scene.participants
+            for character_id in scene.active_participants()
         )
         return (
             f"当前地点：{scene.location}\n"

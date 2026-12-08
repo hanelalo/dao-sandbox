@@ -72,17 +72,20 @@ export function DivineConsole({
     (state) => state.setForcedNextActorId,
   )
   const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const isUndoing = useSandboxStore((state) => state.isUndoing)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
   const pendingInject = useSandboxStore((state) => state.pendingInject)
   const stageError = useSandboxStore((state) => state.stageError)
   const setStageError = useSandboxStore((state) => state.setStageError)
 
-  // 长请求（推演 / inject / 结算 / 快进）期间统一视为 busy，避免并发请求撞到同一场景。
-  const busy = isGenerating || isInjecting || isSettling || isTimeskipping
+  // 长请求（推演 / inject / 撤回 / 结算 / 快进）期间统一视为 busy，避免并发请求撞到同一场景。
+  const busy =
+    isGenerating || isInjecting || isUndoing || isSettling || isTimeskipping
 
   const [injectText, setInjectText] = useState('')
   const [revealText, setRevealText] = useState('')
+  const [checkedCandidates, setCheckedCandidates] = useState<string[]>([])
   // null = 全场广播；[] = 显式无人可见；非空 = 仅列出的角色可见。
   const [visibleTo, setVisibleTo] = useState<string[] | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -94,7 +97,29 @@ export function DivineConsole({
     setVisibleTo(null)
   }, [scene?.scene_id])
 
+  useEffect(() => {
+    if (
+      stageError?.source === 'inject' &&
+      stageError.code === 'SECRET_REVEAL_REQUIRED' &&
+      stageError.candidates &&
+      stageError.candidates.length > 0
+    ) {
+      setCheckedCandidates(stageError.candidates)
+    } else {
+      setCheckedCandidates([])
+    }
+  }, [stageError])
+
+  const exitedSet = new Set(scene?.exited_participants ?? [])
   const participants =
+    scene?.participants
+      .filter((id) => !exitedSet.has(id))
+      .map((id) => ({
+        id,
+        character: characters.find((item) => item.id === id),
+      })) ?? []
+
+  const allSceneParticipants =
     scene?.participants.map((id) => ({
       id,
       character: characters.find((item) => item.id === id),
@@ -103,6 +128,29 @@ export function DivineConsole({
   const aliveParticipants = participants.filter(
     (item) => item.character?.status.alive !== false,
   )
+  const aliveSettleParticipants = allSceneParticipants.filter(
+    (item) => item.character?.status.alive !== false,
+  )
+
+  const confirmRevealAndResend = async () => {
+    if (!stageError?.failedInject || checkedCandidates.length === 0) return
+    const mergedReveals = Array.from(
+      new Set([
+        ...(stageError.failedInject.reveal_phrases ?? []),
+        ...checkedCandidates,
+      ]),
+    )
+    const ok = await submitInject({
+      ...stageError.failedInject,
+      reveal_phrases: mergedReveals,
+    })
+    if (ok) {
+      setInjectText('')
+      setRevealText('')
+      setVisibleTo(null)
+      setCheckedCandidates([])
+    }
+  }
 
   const acceptInject = async () => {
     const eventText = injectText.trim()
@@ -295,6 +343,70 @@ export function DivineConsole({
 
         <Separator className="bg-border/50" />
 
+        {stageError?.source === 'inject' &&
+        stageError.code === 'SECRET_REVEAL_REQUIRED' &&
+        stageError.candidates &&
+        stageError.candidates.length > 0 ? (
+          <div className="space-y-2 rounded-sm border border-gold/45 bg-gold/[0.08] px-3 py-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-gold">
+              <span className="flex items-center gap-1.5 font-medium">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                命中未声明的秘密短语，勾选加入合法揭示后可直接重发：
+              </span>
+              <button
+                type="button"
+                onClick={() => setStageError(null)}
+                className="text-[10px] text-muted-foreground/70 hover:text-foreground"
+              >
+                取消
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {stageError.candidates.map((phrase) => {
+                const checked = checkedCandidates.includes(phrase)
+                return (
+                  <label
+                    key={phrase}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-1.5 rounded-sm border px-2 py-1 text-[11px] transition-colors',
+                      checked
+                        ? 'border-gold/55 bg-gold/15 text-gold'
+                        : 'border-border/70 text-muted-foreground',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setCheckedCandidates((current) =>
+                          current.includes(phrase)
+                            ? current.filter((item) => item !== phrase)
+                            : [...current, phrase],
+                        )
+                      }
+                      className="accent-[hsl(var(--gold))]"
+                    />
+                    <span>{phrase}</span>
+                  </label>
+                )
+              })}
+              <Button
+                variant="gold"
+                size="sm"
+                disabled={
+                  busy ||
+                  checkedCandidates.length === 0 ||
+                  !stageError.failedInject
+                }
+                onClick={() => void confirmRevealAndResend()}
+                className="ml-auto h-7 text-[11px]"
+              >
+                确认揭示并重发
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <Textarea
@@ -313,6 +425,7 @@ export function DivineConsole({
               disabled={
                 !scene ||
                 scene.status !== 'ACTIVE' ||
+                isUndoing ||
                 isSettling ||
                 isTimeskipping
               }
@@ -327,10 +440,12 @@ export function DivineConsole({
                 turn_done 落盘后发送
               </p>
             ) : null}
-            {stageError?.source === 'inject' && stageError.status_code === 422 ? (
+            {stageError?.source === 'inject' &&
+            stageError.status_code === 422 &&
+            stageError.code !== 'SECRET_REVEAL_REQUIRED' ? (
               <p className="mt-1 flex items-start gap-1.5 text-[9.5px] leading-relaxed text-[hsl(var(--cinnabar-bright))]">
                 <AlertTriangle className="mt-0.5 size-2.5 shrink-0" />
-                事件命中未声明的秘密或他人内心，未写入存档。如为合法揭示，请展开“高级选项”填写揭示短语，并将内心改写为公开表述。
+                {stageError.message}
               </p>
             ) : null}
           </div>
@@ -359,6 +474,7 @@ export function DivineConsole({
               !scene ||
               scene.status !== 'ACTIVE' ||
               isInjecting ||
+              isUndoing ||
               isSettling ||
               isTimeskipping ||
               injectText.trim().length === 0
@@ -476,7 +592,7 @@ export function DivineConsole({
               强制质变蜕变（可选）
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {aliveParticipants.map(({ id, character }) => {
+              {aliveSettleParticipants.map(({ id, character }) => {
                 const active = evolutionIds.includes(id)
                 return (
                   <button

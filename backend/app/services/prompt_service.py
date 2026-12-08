@@ -319,6 +319,7 @@ class PromptService:
                 )
             ],
             "lore_entries": lore_entries,
+            "director_note": None,
             "visible_history": "【示样角色】后退半步。（裁判：局势僵持。）",
             "visible_log": "【示样角色】后退半步。（裁判：局势僵持。）",
             "public_history": "【示样角色】后退半步。",

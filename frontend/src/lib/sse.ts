@@ -7,6 +7,13 @@ interface StreamOptions {
   onEvent: (event: StageStreamEvent) => void
 }
 
+interface RegenerateStreamOptions {
+  forcedActorId?: string | null
+  directorNote?: string | null
+  signal?: AbortSignal
+  onEvent: (event: StageStreamEvent) => void
+}
+
 function parseBlock(block: string): StageStreamEvent | null {
   let eventName = 'message'
   const dataLines: string[] = []
@@ -30,7 +37,9 @@ function parseBlock(block: string): StageStreamEvent | null {
 
   switch (eventName) {
     case 'actor_picked':
+    case 'char_delta':
     case 'char_acted':
+    case 'referee_delta':
     case 'turn_done':
     case 'error':
       return { name: eventName, data } as StageStreamEvent
@@ -39,28 +48,21 @@ function parseBlock(block: string): StageStreamEvent | null {
   }
 }
 
-/**
- * 以 POST + fetch stream 消费 next_turn 的 SSE。
- * EventSource 只能 GET，因此这里手工解析 `event:` / `data:` 帧。
- */
-export async function streamNextTurn(
-  sceneId: string,
-  { forcedActorId, signal, onEvent }: StreamOptions,
+async function consumeStageStream(
+  url: string,
+  body: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  onEvent: (event: StageStreamEvent) => void,
 ): Promise<void> {
-  const response = await fetch(
-    `${API_BASE}/api/scenes/${sceneId}/next_turn`,
-    {
-      method: 'POST',
-      signal,
-      headers: {
-        Accept: 'text/event-stream',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(
-        forcedActorId ? { forced_actor_id: forcedActorId } : {},
-      ),
+  const response = await fetch(url, {
+    method: 'POST',
+    signal,
+    headers: {
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
     },
-  )
+    body: JSON.stringify(body),
+  })
 
   if (!response.ok) {
     let detail = `推演请求失败（HTTP ${response.status}）`
@@ -103,4 +105,40 @@ export async function streamNextTurn(
   } finally {
     reader.releaseLock()
   }
+}
+
+/**
+ * 以 POST + fetch stream 消费 next_turn 的 SSE。
+ * EventSource 只能 GET，因此这里手工解析 `event:` / `data:` 帧。
+ */
+export async function streamNextTurn(
+  sceneId: string,
+  { forcedActorId, signal, onEvent }: StreamOptions,
+): Promise<void> {
+  await consumeStageStream(
+    `${API_BASE}/api/scenes/${encodeURIComponent(sceneId)}/next_turn`,
+    forcedActorId ? { forced_actor_id: forcedActorId } : {},
+    signal,
+    onEvent,
+  )
+}
+
+/**
+ * 以 POST + fetch stream 消费 regenerate_turn 的 SSE。
+ */
+export async function streamRegenerateTurn(
+  sceneId: string,
+  { forcedActorId, directorNote, signal, onEvent }: RegenerateStreamOptions,
+): Promise<void> {
+  const payload: Record<string, unknown> = {}
+  if (forcedActorId) payload.forced_actor_id = forcedActorId
+  if (directorNote && directorNote.trim()) {
+    payload.director_note = directorNote.trim()
+  }
+  await consumeStageStream(
+    `${API_BASE}/api/scenes/${encodeURIComponent(sceneId)}/regenerate_turn`,
+    payload,
+    signal,
+    onEvent,
+  )
 }

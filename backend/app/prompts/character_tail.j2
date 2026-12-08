@@ -41,4 +41,9 @@
 {% endfor %}
 {% endif %}
 
+{% if director_note is defined and director_note %}
+【天道叙事微调（仅本轮生效，请自然融入行动，切勿跳戏）】
+{{ director_note }}
+{% endif %}
+
 请只输出本轮行动的合法 JSON（字段：thought / action_intent / speech）。

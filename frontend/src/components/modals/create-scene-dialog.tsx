@@ -54,6 +54,8 @@ interface ClockDraft {
   id: string
   name: string
   hours: string
+  hoursPerTurn: string
+  expiryHook: string
 }
 
 const EMPTY_OPPORTUNITY = (): OpportunityDraft => ({
@@ -116,10 +118,15 @@ function clocksToPayload(clocks: ClockDraft[]): TickingClock[] | null {
     }
     ids.add(clock.id)
     const hours = Number.parseInt(clock.hours, 10)
+    const perTurn = Number.parseInt(clock.hoursPerTurn, 10)
     result.push({
       id: clock.id,
       name,
       remaining_hours: Number.isFinite(hours) ? Math.max(0, hours) : 0,
+      hours_per_turn: Number.isFinite(perTurn)
+        ? Math.max(0, Math.min(24, perTurn))
+        : 0,
+      expiry_hook: clock.expiryHook.trim() || null,
     })
   }
   return result
@@ -241,6 +248,8 @@ export function CreateSceneDialog() {
         id: clock.id,
         name: clock.name,
         hours: String(clock.remaining_hours),
+        hoursPerTurn: String(clock.hours_per_turn ?? 0),
+        expiryHook: clock.expiry_hook ?? '',
       })),
     )
     setOpportunities(
@@ -718,7 +727,13 @@ export function CreateSceneDialog() {
                     onClick={() =>
                       setClocks((current) => [
                         ...current,
-                        { id: newClockId(), name: '', hours: '24' },
+                        {
+                          id: newClockId(),
+                          name: '',
+                          hours: '24',
+                          hoursPerTurn: '2',
+                          expiryHook: '',
+                        },
                       ])
                     }
                   >
@@ -734,51 +749,87 @@ export function CreateSceneDialog() {
                   clocks.map((clock) => (
                     <div
                       key={clock.id}
-                      className="flex items-center gap-2 rounded-sm border border-border/60 p-2"
+                      className="space-y-1.5 rounded-sm border border-border/60 p-2"
                     >
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          value={clock.name}
+                          onChange={(event) =>
+                            setClocks((current) =>
+                              current.map((item) =>
+                                item.id === clock.id
+                                  ? { ...item, name: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          placeholder="倒计时名称"
+                          className="h-8 flex-1 text-[11.5px]"
+                        />
+                        <Input
+                          value={clock.hours}
+                          onChange={(event) =>
+                            setClocks((current) =>
+                              current.map((item) =>
+                                item.id === clock.id
+                                  ? { ...item, hours: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          inputMode="numeric"
+                          aria-label="剩余小时"
+                          title="剩余小时"
+                          className="h-8 w-14 text-center font-mono text-[11px]"
+                        />
+                        <span className="text-[10px] text-muted-foreground/50">
+                          h
+                        </span>
+                        <Input
+                          value={clock.hoursPerTurn}
+                          onChange={(event) =>
+                            setClocks((current) =>
+                              current.map((item) =>
+                                item.id === clock.id
+                                  ? { ...item, hoursPerTurn: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          inputMode="numeric"
+                          aria-label="每轮扣减小时"
+                          title="每轮自动扣减小时（0 表示仅快进或裁判扣减）"
+                          className="h-8 w-14 text-center font-mono text-[11px]"
+                        />
+                        <span className="text-[10px] text-muted-foreground/50">
+                          h/轮
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() =>
+                            setClocks((current) =>
+                              current.filter((item) => item.id !== clock.id),
+                            )
+                          }
+                        >
+                          <Trash2 className="size-3 text-muted-foreground/60" />
+                        </Button>
+                      </div>
                       <Input
-                        value={clock.name}
+                        value={clock.expiryHook}
                         onChange={(event) =>
                           setClocks((current) =>
                             current.map((item) =>
                               item.id === clock.id
-                                ? { ...item, name: event.target.value }
+                                ? { ...item, expiryHook: event.target.value }
                                 : item,
                             ),
                           )
                         }
-                        placeholder="倒计时名称"
-                        className="h-8 flex-1 text-[11.5px]"
+                        placeholder="归零危机钩子（可选，归零时自动注入天道危机事件）"
+                        className="h-8 text-[11px]"
                       />
-                      <Input
-                        value={clock.hours}
-                        onChange={(event) =>
-                          setClocks((current) =>
-                            current.map((item) =>
-                              item.id === clock.id
-                                ? { ...item, hours: event.target.value }
-                                : item,
-                            ),
-                          )
-                        }
-                        inputMode="numeric"
-                        aria-label="剩余小时"
-                        className="h-8 w-16 text-center font-mono text-[11.5px]"
-                      />
-                      <span className="text-[10px] text-muted-foreground/50">
-                        h
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() =>
-                          setClocks((current) =>
-                            current.filter((item) => item.id !== clock.id),
-                          )
-                        }
-                      >
-                        <Trash2 className="size-3 text-muted-foreground/60" />
-                      </Button>
                     </div>
                   ))
                 )}

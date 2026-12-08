@@ -158,6 +158,7 @@ class SettleService:
                 # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
                 scene.status = "SETTLED"
                 scene.override_rules = None
+                scene.turn_snapshots = []
                 scene.aftermath = aftermath
                 # 角色复盘与场景状态必须一起生效，避免“记忆已写、场景仍 ACTIVE”。
                 self._state.commit(

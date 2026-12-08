@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
-from app.schemas.common import ClockId, NonEmptyStr, RumorId, StrictModel
+from app.schemas.common import ClockId, NonEmptyStr, RumorId, StrictModel, TrimmedStr
 
 # 新传闻的默认保质期；作者可在前端逐条覆盖。
 DEFAULT_RUMOR_TTL_DAYS = 14
@@ -32,6 +32,12 @@ class TickingClock(StrictModel):
     id: ClockId
     name: NonEmptyStr
     remaining_hours: int = Field(ge=0)
+    # V1.6 新增：每轮 CHARACTER_TURN 自动扣减小时数；0 表示仅靠快进或裁判显式扣减。
+    hours_per_turn: int = Field(default=0, ge=0, le=24)
+    # V1.6 新增：归零时自动生成的危机提示 / 天道钩子正文（必须通过秘密安检）。
+    expiry_hook: TrimmedStr | None = None
+    # V1.6 新增：是否已触发过归零危机，防止重复触发。
+    expired_triggered: bool = False
 
 
 class WorldClock(StrictModel):

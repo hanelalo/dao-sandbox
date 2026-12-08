@@ -5,10 +5,12 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Gavel,
   Hourglass,
   MapPin,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Swords,
   Users,
   X,
@@ -32,20 +34,39 @@ import {
 
 interface MicroStageProps {
   onRetry: () => void
+  onUndo: () => void
+  onRegenerate: (options: {
+    forcedActorId?: string | null
+    directorNote?: string | null
+  }) => void
 }
 
-export function MicroStage({ onRetry }: MicroStageProps) {
+export function MicroStage({
+  onRetry,
+  onUndo,
+  onRegenerate,
+}: MicroStageProps) {
   const scene = useSandboxStore(selectCurrentScene)
   const characters = useSandboxStore((state) => state.characters)
   const showThoughts = useSandboxStore((state) => state.showThoughts)
   const toggleThoughts = useSandboxStore((state) => state.toggleThoughts)
   const pendingActor = useSandboxStore((state) => state.pendingActor)
+  const liveDraft = useSandboxStore((state) => state.liveDraft)
   const liveEvent = useSandboxStore((state) => state.liveEvent)
+  const liveRefereeDraft = useSandboxStore((state) => state.liveRefereeDraft)
   const isGenerating = useSandboxStore((state) => state.isGenerating)
+  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const isUndoing = useSandboxStore((state) => state.isUndoing)
+  const isSettling = useSandboxStore((state) => state.isSettling)
+  const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
   const stageError = useSandboxStore((state) => state.stageError)
   const setStageError = useSandboxStore((state) => state.setStageError)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const setEditSceneOpen = useSandboxStore((state) => state.setEditSceneOpen)
   const turnUsage = useSandboxStore((state) => state.turnUsage)
+
+  const busy =
+    isGenerating || isInjecting || isUndoing || isSettling || isTimeskipping
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -57,7 +78,7 @@ export function MicroStage({ onRetry }: MicroStageProps) {
     const node = scrollRef.current
     if (!node) return
     node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
-  }, [eventCount, liveEvent, pendingActor])
+  }, [eventCount, liveDraft, liveEvent, liveRefereeDraft, pendingActor])
 
   if (!scene) {
     return (
@@ -83,10 +104,43 @@ export function MicroStage({ onRetry }: MicroStageProps) {
     )
   }
 
-  const participantCharacters = scene.participants.map((id) => {
-    const character = characters.find((item) => item.id === id)
-    return { id, character }
-  })
+  const exitedSet = new Set(scene.exited_participants ?? [])
+  const activeParticipantCharacters = scene.participants
+    .filter((id) => !exitedSet.has(id))
+    .map((id) => ({
+      id,
+      character: characters.find((item) => item.id === id),
+    }))
+  const exitedParticipantCharacters = (scene.exited_participants ?? []).map(
+    (id) => ({
+      id,
+      character: characters.find((item) => item.id === id),
+    }),
+  )
+
+  const expiredClocks = scene.ticking_clocks.filter(
+    (clock) => clock.remaining_hours === 0,
+  )
+
+  // 计算最新可撤回/重骰的事件索引（兼容同轮自动追加的倒计时危机事件）。
+  const latestSnapshot =
+    scene.status === 'ACTIVE' &&
+    scene.turn_snapshots &&
+    scene.turn_snapshots.length > 0
+      ? scene.turn_snapshots[scene.turn_snapshots.length - 1]
+      : null
+  const popCount = latestSnapshot
+    ? 1 + (latestSnapshot.extra_event_count ?? 0)
+    : 0
+  const latestUndoableIndex =
+    latestSnapshot &&
+    scene.events.length >= popCount &&
+    scene.events[scene.events.length - popCount]?.turn ===
+      latestSnapshot.turn &&
+    scene.events[scene.events.length - popCount]?.type ===
+      latestSnapshot.event_type
+      ? scene.events.length - popCount
+      : -1
 
   return (
     <div className="relative flex h-full flex-col">
@@ -96,8 +150,12 @@ export function MicroStage({ onRetry }: MicroStageProps) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={scene.mode === 'DUNGEON' ? 'cinnabar' : 'secondary'}>
-                {scene.mode === 'DUNGEON' ? <Flame className="size-2.5" /> : null}
+              <Badge
+                variant={scene.mode === 'DUNGEON' ? 'cinnabar' : 'secondary'}
+              >
+                {scene.mode === 'DUNGEON' ? (
+                  <Flame className="size-2.5" />
+                ) : null}
                 {sceneModeLabel(scene.mode)}
               </Badge>
               <Badge
@@ -127,7 +185,7 @@ export function MicroStage({ onRetry }: MicroStageProps) {
                 <Users className="size-3" />
                 在场
               </span>
-              {participantCharacters.map(({ id, character }) => (
+              {activeParticipantCharacters.map(({ id, character }) => (
                 <span
                   key={id}
                   className="flex items-center gap-1 text-[11px] text-muted-foreground/75"
@@ -144,10 +202,38 @@ export function MicroStage({ onRetry }: MicroStageProps) {
                   {character?.status.alive === false ? '（陨落）' : ''}
                 </span>
               ))}
+              {exitedParticipantCharacters.length > 0 ? (
+                <>
+                  <span className="text-[10px] text-muted-foreground/35">
+                    · 已退场
+                  </span>
+                  {exitedParticipantCharacters.map(({ id, character }) => (
+                    <span
+                      key={id}
+                      className="text-[10.5px] text-muted-foreground/45 line-through"
+                    >
+                      {character?.immutable_core.name ?? id}
+                    </span>
+                  ))}
+                </>
+              ) : null}
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {scene.status === 'ACTIVE' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => setEditSceneOpen(true)}
+                className="h-8 gap-1.5 text-[11px]"
+                title="场内动态拉入/退场角色、调整局部布景、倒计时与机缘"
+              >
+                <SlidersHorizontal className="size-3 text-gold/75" />
+                改局 / 增减角色
+              </Button>
+            ) : null}
             <div className="flex items-center gap-2 rounded-sm border border-border/70 bg-ink-900/60 px-2.5 py-1.5">
               {showThoughts ? (
                 <Eye className="size-3 text-gold/60" />
@@ -194,10 +280,29 @@ export function MicroStage({ onRetry }: MicroStageProps) {
                   {clock.name}
                   <span className="font-mono text-[9px] opacity-80">
                     {clock.remaining_hours}h
+                    {clock.hours_per_turn && clock.hours_per_turn > 0
+                      ? ` · -${clock.hours_per_turn}h/轮`
+                      : ''}
                   </span>
                 </Badge>
               )
             })}
+          </div>
+        ) : null}
+
+        {expiredClocks.length > 0 && scene.status === 'ACTIVE' ? (
+          <div className="mt-2 flex items-start gap-2 rounded-sm border border-cinnabar/45 bg-cinnabar/[0.09] px-3 py-1.5 text-[11px] text-[hsl(var(--cinnabar-bright))]">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
+            <div className="min-w-0">
+              <span className="font-medium">倒计时归零告警：</span>
+              {expiredClocks
+                .map((clock) =>
+                  clock.expiry_hook
+                    ? `「${clock.name}」${clock.expiry_hook}`
+                    : `「${clock.name}」已到期`,
+                )
+                .join('；')}
+            </div>
           </div>
         ) : null}
 
@@ -278,7 +383,7 @@ export function MicroStage({ onRetry }: MicroStageProps) {
         ) : null}
       </div>
 
-      {stageError ? (
+      {stageError && stageError.code !== 'SECRET_REVEAL_REQUIRED' ? (
         <div className="relative z-10 mx-4 mt-3 flex items-start gap-2.5 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.07] px-3 py-2">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
           <div className="min-w-0 flex-1">
@@ -296,7 +401,7 @@ export function MicroStage({ onRetry }: MicroStageProps) {
               variant="ghost"
               size="sm"
               onClick={onRetry}
-              disabled={isGenerating || scene.status !== 'ACTIVE'}
+              disabled={busy || scene.status !== 'ACTIVE'}
               className="shrink-0 text-cinnabar hover:text-[hsl(var(--cinnabar-bright))]"
             >
               <RotateCcw className="size-3" />
@@ -345,19 +450,29 @@ export function MicroStage({ onRetry }: MicroStageProps) {
               </p>
             </div>
           ) : (
-            scene.events.map((event, index) => (
-              <SceneEventCard
-                key={`${event.turn}-${event.type}`}
-                event={event}
-                scene={scene}
-                characters={characters}
-                showThoughts={showThoughts}
-                index={index}
-              />
-            ))
+            scene.events.map((event, index) => {
+              const isLatestUndoable = index === latestUndoableIndex
+              return (
+                <SceneEventCard
+                  key={`${event.turn}-${event.type}`}
+                  event={event}
+                  scene={scene}
+                  characters={characters}
+                  showThoughts={showThoughts}
+                  index={index}
+                  canUndo={isLatestUndoable}
+                  canRegenerate={
+                    isLatestUndoable && event.type === 'CHARACTER_TURN'
+                  }
+                  busy={busy}
+                  onUndo={onUndo}
+                  onRegenerate={onRegenerate}
+                />
+              )
+            })
           )}
 
-          {pendingActor && !liveEvent ? (
+          {pendingActor && !liveDraft && !liveEvent ? (
             <div className="animate-rise flex items-center gap-3 rounded-sm border border-gold/20 bg-gold/[0.04] px-4 py-3">
               <span className="relative flex size-2">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-gold/50" />
@@ -369,6 +484,44 @@ export function MicroStage({ onRetry }: MicroStageProps) {
               <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/40">
                 turn {pendingActor.turn}
               </span>
+            </div>
+          ) : null}
+
+          {liveDraft && !liveEvent ? (
+            <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
+              <div className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-foreground/85">
+                <Swords className="size-3 text-gold/60" />
+                {liveDraft.actor_name}
+                <Badge
+                  variant="secondary"
+                  className="ml-1 px-1.5 py-0 text-[9px] font-normal text-gold/80"
+                >
+                  {liveDraft.speech
+                    ? '发言中…'
+                    : liveDraft.action_intent
+                      ? '动作酝酿中…'
+                      : '思考中…'}
+                </Badge>
+                <span className="ml-auto font-mono text-[9px] text-muted-foreground/40">
+                  turn {liveDraft.turn}
+                </span>
+              </div>
+              {showThoughts && liveDraft.thought ? (
+                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground/70">
+                  {liveDraft.thought}
+                  <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-gold/60 align-middle" />
+                </p>
+              ) : null}
+              {liveDraft.action_intent ? (
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/80">
+                  {liveDraft.action_intent}
+                </p>
+              ) : null}
+              {liveDraft.speech ? (
+                <p className="mt-1.5 font-display text-[14px] leading-relaxed text-foreground/90">
+                  “{liveDraft.speech}”
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -392,9 +545,18 @@ export function MicroStage({ onRetry }: MicroStageProps) {
               <p className="mt-1.5 font-display text-[14px] leading-relaxed text-foreground/90">
                 {liveEvent.speech ? `“${liveEvent.speech}”` : '沉默。'}
               </p>
-              <div className="mt-2 flex items-center gap-1.5 text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/40">
-                <span className="size-1 animate-pulse rounded-full bg-gold" />
-                裁判结算中
+              <div className="mt-2 rounded-sm border border-dashed border-gold/25 bg-ink-800/50 px-2.5 py-2">
+                <div className="flex items-center gap-1.5 text-[9.5px] uppercase tracking-[0.2em] text-gold/70">
+                  <Gavel className="size-3 text-gold/60" />
+                  <span className="size-1 animate-pulse rounded-full bg-gold" />
+                  裁判裁决中
+                </div>
+                {liveRefereeDraft?.text ? (
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/85">
+                    {liveRefereeDraft.text}
+                    <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-gold/60 align-middle" />
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : null}
