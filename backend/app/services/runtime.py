@@ -134,7 +134,9 @@ def build_services(
             state=resolved_state,
             context=resolved_context,
             gateway=resolved_gateway,
+            locks=locks,
             usage=usage,
+            history=history,
             lore=lore,
         ),
     )

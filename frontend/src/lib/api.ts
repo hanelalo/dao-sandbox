@@ -6,12 +6,16 @@ import type {
   AssistWorldRequest,
   AssistWorldResponse,
   BranchInfo,
+  ChapterDetail,
+  ChapterMeta,
+  ChapterPatch,
   Character,
   CharacterPatch,
   CommitDiffResult,
   CommitInfo,
   CreateCharacterRequest,
   CreateSceneRequest,
+  DeleteChapterResponse,
   DeleteCharacterResponse,
   HistoryOverview,
   InjectRequest,
@@ -320,6 +324,44 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  listChapters(order: 'asc' | 'desc' = 'asc'): Promise<ChapterMeta[]> {
+    return request<ChapterMeta[]>(`/api/writer/chapters?order=${order}`)
+  },
+
+  getChapter(chapterId: string): Promise<ChapterDetail> {
+    return request<ChapterDetail>(
+      `/api/writer/chapters/${encodeURIComponent(chapterId)}`,
+    )
+  },
+
+  updateChapter(
+    chapterId: string,
+    patch: ChapterPatch,
+  ): Promise<ChapterDetail> {
+    return request<ChapterDetail>(
+      `/api/writer/chapters/${encodeURIComponent(chapterId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    )
+  },
+
+  deleteChapter(chapterId: string): Promise<DeleteChapterResponse> {
+    return request<DeleteChapterResponse>(
+      `/api/writer/chapters/${encodeURIComponent(chapterId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  exportChapters(chapterIds?: string[]): Promise<Blob> {
+    const query =
+      chapterIds && chapterIds.length > 0
+        ? `?chapter_ids=${encodeURIComponent(chapterIds.join(','))}`
+        : ''
+    return requestBlob(`/api/writer/chapters/export${query}`)
   },
 
   /* ------------------------------- V1.5 usage ------------------------------ */

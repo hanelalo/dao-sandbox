@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from app.config import APP_VERSION, SCHEMA_VERSION, Settings, get_settings
 from app.core.context_builder import ContextBuilder
 from app.core.state_manager import StateManager
+from app.schemas.chapter import ChapterIndex
 from app.schemas.character import Character
 from app.schemas.common import BRANCH_NAME_RE
 from app.schemas.history import (
@@ -707,6 +708,8 @@ class HistoryService:
                     scene = Scene.model_validate_json(payload)
                     if scene.scene_id != Path(path).stem:
                         raise ValueError("场景 ID 与文件名不一致")
+                elif path == "chapters/index.json":
+                    ChapterIndex.model_validate_json(payload)
                 elif path.startswith("chapters/"):
                     payload.decode("utf-8")
             except (ValidationError, ValueError, UnicodeDecodeError) as exc:

@@ -309,11 +309,38 @@ export interface TimeskipPayload {
   usage?: UsageSummary | null
 }
 
+export interface ChapterMeta {
+  chapter_id: string
+  title: string
+  scene_ids: string[]
+  pov_char_id: string
+  style_instruction: string
+  previous_chapter_id: string | null
+  word_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ChapterDetail extends ChapterMeta {
+  markdown: string
+}
+
+export interface ChapterPatch {
+  title?: string
+  markdown?: string
+}
+
+export interface DeleteChapterResponse {
+  deleted: boolean
+  chapter_id: string
+}
+
 export interface WriterPayload {
   chapter_id: string
   title: string
   markdown: string
   path: string
+  chapter?: ChapterMeta | null
   usage?: UsageSummary | null
 }
 
@@ -368,6 +395,8 @@ export interface WriterRenderRequest {
   scene_ids: string[]
   pov_char_id: string
   word_count: number
+  style_instruction?: string | null
+  previous_chapter_id?: string | null
 }
 
 /* ------------------------------- SSE data ------------------------------- */
@@ -408,6 +437,16 @@ export interface StageErrorData {
   error_type: string
   status_code: number
 }
+
+export interface WriterDeltaData {
+  field: 'title' | 'markdown'
+  delta: string
+}
+
+export type WriterStreamEvent =
+  | { name: 'writer_delta'; data: WriterDeltaData }
+  | { name: 'writer_done'; data: WriterPayload }
+  | { name: 'error'; data: StageErrorData }
 
 export type StageStreamEvent =
   | { name: 'actor_picked'; data: ActorPickedData }

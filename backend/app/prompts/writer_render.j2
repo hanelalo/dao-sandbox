@@ -3,8 +3,16 @@
 【世界基调】{{ tone }}｜{{ theme }}
 【叙事视角】{{ pov_label }}
 【目标字数】约 {{ word_count }} 字
+{% if style_instruction is defined and style_instruction %}
+【文风与节奏指令】{{ style_instruction }}
+{% endif %}
 【素材范围】仅限以下场景日志中已发生的事实，不得凭空新增重大设定或结局。
 
+{% if previous_excerpt is defined and previous_excerpt %}
+【上一章结尾片段（仅供自然衔接语境与节奏，严禁复述或改动其中未在本章日志发生的设定）】
+{{ previous_excerpt }}
+
+{% endif %}
 {{ scenes_text }}
 
 {% if lore_entries is defined and lore_entries %}

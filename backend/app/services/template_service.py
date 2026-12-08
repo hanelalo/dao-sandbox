@@ -23,6 +23,7 @@ from app.config import (
 )
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.state_manager import StateManager
+from app.schemas.chapter import ChapterIndex
 from app.schemas.character import Character
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
@@ -639,6 +640,8 @@ class TemplateService:
                         raise TemplateError(
                             f"场景 ID 与文件名不一致：{relative}"
                         )
+                elif relative == "chapters/index.json":
+                    ChapterIndex.model_validate_json(payload)
                 elif relative.startswith("chapters/"):
                     payload.decode("utf-8")
             except ValidationError as exc:
@@ -689,7 +692,7 @@ def _template_relative_allowed(relative: str) -> bool:
     if directory == "scenes":
         return name.startswith("scene_") and name.endswith(".json")
     if directory == "chapters":
-        return name.endswith(".md")
+        return name == "index.json" or name.endswith(".md")
     return False
 
 

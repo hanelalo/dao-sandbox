@@ -154,10 +154,11 @@
 - **完成记录（2026-12-08）**：`Scene` 新增 `exited_participants` 与 `turn_snapshots`（上限 5 轮、结算清空），`TickingClock` 扩展 `hours_per_turn` / `expiry_hook` / `expired_triggered`；新增 `StreamingJsonFieldExtractor` 与 `LLMGateway.stream_structured`（含 `stream_options` 400 自动降级与重试回退非流式）；新增 `SecretLeakError`（严格排除他人 `private_thought`）；前端新增 `EditSceneDialog` 改局弹窗、流式打字机预览、最新轮撤回/重骰（含导演微调）、倒计时归零告警条与 422 一键揭示重发条。验证：后端 `pytest -q` **319 passed**（含新增 `tests/test_v16_m13_stage_director.py` 11 项，覆盖撤回/重骰失败零破坏与异角色状态/传闻回滚、`director_note` 隔离与前缀缓存不变、场内进退场物理信息隔离负向测试、倒计时逐轮扣减/归零钩子/撤回联动、422 候选短语红线、流式提取器与 SSE 增量顺序）；`ruff check app tests scripts`、`mypy app`（53 源文件）、前端 `npm run build` 与三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）均零报错通过，`backend/data/` 未被污染。
 
 ### Milestone 14：离线作家室升级（从“一次性预览”到“可连载章节库”）
-- [ ] **章节库 CRUD API 与持久化管理**：新增 `GET /api/writer/chapters`、`GET /api/writer/chapters/{id}`、`PATCH /api/writer/chapters/{id}`、`DELETE /api/writer/chapters/{id}`，记录章节元数据（标题、关联场景、POV、字数、更新时间）；关闭弹窗或刷新页面后仍可在作家室浏览与管理全部历史章节。
-- [ ] **Markdown 排版渲染与在线精修**：将当前纯文本展示升级为“排版阅读 / Markdown 编辑”双模式，支持在作家室内直接修改润色并保存回 `backend/data/chapters/`。
-- [ ] **文风控制、流式成文与跨章衔接**：成文请求支持自定义文风/节奏指令、可选引用上一章结尾摘要以保持连贯续写、流式输出预览，以及一键导出单章或合集 Markdown。
+- [x] **章节库 CRUD API 与持久化管理**：新增 `GET /api/writer/chapters`、`GET /api/writer/chapters/{id}`、`PATCH /api/writer/chapters/{id}`、`DELETE /api/writer/chapters/{id}`，记录章节元数据（标题、关联场景、POV、字数、更新时间）；关闭弹窗或刷新页面后仍可在作家室浏览与管理全部历史章节。
+- [x] **Markdown 排版渲染与在线精修**：将当前纯文本展示升级为“排版阅读 / Markdown 编辑”双模式，支持在作家室内直接修改润色并保存回 `backend/data/chapters/`。
+- [x] **文风控制、流式成文与跨章衔接**：成文请求支持自定义文风/节奏指令、可选引用上一章结尾摘要以保持连贯续写、流式输出预览，以及一键导出单章或合集 Markdown。
 - **验收标准（DoD）**：连续生成多章并刷新页面后，可在作家室完整检索、排版阅读、二次编辑保存与合并导出；跨章生成仍严格通过限知 POV 与秘密隔离安检。
+- **完成记录（2026-12-08）**：新增 `ChapterMeta` / `ChapterDetail` / `ChapterIndex` / `ChapterPatch` 与确定性中英文 `count_chapter_words`；`StateManager` 扩展 `chapters/index.json`（含缺失/幽灵索引自愈、`1.5.0 → 1.6.0` 迁移自动重建与 `delete_chapter_ids` 单事务写删回滚），`TemplateService` 与 `HistoryService` 同步放行并校验 `chapters/index.json`；`WriterService` 与 `api/writer.py` 新增章节库 CRUD、单章/合集 UTF-8 Markdown 导出、文风与上一章末 600 字跨章衔接（严格限知 POV 与秘密/他人内心隔离 422 拦截）及 `POST /api/writer/render_stream` 流式成文（含泄密零落盘与非流式网关降级）；`writer_render.j2` / `prompts.json` / `PromptService` 兼容热更新；前端新增零依赖无 XSS 的 `MarkdownReader`，并将 `WriterRoomDialog` 升级为双栏连载章节库工作台。验证：后端 `pytest -q` **330 passed**（含新增 `tests/test_v16_m14_writer_library.py` 11 项）、`ruff check app tests scripts`、`mypy app`（54 源文件）、前端 `npm run build`（`vite build && tsc --noEmit`）以及三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）均零报错通过，`backend/data/` 未被污染。
 
 ### ~~Milestone 15：宏观世界活力与中长程记忆防遗忘~~（已取消，2026-12-08）
 - ⛔ **更有活力的宏观日常推演 / 世界暗流冲突钩子** → 并入 **M21 分级世界模拟**（议程推进、确定性冲突检测、预算化快进）。

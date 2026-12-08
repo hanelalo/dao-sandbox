@@ -11,6 +11,7 @@ from app.schemas.agent_io import (
     EvolutionProposal,
     ProgressionProposal,
 )
+from app.schemas.chapter import ChapterMeta
 from app.schemas.character import (
     Bottleneck,
     Character,
@@ -306,6 +307,8 @@ class WriterRenderRequest(StrictModel):
     scene_ids: list[SceneId] = Field(min_length=1)
     pov_char_id: PovId
     word_count: int = Field(default=1500, ge=200, le=20000)
+    style_instruction: TrimmedStr | None = Field(default=None, max_length=500)
+    previous_chapter_id: ChapterId | None = None
 
 
 class NextTurnPayload(StrictModel):
@@ -344,6 +347,7 @@ class WriterPayload(StrictModel):
     title: NonEmptyStr
     markdown: NonEmptyStr
     path: str
+    chapter: ChapterMeta | None = None
     usage: UsageSummary | None = None
 
 

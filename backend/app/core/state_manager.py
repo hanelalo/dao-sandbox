@@ -25,6 +25,12 @@ from app.config import (
     SCHEMA_VERSION,
     get_settings,
 )
+from app.schemas.chapter import (
+    ChapterIndex,
+    ChapterMeta,
+    count_chapter_words,
+    extract_chapter_title,
+)
 from app.schemas.character import Character
 from app.schemas.common import (
     CHAPTER_ID_RE,
@@ -113,6 +119,8 @@ class StateWrites:
     scene: Scene | None = None
     scene_presets: ScenePresetLibrary | None = None
     chapter: tuple[str, str] | None = None
+    chapter_index: ChapterIndex | None = None
+    delete_chapter_ids: Sequence[str] = ()
     delete_relative_paths: Sequence[str] = ()
     allow_immutable_core_change: bool = False
 
@@ -185,6 +193,10 @@ class StateManager:
     def chapter_path(self, chapter_id: str) -> Path:
         self._require_chapter_id(chapter_id)
         return self.chapters_dir / f"{chapter_id}.md"
+
+    @property
+    def chapter_index_path(self) -> Path:
+        return self.chapters_dir / "index.json"
 
     # ------------------------------------------------------------------ 世界
     def load_world(self) -> World:
@@ -259,6 +271,16 @@ class StateManager:
                     manifest.schema_version,
                     SCHEMA_VERSION,
                 )
+                if (
+                    self.chapters_dir.is_dir()
+                    and not self.chapter_index_path.exists()
+                    and any(self.chapters_dir.glob("chapter_*.md"))
+                ):
+                    rebuilt = self.load_chapter_index()
+                    self._atomic_write_json(
+                        self.chapter_index_path,
+                        rebuilt.model_dump(mode="json"),
+                    )
                 manifest = manifest.model_copy(
                     update={
                         "schema_version": SCHEMA_VERSION,
@@ -549,6 +571,72 @@ class StateManager:
             self._touch_manifest_best_effort()
         return path
 
+    def read_chapter_markdown(self, chapter_id: str) -> str:
+        """读取指定章节 Markdown 正文；缺失抛 FileNotFoundError。"""
+        path = self.chapter_path(chapter_id)
+        with self._commit_lock:
+            if not path.is_file():
+                raise FileNotFoundError(f"章节不存在：{chapter_id}")
+            return path.read_text(encoding="utf-8")
+
+    def load_chapter_index(self) -> ChapterIndex:
+        """加载并自愈 `chapters/index.json`（只读返回，不写盘）。
+
+        - 过滤索引中文件已缺失的幽灵条目；
+        - 发现磁盘上未登记的 `chapter_*.md` 时自动按 mtime、首行标题与字数补齐。
+        """
+        with self._commit_lock:
+            indexed: list[ChapterMeta] = []
+            if self.chapter_index_path.is_file():
+                try:
+                    loaded = ChapterIndex.model_validate(
+                        self._read_json(self.chapter_index_path)
+                    )
+                except ValidationError as exc:
+                    raise StateError(
+                        f"章节索引校验失败：{self.chapter_index_path}\n{exc}"
+                    ) from exc
+                indexed = loaded.chapters
+
+            disk_files: dict[str, Path] = {}
+            if self.chapters_dir.is_dir():
+                for path in sorted(self.chapters_dir.glob("chapter_*.md")):
+                    if path.is_file() and CHAPTER_ID_RE.fullmatch(path.stem):
+                        disk_files[path.stem] = path
+
+            reconciled: list[ChapterMeta] = []
+            seen: set[str] = set()
+            for item in indexed:
+                if item.chapter_id not in disk_files:
+                    continue
+                seen.add(item.chapter_id)
+                reconciled.append(item)
+
+            for chapter_id, path in disk_files.items():
+                if chapter_id in seen:
+                    continue
+                text = path.read_text(encoding="utf-8")
+                mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+                reconciled.append(
+                    ChapterMeta(
+                        chapter_id=chapter_id,
+                        title=extract_chapter_title(text, chapter_id),
+                        word_count=count_chapter_words(text),
+                        created_at=mtime,
+                        updated_at=mtime,
+                    )
+                )
+
+            return ChapterIndex(chapters=reconciled)
+
+    def save_chapter_index(self, index: ChapterIndex) -> None:
+        with self._commit_lock:
+            self._atomic_write_json(
+                self.chapter_index_path,
+                index.model_dump(mode="json"),
+            )
+            self._touch_manifest_best_effort()
+
     # ------------------------------------------------------------------ 一致性读取
     def read_overview(
         self,
@@ -613,6 +701,12 @@ class StateManager:
         if writes.chapter is not None:
             chapter_id, markdown = writes.chapter
             add(self.chapter_path(chapter_id), "text", markdown)
+        if writes.chapter_index is not None:
+            add(
+                self.chapter_index_path,
+                "json",
+                writes.chapter_index.model_dump(mode="json"),
+            )
 
         deletes: list[Path] = []
         delete_seen: set[Path] = set()
@@ -627,6 +721,8 @@ class StateManager:
 
         for character_id in writes.delete_character_ids:
             add_delete(self.character_path(character_id))
+        for chapter_id in writes.delete_chapter_ids:
+            add_delete(self.chapter_path(chapter_id))
         for raw_relative in writes.delete_relative_paths:
             relative = self._norm_story_relative(raw_relative)
             if relative == "manifest.json":
@@ -1001,6 +1097,8 @@ class StateManager:
         ):
             if directory.is_dir():
                 paths.extend(sorted(directory.glob(pattern)))
+        if self.chapter_index_path.is_file():
+            paths.append(self.chapter_index_path)
         return paths
 
     def normalize_story_relative(self, raw_path: Path | str) -> str | None:
@@ -1038,8 +1136,10 @@ class StateManager:
                     return text
             elif (
                 parts[0] == "chapters"
-                and name.endswith(".md")
-                and name not in {".md", "..md"}
+                and (
+                    name == "index.json"
+                    or (name.endswith(".md") and name not in {".md", "..md"})
+                )
             ):
                 return text
         raise StateError(f"不允许的故事文件路径：{text}")
@@ -1336,6 +1436,8 @@ class StateManager:
         ):
             if directory.is_dir():
                 sources.extend(sorted(directory.glob(pattern)))
+        if self.chapter_index_path.is_file():
+            sources.append(self.chapter_index_path)
         return sources
 
     def _load_character_file(self, path: Path) -> Character:

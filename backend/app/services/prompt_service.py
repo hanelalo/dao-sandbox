@@ -358,6 +358,8 @@ class PromptService:
             "scenes_text": "### 场景 scene_sample\n【示样角色】后退半步。",
             "pov_label": "上帝视角（全知）",
             "word_count": 1200,
+            "style_instruction": "冷峻克制，注重动作与环境留白。",
+            "previous_excerpt": "",
             "premise": "一座被大雾封锁的百年港口孤岛。",
             "genre": "古典悬疑",
             "tone_hint": "阴郁写实、心理博弈",

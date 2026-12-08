@@ -174,6 +174,8 @@
       "theme",
       "pov_label",
       "word_count",
+      "style_instruction",
+      "previous_excerpt",
       "scenes_text",
       "lore_entries"
     ],
