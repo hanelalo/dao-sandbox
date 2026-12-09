@@ -1735,3 +1735,17 @@ export interface ImportCommitResponse {
   reused_count: number
   commit_sha: string | null
 }
+
+export interface TutorialDocMeta {
+  id: string
+  filename: string
+  title: string
+  group: string
+  order: number
+}
+
+export interface TutorialDocDetail extends TutorialDocMeta {
+  markdown: string
+  prev_id: string | null
+  next_id: string | null
+}

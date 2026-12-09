@@ -192,6 +192,8 @@ interface SandboxState {
   templateOpen: boolean
   promptEditorOpen: boolean
   hotkeysOpen: boolean
+  tutorialOpen: boolean
+  tutorialDocId: string | null
   leftDrawerOpen: boolean
   onboardingDismissed: boolean
   avatarVersions: Record<string, number>
@@ -265,6 +267,9 @@ interface SandboxState {
   setTemplateOpen: (value: boolean) => void
   setPromptEditorOpen: (value: boolean) => void
   setHotkeysOpen: (value: boolean) => void
+  openTutorial: (docId?: string) => void
+  setTutorialOpen: (value: boolean) => void
+  setTutorialDocId: (docId: string | null) => void
   setLeftDrawerOpen: (value: boolean) => void
   dismissOnboarding: () => void
   bumpAvatarVersion: (characterId: string) => void
@@ -336,6 +341,8 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
   templateOpen: false,
   promptEditorOpen: false,
   hotkeysOpen: false,
+  tutorialOpen: false,
+  tutorialDocId: null,
   leftDrawerOpen: false,
   onboardingDismissed: false,
   avatarVersions: {},
@@ -886,6 +893,14 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
       systemMenuOpen: false,
       sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
     })),
+  openTutorial: (docId) =>
+    set((state) => ({
+      tutorialOpen: true,
+      tutorialDocId: docId ?? state.tutorialDocId,
+      systemMenuOpen: false,
+    })),
+  setTutorialOpen: (value) => set({ tutorialOpen: value, systemMenuOpen: false }),
+  setTutorialDocId: (docId) => set({ tutorialDocId: docId }),
   openTimeskipDialog: (days = 30) =>
     set((state) => ({
       timeskipDialogOpen: true,

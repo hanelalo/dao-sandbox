@@ -1,6 +1,7 @@
 import {
   BookMarked,
   BookOpen,
+  BookOpenText,
   CalendarClock,
   Clock3,
   Globe,
@@ -50,6 +51,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const proposals = useSandboxStore((state) => state.proposals)
   const commitments = useSandboxStore((state) => state.commitments)
   const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
+  const openTutorial = useSandboxStore((state) => state.openTutorial)
   const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
   const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
   const scenes = useSandboxStore((state) => state.scenes)
@@ -269,6 +271,17 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
               {pendingProposals}
             </Badge>
           ) : null}
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => openTutorial()}
+          title="使用手册：从入门到精通图文教程（H）"
+          className="gap-1.5"
+        >
+          <BookOpenText className="size-3.5 text-gold/85" />
+          <span className="hidden md:inline">手册</span>
         </Button>
 
         <Button

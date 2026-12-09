@@ -19,6 +19,7 @@ import { ProposalsDialog } from '@/components/modals/proposals-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
 import { TemplateDialog } from '@/components/modals/template-dialog'
 import { TimeskipDialog } from '@/components/modals/timeskip-dialog'
+import { TutorialDialog } from '@/components/modals/tutorial-dialog'
 import { UsageDialog } from '@/components/modals/usage-dialog'
 import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
 import { WorldWorkbenchDialog } from '@/components/modals/world-workbench-dialog'
@@ -170,6 +171,7 @@ export function Workbench() {
       <ProposalsDialog />
       <NarrativeDialog />
       <WorldWorkbenchDialog />
+      <TutorialDialog />
     </div>
   )
 }

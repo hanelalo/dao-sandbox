@@ -1,0 +1,424 @@
+{
+  "schema_version": 1,
+  "description": "天道沙盒（DaoSandbox）源码与使用手册/实机截图映射清单。用于评估代码改动后是否需要同步教程及具体受影响范围。",
+  "ignore_paths": [
+    "backend/tests/**",
+    "backend/data/**",
+    "backend/.venv/**",
+    "frontend/src/components/ui/**",
+    "frontend/src/styles/**",
+    "frontend/src/routeTree.gen.ts",
+    "docs/review-*.md",
+    "docs/open_questions.md",
+    "docs/tutorial/manifest.json",
+    "backend/scripts/check_tutorial_sync.py"
+  ],
+  "tracked_module_globs": [
+    "backend/app/api/*.py",
+    "frontend/src/components/modals/*.tsx"
+  ],
+  "ignored_tracked_modules": [
+    "backend/app/api/__init__.py",
+    "backend/app/api/deps.py",
+    "backend/app/api/sse.py"
+  ],
+  "chapters": [
+    {
+      "id": "README",
+      "file": "docs/tutorial/README.md",
+      "title": "天道沙盒（DaoSandbox V2.0）从入门到精通图文教程",
+      "triggers": [
+        "ROADMAP.md",
+        "backend/app/config.py",
+        "backend/app/api/tutorial.py",
+        "frontend/src/components/workbench.tsx",
+        "frontend/src/components/modals/tutorial-dialog.tsx"
+      ],
+      "check_points": [
+        "核心闭环流程图与版本能力边界（V1.0–V2.0）是否仍准确",
+        "核心概念速查表术语与实际功能/菜单入口是否一致",
+        "全书目录篇目、简介与内置阅读器入口提示是否同步"
+      ],
+      "screenshots": []
+    },
+    {
+      "id": "01-quickstart-and-setup",
+      "file": "docs/tutorial/01-quickstart-and-setup.md",
+      "title": "01 · 环境配置与工作台初识",
+      "triggers": [
+        "start.sh",
+        "README.md",
+        "backend/.env.example",
+        "backend/app/config.py",
+        "backend/app/api/tutorial.py",
+        "frontend/src/components/top-bar.tsx",
+        "frontend/src/components/left-panel.tsx",
+        "frontend/src/components/onboarding-guide.tsx",
+        "frontend/src/hooks/use-hotkeys.ts",
+        "frontend/src/components/modals/hotkeys-dialog.tsx",
+        "frontend/src/components/modals/tutorial-dialog.tsx"
+      ],
+      "check_points": [
+        "环境依赖、.env 示例参数名与默认端口（9000/9001）是否变化",
+        "start.sh 启停命令与自动引导路径是否一致",
+        "顶部全局栏、左侧山河概览、开书三步指引与手册入口按钮文案是否与界面一致",
+        "快捷键列表及说明（1/2/Space/I/N/H/?）是否与 HotkeysDialog 完全同步"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/01-workbench-onboarding.png",
+          "ui_triggers": [
+            "frontend/src/components/top-bar.tsx",
+            "frontend/src/components/left-panel.tsx",
+            "frontend/src/components/onboarding-guide.tsx",
+            "frontend/src/components/workbench.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/02-hotkeys-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/hotkeys-dialog.tsx",
+            "frontend/src/hooks/use-hotkeys.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "02-first-playthrough",
+      "file": "docs/tutorial/02-first-playthrough.md",
+      "title": "02 · 10 分钟跑通《落日残碑》第一幕",
+      "triggers": [
+        "backend/fixtures/initial/**",
+        "frontend/src/components/onboarding-guide.tsx",
+        "frontend/src/components/modals/create-scene-dialog.tsx",
+        "frontend/src/components/modals/settle-dialog.tsx",
+        "frontend/src/components/micro-stage.tsx",
+        "frontend/src/components/divine-console.tsx",
+        "frontend/src/components/inspector-panel.tsx",
+        "frontend/src/components/modals/writer-room-dialog.tsx"
+      ],
+      "check_points": [
+        "《落日残碑》三名初始角色（林渊/苏晚/赵无极）与开台预设步骤是否仍然成立",
+        "日常快进、建场、下一轮/自动播放/安全暂停、天道注入、喊卡审批、作家室按钮文案是否变化"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/03-create-scene-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/create-scene-dialog.tsx",
+            "backend/fixtures/initial/scene_presets.json"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/04-micro-stage-active.png",
+          "ui_triggers": [
+            "frontend/src/components/micro-stage.tsx",
+            "frontend/src/components/scene-event.tsx",
+            "frontend/src/components/divine-console.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/07-settle-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/settle-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/08-inspector-xray.png",
+          "ui_triggers": [
+            "frontend/src/components/inspector-panel.tsx",
+            "frontend/src/components/character-avatar.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/11-writer-room.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/writer-room-dialog.tsx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "03-stage-director-mastery",
+      "file": "docs/tutorial/03-stage-director-mastery.md",
+      "title": "03 · 微观舞台导演精修手册",
+      "triggers": [
+        "backend/app/api/scenes.py",
+        "backend/app/services/stage_service.py",
+        "backend/app/services/rules_service.py",
+        "backend/app/schemas/scene.py",
+        "backend/app/schemas/rules.py",
+        "frontend/src/components/micro-stage.tsx",
+        "frontend/src/components/scene-event.tsx",
+        "frontend/src/components/divine-console.tsx",
+        "frontend/src/components/modals/edit-scene-dialog.tsx",
+        "frontend/src/hooks/use-stage-runner.ts"
+      ],
+      "check_points": [
+        "撤回与重骰上限（5 轮快照）与导演批注（director_note）逻辑是否一致",
+        "场内改局（拉人/退场/局部布景/倒计时/机缘）及倒计时归零逻辑是否一致",
+        "422 秘密安检一键勾选揭示交互、命运骰开关与多舞台并行/挂起规则是否变化"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/05-edit-scene-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/edit-scene-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/06-secret-reveal-422.png",
+          "ui_triggers": [
+            "frontend/src/components/divine-console.tsx",
+            "backend/app/services/stage_service.py"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/12-multi-stage-parallel.png",
+          "ui_triggers": [
+            "frontend/src/components/micro-stage.tsx",
+            "frontend/src/components/top-bar.tsx",
+            "frontend/src/components/left-panel.tsx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "04-characters-secrets-and-world",
+      "file": "docs/tutorial/04-characters-secrets-and-world.md",
+      "title": "04 · 角色、秘密账本与实体世界",
+      "triggers": [
+        "backend/app/api/characters.py",
+        "backend/app/api/entities.py",
+        "backend/app/api/facts.py",
+        "backend/app/api/events.py",
+        "backend/app/api/world.py",
+        "backend/app/services/knowledge_service.py",
+        "backend/app/services/memory_service.py",
+        "backend/app/schemas/character.py",
+        "backend/app/schemas/entities.py",
+        "backend/app/schemas/knowledge.py",
+        "frontend/src/components/inspector-panel.tsx",
+        "frontend/src/components/character-avatar.tsx",
+        "frontend/src/components/modals/create-character-dialog.tsx",
+        "frontend/src/components/modals/world-config-dialog.tsx",
+        "frontend/src/components/modals/world-entities-tabs.tsx"
+      ],
+      "check_points": [
+        "角色三层架构、X 光字段、视觉色标（8 色）/头像大小限制（512KB）是否准确",
+        "事实账本三态（secret/restricted/public）与身份面具/隐匿存在配置路径是否变化",
+        "四路记忆召回顺序与预算参数、四大世界实体 Tab 名称是否准确"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/09-inspector-knowledge-memory.png",
+          "ui_triggers": [
+            "frontend/src/components/inspector-panel.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/10-create-character-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/create-character-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/13-world-config-entities.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-config-dialog.tsx",
+            "frontend/src/components/modals/world-entities-tabs.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/14-world-config-facts.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-config-dialog.tsx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "05-living-world-and-narrative",
+      "file": "docs/tutorial/05-living-world-and-narrative.md",
+      "title": "05 · 活世界模拟与长篇叙事脉络",
+      "triggers": [
+        "backend/app/api/sim.py",
+        "backend/app/api/proposals.py",
+        "backend/app/api/narrative.py",
+        "backend/app/api/writer.py",
+        "backend/app/services/world_sim_service.py",
+        "backend/app/services/proposal_service.py",
+        "backend/app/services/narrative_service.py",
+        "backend/app/services/writer_service.py",
+        "backend/app/schemas/sim.py",
+        "backend/app/schemas/proposals.py",
+        "backend/app/schemas/narrative.py",
+        "frontend/src/components/macro-timeline.tsx",
+        "frontend/src/components/modals/timeskip-dialog.tsx",
+        "frontend/src/components/modals/proposals-dialog.tsx",
+        "frontend/src/components/modals/narrative-dialog.tsx",
+        "frontend/src/components/modals/writer-room-dialog.tsx"
+      ],
+      "check_points": [
+        "LOD 5 阶段快进流水线、L0~L4 定义与 TIMESKIP_MAX_CALLS 预算策略是否一致",
+        "统一提案收件箱支持的提案类型与批量审批操作是否变化",
+        "卷/弧线/世界级约定/伏笔追踪及作家室按弧线成书/跨章衔接字数是否准确"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/15-timeskip-lod-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/timeskip-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/16-macro-timeline-hooks.png",
+          "ui_triggers": [
+            "frontend/src/components/macro-timeline.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/17-proposals-inbox.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/proposals-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/18-narrative-volumes.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/narrative-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/19-narrative-commitments-threads.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/narrative-dialog.tsx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "06-grand-world-workbench",
+      "file": "docs/tutorial/06-grand-world-workbench.md",
+      "title": "06 · 大世界工作台与从零创世",
+      "triggers": [
+        "backend/app/api/workbench.py",
+        "backend/app/api/templates.py",
+        "backend/app/api/assist.py",
+        "backend/app/services/workbench_service.py",
+        "backend/app/services/import_service.py",
+        "backend/app/services/template_service.py",
+        "backend/app/services/assist_service.py",
+        "backend/fixtures/**",
+        "frontend/src/components/modals/world-workbench-dialog.tsx",
+        "frontend/src/components/modals/template-dialog.tsx"
+      ],
+      "check_points": [
+        "《焚天炎域录》量级统计与 4 套内置剧本清单（initial/court_intrigue/fog_manor/grand_martial）是否一致",
+        "大世界工作台 6 个 Tab 名称、筛选器与 AI 设定导入步骤是否一致",
+        "从零创世与模板导出/导入规则是否准确"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/20-workbench-entity-browser.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-workbench-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/21-workbench-location-map.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-workbench-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/22-workbench-faction-graph.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-workbench-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/23-workbench-relation-graph.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-workbench-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/24-workbench-ai-import.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/world-workbench-dialog.tsx",
+            "backend/app/services/import_service.py"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/29-template-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/template-dialog.tsx",
+            "backend/fixtures/*_template.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "07-system-tools-and-best-practices",
+      "file": "docs/tutorial/07-system-tools-and-best-practices.md",
+      "title": "07 · 系统工程工具与避坑实战",
+      "triggers": [
+        "backend/app/api/lore.py",
+        "backend/app/api/history.py",
+        "backend/app/api/usage.py",
+        "backend/app/api/prompts.py",
+        "backend/app/api/tutorial.py",
+        "backend/app/prompts/prompts.json",
+        "backend/app/prompts/*.j2",
+        "backend/pricing.json",
+        "backend/scripts/audit_consistency.py",
+        "frontend/src/components/system-menu.tsx",
+        "frontend/src/components/modals/lorebook-dialog.tsx",
+        "frontend/src/components/modals/history-dialog.tsx",
+        "frontend/src/components/modals/usage-dialog.tsx",
+        "frontend/src/components/modals/prompt-editor-dialog.tsx",
+        "frontend/src/components/modals/tutorial-dialog.tsx"
+      ],
+      "check_points": [
+        "系统下拉菜单入口列表（含使用手册）与对应弹窗功能描述是否一致",
+        "Lorebook 限制（8 条 / 2000 字）、时光机说明、Usage/pricing.json、Prompt 模板数量（16 个）及历史版本上限（20 版）是否一致",
+        "audit_consistency.py 命令参数与 422/409/502 排错表是否仍有效"
+      ],
+      "screenshots": [
+        {
+          "file": "docs/tutorial/images/25-system-menu.png",
+          "ui_triggers": [
+            "frontend/src/components/system-menu.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/26-lorebook-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/lorebook-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/27-history-timemachine.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/history-dialog.tsx"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/28-usage-dialog.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/usage-dialog.tsx",
+            "backend/pricing.json"
+          ]
+        },
+        {
+          "file": "docs/tutorial/images/30-prompt-editor.png",
+          "ui_triggers": [
+            "frontend/src/components/modals/prompt-editor-dialog.tsx",
+            "backend/app/prompts/prompts.json"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -90,6 +90,8 @@ import type {
   TimeskipPayload,
   TimeskipPreviewRequest,
   TimeskipPreviewResponse,
+  TutorialDocDetail,
+  TutorialDocMeta,
   UndoTurnPayload,
   UsageGroupBy,
   UsagePeriod,
@@ -1323,5 +1325,19 @@ export const api = {
       '/api/workbench/import/commit',
       jsonBody(payload),
     )
+  },
+
+  listTutorialDocs(): Promise<TutorialDocMeta[]> {
+    return request<TutorialDocMeta[]>('/api/tutorial/docs')
+  },
+
+  getTutorialDoc(docId: string): Promise<TutorialDocDetail> {
+    return request<TutorialDocDetail>(
+      `/api/tutorial/docs/${encodeURIComponent(docId)}`,
+    )
+  },
+
+  tutorialImageUrl(imageName: string): string {
+    return `${API_BASE}/api/tutorial/images/${encodeURIComponent(imageName)}`
   },
 }

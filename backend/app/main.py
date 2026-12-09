@@ -26,6 +26,7 @@ from app.api import (
     scenes,
     sim,
     templates,
+    tutorial,
     usage,
     workbench,
     world,
@@ -105,6 +106,7 @@ def create_app() -> FastAPI:
     app.include_router(templates.router)
     app.include_router(prompts.router)
     app.include_router(assist.router)
+    app.include_router(tutorial.router)
 
     @app.get("/api/health", tags=["system"])
     async def health() -> dict[str, str]:

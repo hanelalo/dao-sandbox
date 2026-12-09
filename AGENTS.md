@@ -12,6 +12,7 @@
   6. `docs/06_V1.6_Design.md`（V1.6 唯一设计基线：M12–M16 自由创世、舞台导演手感、章节库与工作台质感及 ADR；其中 M15 已取消、M16 关系图谱已移至 M24，以 `docs/07` §2 为准）
   7. `docs/07_Grand_World_Design.md`（V1.7 / V2.0 唯一设计基线：M17–M25 大世界底座与活世界——实体化世界、事实账本与身份面具、事件库记忆召回、规则护栏、分级世界模拟、多舞台、叙事层及 ADR；项目最终目标为《斗破苍穹》量级长篇推演）
   8. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
+  9. `docs/tutorial/` 与 `docs/tutorial/manifest.json`（系统内置图文使用手册及源码改动影响映射清单）
 - **严格范围边界**：V1.0–V1.7（M1–M20，其中 M15 已取消）均已收口，当前开发 **V2.0**（M21–M25「活世界」）。在 V2.0 收口前严禁提前实现 V3.0 特性；数据库、向量检索、登录系统在所有已规划版本中均不做。
 
 ## 2. 技术栈与工程约定（最高优先级）
@@ -43,6 +44,7 @@
 - **后端**（在 `backend/` 下执行）：
   - 运行测试：`pytest -v`（测试必须使用 `tmp_path` 临时目录，不污染 `backend/data/` 存档）
   - 静态检查：`ruff check app tests scripts`；`mypy app`
+  - 教程同步评估：`.venv/bin/python -m scripts.check_tutorial_sync`（支持 `--staged` / `--base <ref>` / `--strict` / `--ack-no-update "<原因>"`）
   - 启动服务：`uvicorn app.main:app --reload --port 9000`
 - **前端**（在 `frontend/` 下执行）：
   - 类型检查与构建：`npm run build`
@@ -50,5 +52,9 @@
 
 ## 5. 工作流与跨会话纪律
 - **按 Milestone 推进**：严格按照 `ROADMAP.md` 的顺序交付（V1.0 M1–M5，V1.5 M6–M11，V1.6 M12–M16（M15 取消），V1.7 M17–M20，V2.0 M21–M25），每完成一个 Milestone 必须亲自运行测试/构建命令验证通过，并更新 `ROADMAP.md` 中的复选框状态。
+- **教程同步评估（Tutorial Sync DoD）**：凡涉及前端 UI、交互流程、快捷键、环境配置、API 契约、Prompt 模板或内置剧本的改动，交付或提交前必须执行以下三步：
+  1. **评估**：在 `backend/` 运行 `.venv/bin/python -m scripts.check_tutorial_sync`（或 `--base` / `--staged`），判断本次改动是否影响用户可见功能以及具体命中了哪些章节与截图。
+  2. **同步**：按评估报告逐项核对 `check_points`，同步更新受影响的 `docs/tutorial/*.md`；若界面布局或交互入口变更导致关联截图过期，必须在隔离临时 `DATA_DIR` 下重截对应 `docs/tutorial/images/*.png`（严禁污染 `backend/data/`）；若新增弹窗（`frontend/src/components/modals/*.tsx`）或后端路由（`backend/app/api/*.py`），必须同步登记到 `docs/tutorial/manifest.json`。
+  3. **门禁**：运行 `.venv/bin/python -m scripts.check_tutorial_sync --strict` 确认零阻断项后方可视为完成（若确属纯内部重构/修 Bug 且用户可见行为未变，须使用 `--ack-no-update "<原因>"` 复核通过并在交付说明中注明结论）。
 - **默认在 `main` 分支开发**：除非用户明确指定分支，或任务中专门说明了分支策略，否则一律直接基于 `main` 分支开发、提交与合并；不要自行新建或切换到特性分支。
 - **代码质量**：保持类型注解完备，禁止留 `TODO` 占位符或假数据逻辑。

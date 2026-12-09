@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  BookOpenText,
   ChevronDown,
   Coins,
   FileCode2,
@@ -35,6 +36,7 @@ export function SystemMenu() {
     (state) => state.setPromptEditorOpen,
   )
   const setWorkbenchOpen = useSandboxStore((state) => state.setWorkbenchOpen)
+  const openTutorial = useSandboxStore((state) => state.openTutorial)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -100,6 +102,12 @@ export function SystemMenu() {
       hint: '不改代码微调模板',
       icon: FileCode2,
       action: () => setPromptEditorOpen(true),
+    },
+    {
+      label: '使用手册',
+      hint: '从入门到精通图文指南',
+      icon: BookOpenText,
+      action: () => openTutorial(),
     },
   ]
 

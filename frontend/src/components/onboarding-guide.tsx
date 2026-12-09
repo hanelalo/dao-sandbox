@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Compass, Plus, Settings2, Swords, X } from 'lucide-react'
+import { BookOpenText, CheckCircle2, Circle, Compass, Plus, Settings2, Swords, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { selectAnySceneBusy, useSandboxStore } from '@/store/sandbox-store'
@@ -22,6 +22,7 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
   const setTemplateOpen = useSandboxStore((state) => state.setTemplateOpen)
   const setCreateCharOpen = useSandboxStore((state) => state.setCreateCharOpen)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
+  const openTutorial = useSandboxStore((state) => state.openTutorial)
   const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
   const busy = isTimeskipping || anySceneBusy
@@ -48,14 +49,25 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
             从世界观到第一幕，随时可切换多题材剧本或 AI 灵感开书
           </h3>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={dismissOnboarding}
-          title="收起指引"
-        >
-          <X className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => openTutorial('README')}
+            className="h-7 gap-1.5 border-gold/35 bg-gold/[0.06] px-2.5 text-[11px] text-gold hover:bg-gold/15"
+          >
+            <BookOpenText className="size-3.5" />
+            查看图文教程
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={dismissOnboarding}
+            title="收起指引"
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-3">

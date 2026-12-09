@@ -34,7 +34,12 @@ function isAnyModalOpen(): boolean {
     state.lorebookOpen ||
     state.templateOpen ||
     state.promptEditorOpen ||
-    state.hotkeysOpen
+    state.hotkeysOpen ||
+    state.tutorialOpen ||
+    state.narrativeOpen ||
+    state.workbenchOpen ||
+    state.proposalsOpen ||
+    state.timeskipDialogOpen
   )
 }
 
@@ -46,6 +51,7 @@ export function useHotkeys({
   const setActiveView = useSandboxStore((state) => state.setActiveView)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
   const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
+  const setTutorialOpen = useSandboxStore((state) => state.setTutorialOpen)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -60,6 +66,14 @@ export function useHotkeys({
         event.preventDefault()
         if (!isAnyModalOpen() || state.hotkeysOpen) {
           setHotkeysOpen(!state.hotkeysOpen)
+        }
+        return
+      }
+
+      if (event.key === 'h' || event.key === 'H') {
+        if (!isAnyModalOpen() || state.tutorialOpen) {
+          event.preventDefault()
+          setTutorialOpen(!state.tutorialOpen)
         }
         return
       }
@@ -113,5 +127,5 @@ export function useHotkeys({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusInject, openCreateScene, runTurn, setActiveView, setHotkeysOpen, toggleAutoPlay])
+  }, [focusInject, openCreateScene, runTurn, setActiveView, setHotkeysOpen, setTutorialOpen, toggleAutoPlay])
 }
