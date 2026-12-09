@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Coins,
   FileCode2,
+  Globe,
   History,
   Layers,
   Settings2,
@@ -33,6 +34,7 @@ export function SystemMenu() {
   const setPromptEditorOpen = useSandboxStore(
     (state) => state.setPromptEditorOpen,
   )
+  const setWorkbenchOpen = useSandboxStore((state) => state.setWorkbenchOpen)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -86,6 +88,12 @@ export function SystemMenu() {
       hint: '保存 / 导入 / 激活模板',
       icon: Layers,
       action: () => setTemplateOpen(true),
+    },
+    {
+      label: '大世界工作台',
+      hint: '全局索引 / 舆图 / AI 设定导入',
+      icon: Globe,
+      action: () => setWorkbenchOpen(true),
     },
     {
       label: 'Prompt 热更新',

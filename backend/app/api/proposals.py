@@ -14,6 +14,11 @@ from app.schemas.proposals import (
     ResolveProposalRequest,
     ResolveProposalResponse,
 )
+from app.schemas.workbench import (
+    BatchResolveFailure,
+    BatchResolveProposalsRequest,
+    BatchResolveProposalsResponse,
+)
 from app.services.errors import InvalidOperationError
 
 router = APIRouter(prefix="/api/proposals", tags=["proposals"])
@@ -68,3 +73,20 @@ async def delete_proposal(
     _require_proposal_id(proposal_id)
     await services.proposals.delete_proposal(proposal_id, force=force)
     return DeleteProposalResponse(deleted=True, proposal_id=proposal_id)
+
+
+@router.post("/batch-resolve", response_model=BatchResolveProposalsResponse)
+async def batch_resolve_proposals(
+    request: BatchResolveProposalsRequest,
+    services: ServicesDep,
+) -> BatchResolveProposalsResponse:
+    for item in request.items:
+        _require_proposal_id(item.proposal_id)
+    result = await services.proposals.batch_resolve(
+        [item.model_dump(mode="python") for item in request.items]
+    )
+    return BatchResolveProposalsResponse(
+        resolved_ids=result["resolved_ids"],
+        failed=[BatchResolveFailure(**f) for f in result["failed"]],
+        proposals=result["proposals"],
+    )

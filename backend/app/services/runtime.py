@@ -14,6 +14,7 @@ from app.core.world_repository import WorldRepository
 from app.services.assist_service import AssistService
 from app.services.daily_service import DailyService
 from app.services.history_service import HistoryService
+from app.services.import_service import ImportService
 from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
 from app.services.memory_service import MemoryService
@@ -25,6 +26,7 @@ from app.services.scene_locks import SceneLocks
 from app.services.settle_service import SettleService
 from app.services.stage_service import StageService
 from app.services.template_service import TemplateService
+from app.services.workbench_service import WorkbenchService
 from app.services.world_sim_service import WorldSimService
 from app.services.writer_service import WriterService
 
@@ -51,6 +53,8 @@ class Services:
     settle: SettleService
     daily: DailyService
     world_sim: WorldSimService
+    workbench: WorkbenchService
+    importer: ImportService
     writer: WriterService
 
 
@@ -220,6 +224,18 @@ def build_services(
             memory=memory,
         ),
         world_sim=world_sim,
+        workbench=WorkbenchService(state=resolved_state, repo=repo),
+        importer=ImportService(
+            state=resolved_state,
+            locks=locks,
+            context=resolved_context,
+            gateway=resolved_gateway,
+            repo=repo,
+            knowledge=knowledge,
+            usage=usage,
+            history=history,
+            settings=resolved_settings,
+        ),
         writer=WriterService(
             state=resolved_state,
             context=resolved_context,

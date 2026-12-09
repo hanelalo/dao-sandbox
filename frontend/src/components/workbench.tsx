@@ -21,6 +21,7 @@ import { TemplateDialog } from '@/components/modals/template-dialog'
 import { TimeskipDialog } from '@/components/modals/timeskip-dialog'
 import { UsageDialog } from '@/components/modals/usage-dialog'
 import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
+import { WorldWorkbenchDialog } from '@/components/modals/world-workbench-dialog'
 import { WriterRoomDialog } from '@/components/modals/writer-room-dialog'
 import { useHotkeys } from '@/hooks/use-hotkeys'
 import { useSandboxData } from '@/hooks/use-sandbox-data'
@@ -168,6 +169,7 @@ export function Workbench() {
       <TimeskipDialog onConfirm={runner.runSimTimeskip} />
       <ProposalsDialog />
       <NarrativeDialog />
+      <WorldWorkbenchDialog />
     </div>
   )
 }

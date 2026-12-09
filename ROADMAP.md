@@ -251,11 +251,12 @@
 - **完成记录（2026-12-09）**：细化 `docs/07_Grand_World_Design.md` §12 契约；新增 `schemas/narrative.py`（`Volume`、`Arc`、`VolumeLibrary`、`Commitment`、`Thread`、`ThreadSuggestion`）、`services/narrative_service.py` 与 `api/narrative.py`；扩展 `Scene.arc_id`、`ChapterMeta.arc_id`、`SummaryNode.arc_id / volume_id`、`ConflictHook.related_commitment_id / arc_id`、`AftermathSummaryOutput.thread_suggestions`、`StateManager`（`narrative/` 事务读写与第 9 条引用完整性校验）、`WorldRepository`（`_CACHE_VERSION = 6`、叙事索引增量刷新）、`TemplateService` 与 `HistoryService`；打通 `StageService` 开台/改局弧线联动、`SettleService` 自动弧线摘要与伏笔建议、`WorldSimService` 约定提前 N 天预警与到期触发钩子（含秘密约定隔离）、`MemoryService` 第 ④ 路卷/弧线摘要召回及 `WriterService` 按弧线成书 + 伏笔回收提示 + 限知 POV 422 隔离拦截；前端新增 `NarrativeDialog`（并在 `TopBar` 展示到期倒计时徽标），升级 `CreateSceneDialog`、`SettleDialog`（伏笔建议审批 Tab）与 `WriterRoomDialog`（按弧线成书、伏笔多选、按卷›弧线分组章节库）。验证：后端 `pytest -q` **388 passed**（含新增 `tests/test_v20_m23_narrative.py` 4 项）、`ruff check app tests scripts`、`mypy app`（77 源文件）、前端 `npm run build` 与三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）全部零报错通过，`backend/data/` 未被测试污染。
 
 ### Milestone 24：大世界工作台与设定导入
-- [ ] **实体浏览器与全局搜索**：跨角色 / 地点 / 势力 / 物品 / 事实 / 事件检索与引用关系。
-- [ ] **可视化视图**：地点树 / 地图（角色分布与控制势力）、势力格局图、人物关系图谱（由 M16 移入，支持子图筛选）。
-- [ ] **钩子与提案收件箱**：一键开台、批量审批。
-- [ ] **AI 设定批量导入**：长文本分块抽取实体草稿 → 去重合并 → 引用解析 → 人工审阅 → 单事务落盘；秘密内容落为 secret Fact；遵守导入预算。
+- [x] **实体浏览器与全局搜索**：跨角色 / 地点 / 势力 / 物品 / 事实 / 事件检索与引用关系。
+- [x] **可视化视图**：地点树 / 地图（角色分布与控制势力）、势力格局图、人物关系图谱（由 M16 移入，支持子图筛选）。
+- [x] **钩子与提案收件箱**：一键开台、批量审批。
+- [x] **AI 设定批量导入**：长文本分块抽取实体草稿 → 去重合并 → 引用解析 → 人工审阅 → 单事务落盘；秘密内容落为 secret Fact；遵守导入预算。
 - **验收标准（DoD）**：从一份设定集文本导入 50+ 实体并无重复、可整体撤销；300 节点下图谱筛选流畅；`npm run build` 零报错。
+- **完成记录（2026-12-09）**：细化 `docs/07_Grand_World_Design.md` §13 契约；新增 `schemas/workbench.py`、`schemas/lore_import.py`、`services/workbench_service.py`、`services/import_service.py`、`api/workbench.py` 与 `assist_import.j2`（已注册 `prompts.json` 并更新 `test_prompt_api` 16 项校验）；扩展 `ProposalService.batch_resolve`、`POST /api/proposals/batch-resolve` 及 `config.py`（`import_max_calls=12`、`import_chunk_chars=4000`）；实现 6 类实体统一索引与双向引用、地点层级舆图、势力外交格局、300 角色高密度关系子图筛选、收件箱冲突钩子汇聚及分块预算抽取→交叉去重复用→引用解析→秘密安全路由→单事务落盘与时光机整批撤销；前端新增 `WorldWorkbenchDialog`（实体浏览器 / 地点舆图 / 势力格局图 / 人物关系图谱 / 叙事脉络 / AI 设定导入 6 大 Tab），升级 `ProposalsDialog`（多选批量审批与冲突钩子一键预填开台）并接入 `TopBar` 与 `SystemMenu`。验证：后端 `pytest -q` **390 passed**（含新增 `tests/test_v20_m24_workbench_import.py` 2 项）、`ruff check app tests scripts`、`mypy app`（82 源文件）、前端 `npm run build`（`vite build && tsc --noEmit`）以及三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）全部零报错通过，`backend/data/` 未被测试污染。
 
 ### Milestone 25：量级验收
 - [ ] **原创大世界内置剧本**：≥ 10 阶境界、40 地点、12 势力、60 名角色（12 名 major）、30 件关键物品、20 条初始秘密、1 卷 3 弧线开局。

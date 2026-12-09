@@ -1447,3 +1447,291 @@ export interface AssistSceneResponse {
   scene: CreateSceneRequest
   usage?: UsageSummary | null
 }
+
+/* ------------------------------- V2.0 M24 -------------------------------- */
+
+export type SearchEntityKind =
+  | 'character'
+  | 'location'
+  | 'faction'
+  | 'item'
+  | 'fact'
+  | 'event'
+
+export interface SearchHit {
+  kind: SearchEntityKind
+  id: string
+  title: string
+  subtitle: string
+  tags: string[]
+  extra: Record<string, unknown>
+}
+
+export interface WorkbenchSearchResponse {
+  query: string
+  total: number
+  hits: SearchHit[]
+}
+
+export interface EntityReferenceItem {
+  kind: string
+  id: string
+  title: string
+  relation: string
+}
+
+export interface EntityReferencesResponse {
+  kind: SearchEntityKind
+  id: string
+  title: string
+  summary: string
+  references: EntityReferenceItem[]
+}
+
+export interface RelationGraphNode {
+  id: string
+  name: string
+  tier_level: CharacterTier
+  realm_label: string
+  location_id: string | null
+  location_name: string
+  faction_ids: string[]
+  alive: boolean
+  accent_color?: AccentColor | null
+  seal_text?: string | null
+  avatar_file?: string | null
+}
+
+export interface RelationGraphEdge {
+  source: string
+  target: string
+  trust: number
+  impression: string
+  knows_true_identity: boolean
+}
+
+export interface RelationGraphResponse {
+  nodes: RelationGraphNode[]
+  edges: RelationGraphEdge[]
+  total_matching_characters: number
+  truncated: boolean
+}
+
+export interface FactionGraphNode {
+  id: string
+  name: string
+  description: string
+  size_level: number
+  top_realm_name: string | null
+  member_count: number
+  hq_location_id: string | null
+  hq_location_name: string | null
+}
+
+export interface FactionGraphEdge {
+  source: string
+  target: string
+  relation: FactionRelation
+}
+
+export interface FactionGraphResponse {
+  nodes: FactionGraphNode[]
+  edges: FactionGraphEdge[]
+}
+
+export interface LocationMapNode {
+  id: string
+  name: string
+  kind: LocationKind
+  parent_id: string | null
+  description: string
+  danger_level: number
+  controlled_by: string | null
+  controlled_by_name: string | null
+  adjacent: Record<string, number>
+  character_ids: string[]
+  character_names: string[]
+  item_count: number
+  tags: string[]
+}
+
+export interface LocationMapResponse {
+  locations: LocationMapNode[]
+}
+
+export interface InboxHookItem {
+  entry_id: string
+  entry_day: number
+  hook: ConflictHook
+}
+
+export interface InboxResponse {
+  pending_proposals: Proposal[]
+  hooks: InboxHookItem[]
+}
+
+export interface BatchResolveItem {
+  proposal_id: string
+  decision: 'accept' | 'reject'
+  override_payload?: Record<string, unknown> | null
+  resolution_note?: string | null
+}
+
+export interface BatchResolveProposalsRequest {
+  items: BatchResolveItem[]
+}
+
+export interface BatchResolveFailure {
+  proposal_id: string
+  error: string
+}
+
+export interface BatchResolveProposalsResponse {
+  resolved_ids: string[]
+  failed: BatchResolveFailure[]
+  proposals: Proposal[]
+}
+
+export type ImportAction = 'create' | 'reuse_existing'
+
+export interface ImportLocationItem {
+  draft_id: string
+  selected: boolean
+  action: ImportAction
+  existing_id: string | null
+  name: string
+  kind: LocationKind
+  parent_id: string | null
+  parent_name: string | null
+  controlled_by: string | null
+  controlled_by_name: string | null
+  adjacent: Record<string, number>
+  danger_level: number
+  description: string
+  tags: string[]
+}
+
+export interface ImportFactionMemberItem {
+  character_id: string | null
+  character_name: string
+  rank: string
+  public: boolean
+}
+
+export interface ImportFactionItem {
+  draft_id: string
+  selected: boolean
+  action: ImportAction
+  existing_id: string | null
+  name: string
+  description: string
+  hq_location_id: string | null
+  hq_location_name: string | null
+  size_level: number
+  top_realm_id: string | null
+  strength_summary: string
+  members: ImportFactionMemberItem[]
+  relations: Record<string, FactionRelation>
+  tags: string[]
+}
+
+export interface ImportItemItem {
+  draft_id: string
+  selected: boolean
+  action: ImportAction
+  existing_id: string | null
+  name: string
+  kind: ItemKind
+  grade: string | null
+  unique: boolean
+  holder_character_id: string | null
+  holder_name: string | null
+  location_id: string | null
+  location_name: string | null
+  public_description: string
+  effects: string[]
+}
+
+export interface ImportCharacterRelItem {
+  target_id: string | null
+  target_name: string
+  trust: number
+  impression: string
+}
+
+export interface ImportCharacterItem {
+  draft_id: string
+  selected: boolean
+  action: ImportAction
+  existing_id: string | null
+  name: string
+  tier_level: CharacterTier
+  location_id: string | null
+  location_name: string
+  origin: string
+  core_obsession: string
+  identity: string
+  temperament: string
+  abilities: string[]
+  traits: string[]
+  realm_id: string | null
+  realm_name: string | null
+  stage_index: number | null
+  subjective_worldview: string
+  current_goal: string
+  relationships: ImportCharacterRelItem[]
+}
+
+export interface ImportFactItem {
+  draft_id: string
+  selected: boolean
+  content: string
+  subject_ids: string[]
+  subject_names: string[]
+  known_by: string[]
+  known_by_names: string[]
+  keywords: string[]
+  critical: boolean
+}
+
+export interface ImportDraft {
+  locations: ImportLocationItem[]
+  factions: ImportFactionItem[]
+  items: ImportItemItem[]
+  characters: ImportCharacterItem[]
+  facts: ImportFactItem[]
+  warnings: string[]
+}
+
+export interface ImportExtractRequest {
+  raw_text: string
+  chunk_size?: number | null
+  start_chunk_index?: number
+  max_calls?: number | null
+  existing_draft?: ImportDraft | null
+}
+
+export interface ImportExtractResponse {
+  draft: ImportDraft
+  total_chunks: number
+  processed_chunks: number
+  next_chunk_index: number
+  completed: boolean
+  calls_used: number
+  budget_limit: number
+  usage?: UsageSummary | null
+}
+
+export interface ImportCommitRequest {
+  draft: ImportDraft
+}
+
+export interface ImportCommitResponse {
+  created_locations: number
+  created_factions: number
+  created_items: number
+  created_characters: number
+  created_facts: number
+  reused_count: number
+  commit_sha: string | null
+}

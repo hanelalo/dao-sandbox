@@ -487,6 +487,11 @@ class PromptService:
                     nearby_minors=[],
                 )
             ],
+            "chunk_index": 0,
+            "total_chunks": 2,
+            "realm_names": ["斗者", "斗师", "大斗师"],
+            "existing_names": ["云岚宗", "黑岩城"],
+            "chunk_text": "云岚宗坐落于加玛帝国云岚山，现任宗主云韵为斗皇强者。",
         }
         if name == "aftermath_rumors.j2":
             context["public_rumors"] = rumor_objects

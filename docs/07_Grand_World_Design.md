@@ -673,16 +673,32 @@ class Thread(StrictModel):                  # 伏笔
 
 ## 13. Milestone 24：大世界工作台与设定导入
 
-- **实体浏览器**：统一的搜索框（跨角色 / 地点 / 势力 / 物品 / 事实 / 事件），列表 + 详情 + 引用关系（"谁持有""在哪里""参与过哪些事件"）。
-- **地点树 / 地图视图**：树状地点浏览，显示各地点当前的角色分布和控制势力；不依赖地图图片，纯前端布局（沿用 ADR-V16-05 零重型依赖原则）。
-- **势力格局图**：势力节点 + 敌友连线 + 规模。
-- **人物关系图谱**（由 V1.6 M16 移入）：支持按势力 / 弧线 / 地点筛选子图，避免 300 个节点同时绘制；点击节点联动 X 光抽屉。
-- **钩子与提案收件箱**：集中处理 M21 的冲突钩子（一键预填开台）和提案（批量采纳 / 驳回 / 修改后采纳）。
-- **AI 设定批量导入**：
-  - 输入：一段或多段设定文本（可以很长，按 4000 字分块）；
-  - 流程：`assist_import.j2` 分块抽取实体草稿 → 按名称索引去重合并 → 引用解析（"云岚宗宗主"→ 关联角色与势力）→ 前端审阅表格（逐条勾选、修改）→ 单事务落盘；
-  - 导入草稿中的秘密类内容一律落为 `secrecy = secret` 的 Fact，`known_by` 由作者指定；
-  - 遵守预算（`IMPORT_MAX_CALLS`），可中断、可分批继续。
+### 13.1 工作台聚合查询与图谱契约
+
+- **实体浏览器与全局检索**（`GET /api/workbench/search?q=&kinds=&limit=` + `GET /api/workbench/references/{kind}/{entity_id}`）：
+  - 基于 `WorldRepository` 内存检索角色 / 地点 / 势力 / 物品 / 事实 / 事件，返回匹配列表、摘要与引用关系；
+  - 双向引用计算涵盖：所在地点、持有物品、所属势力与职位、知晓/涉及事实、参与场景与关联事件、所在卷/弧线。
+- **三类可视化视图契约**（零重型前端图谱依赖，后端直接返回轻量结构化节点与边）：
+  - **地点树 / 舆图**（`GET /api/workbench/locations/map`）：地点树父子关系、控制势力、危险度、相邻路程天数、各节点驻留角色与无主物品分布。
+  - **势力格局图**（`GET /api/workbench/factions/graph`）：势力节点（规模 `size_level`、成员数、最高境界、总部地点）与外交关系边（`allied / friendly / neutral / rival / hostile / vassal / suzerain`）。
+  - **人物关系图谱**（由 V1.6 M16 移入，`GET /api/workbench/relations/graph?faction_id=&location_id=&arc_id=&tier=&q=&limit=80`）：支持按势力 / 弧线 / 地点 / 分级 / 关键词筛选子图，避免 300 节点全量铺满；节点返回色标/印章/头像/境界/所在地点，边返回信任度/印象/是否识破真身。
+- **钩子与提案收件箱**（`GET /api/workbench/inbox` + `POST /api/proposals/batch-resolve`）：
+  - 收件箱聚合全部 `pending` 提案与时间轴冲突钩子（按优先级与天数排序）；
+  - 提案支持逐条与批量审批（`batch-resolve` 返回 `resolved / failed` 明细）。
+
+### 13.2 AI 设定批量导入契约（`ImportService`）
+
+- **配置预算**：`IMPORT_MAX_CALLS`（默认 12）、`IMPORT_CHUNK_CHARS`（默认 4000）。
+- **分块抽取（只读无副作用）**（`POST /api/workbench/import/extract`）：
+  1. 按自然段/句边界将长文本切分为每块 ≤ `chunk_size` 字符的文本块，支持传入 `start_chunk_index`、`max_calls` 与已有 `existing_draft` 实现**中断与续跑**；记账 `operation="import_extract"`。
+  2. 每块调用 `assist_import.j2`（`FAST_MODEL`）抽取地点、势力、物品、角色、秘密事实草稿。
+  3. **去重合并**：基于 `WorldRepository.name_to_entity_ids` 归一化匹配既有实体（标记 `action="reuse_existing"` 并映射为现有实体 ID，绝不重复创建）；跨分块同名新实体合并描述、标签、能力、效果与成员，生成统一临时/稳定 `id`。
+  4. **引用解析**：把名称引用（如 `"云岚宗"`、角色名、地点名、境界名）自动解析为对应既有或草稿 ID（`parent_id`、`controlled_by`、`hq_location_id`、`members`、`relations`、`holder_character_id`、`location_id`、`realm_id`、`relationships`、`subject_ids`、`known_by`），未匹配名称写入 `warnings`。
+  5. **秘密路由**：所有抽取出的秘密设定统一落为 `secrecy="secret"` 的 `Fact` 草稿，`known_by` 默认为空或按文本明确知晓人匹配，提交前由作者审阅。
+- **单事务落盘**（`POST /api/workbench/import/commit`）：
+  - 接收作者勾选与修改后的草稿清单，过滤未勾选项与缺失引用的关系；
+  - 对全部公开字段执行秘密安检（含本次新导入的 secret Facts 关键词与分句）；
+  - 通过单次 `StateManager.commit()` 原子写入全部新增实体，并立即 `HistoryService.commit("bulk_import", ...)`，确保可在时光机**一键整体撤销**。
 
 ---
 

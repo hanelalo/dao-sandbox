@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     timeskip_max_cost_usd: float | None = Field(default=None, gt=0.0)
     sim_batch_size: int = Field(default=6, ge=1, le=20)
     sim_faction_batch_size: int = Field(default=4, ge=1, le=20)
+    # V2.0 M24：AI 设定批量导入预算与分块大小。
+    import_max_calls: int = Field(default=12, ge=1, le=100)
+    import_chunk_chars: int = Field(default=4000, ge=500, le=12000)
 
     @field_validator("data_dir", "pricing_file")
     @classmethod

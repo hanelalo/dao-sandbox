@@ -27,6 +27,7 @@ from app.api import (
     sim,
     templates,
     usage,
+    workbench,
     world,
     writer,
 )
@@ -93,6 +94,7 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(proposals.router)
     app.include_router(narrative.router)
+    app.include_router(workbench.router)
     app.include_router(sim.router)
     app.include_router(characters.router)
     app.include_router(scenes.router)

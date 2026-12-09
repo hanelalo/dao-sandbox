@@ -263,6 +263,39 @@ class ProposalService:
                 event=new_event,
             )
 
+    async def batch_resolve(
+        self, items: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """按顺序批量审批提案，单条失败不影响其余提案提交。"""
+        resolved_ids: list[str] = []
+        failed: list[dict[str, str]] = []
+        resolved_proposals: list[Proposal] = []
+        for entry in items:
+            pid = str(entry["proposal_id"])
+            decision = entry["decision"]
+            override_payload = entry.get("override_payload")
+            resolution_note = entry.get("resolution_note")
+            try:
+                res = await self.resolve_proposal(
+                    pid,
+                    decision,
+                    override_payload=override_payload,
+                    resolution_note=resolution_note,
+                )
+                resolved_ids.append(pid)
+                resolved_proposals.append(res.proposal)
+            except (
+                InvalidOperationError,
+                OperationConflictError,
+                ResourceNotFoundError,
+            ) as exc:
+                failed.append({"proposal_id": pid, "error": str(exc)})
+        return {
+            "resolved_ids": resolved_ids,
+            "failed": failed,
+            "proposals": resolved_proposals,
+        }
+
     # ------------------------------------------------------------------ 内部执行
     def _load_world(self) -> World:
         if self._repo is not None:

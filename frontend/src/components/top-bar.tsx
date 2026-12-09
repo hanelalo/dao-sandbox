@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarClock,
   Clock3,
+  Globe,
   Hourglass,
   Inbox,
   Keyboard,
@@ -45,6 +46,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
   const setProposalsOpen = useSandboxStore((state) => state.setProposalsOpen)
   const setNarrativeOpen = useSandboxStore((state) => state.setNarrativeOpen)
+  const setWorkbenchOpen = useSandboxStore((state) => state.setWorkbenchOpen)
   const proposals = useSandboxStore((state) => state.proposals)
   const commitments = useSandboxStore((state) => state.commitments)
   const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
@@ -224,6 +226,18 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         </div>
 
         <SystemMenu />
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setWorkbenchOpen(true)}
+          disabled={busy}
+          title="大世界工作台：实体索引 / 舆图 / 关系图谱 / AI 设定导入"
+          className="gap-1.5"
+        >
+          <Globe className="size-3.5" />
+          <span className="hidden lg:inline">大世界</span>
+        </Button>
 
         <Button
           variant="outline"

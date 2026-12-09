@@ -207,6 +207,7 @@ interface SandboxState {
   commitments: Commitment[]
   threads: Thread[]
   narrativeOpen: boolean
+  workbenchOpen: boolean
   proposalsOpen: boolean
   timeskipDialogOpen: boolean
   timeskipDialogDays: number
@@ -280,6 +281,7 @@ interface SandboxState {
   setCommitments: (commitments: Commitment[]) => void
   setThreads: (threads: Thread[]) => void
   setNarrativeOpen: (value: boolean) => void
+  setWorkbenchOpen: (value: boolean) => void
   setProposalsOpen: (value: boolean) => void
   openTimeskipDialog: (days?: number) => void
   closeTimeskipDialog: () => void
@@ -349,6 +351,7 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
   commitments: [],
   threads: [],
   narrativeOpen: false,
+  workbenchOpen: false,
   proposalsOpen: false,
   timeskipDialogOpen: false,
   timeskipDialogDays: 30,
@@ -857,6 +860,12 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
   setNarrativeOpen: (value) =>
     set((state) => ({
       narrativeOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
+  setWorkbenchOpen: (value) =>
+    set((state) => ({
+      workbenchOpen: value,
       systemMenuOpen: false,
       sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
     })),

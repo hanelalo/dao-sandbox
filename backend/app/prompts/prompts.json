@@ -280,5 +280,20 @@
     ],
     "forbidden_variables": [],
     "required_tokens": ["results"]
+  },
+  "assist_import.j2": {
+    "label": "AI 设定批量导入",
+    "description": "将长设定集文本分块抽取为地点、势力、物品、角色与秘密事实草稿。",
+    "variables": [
+      "chunk_index",
+      "total_chunks",
+      "world_title",
+      "tone",
+      "realm_names",
+      "existing_names",
+      "chunk_text"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["locations", "factions", "items", "characters", "secret_facts"]
   }
 }

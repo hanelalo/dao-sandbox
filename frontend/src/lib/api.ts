@@ -8,6 +8,8 @@ import type {
   AssistSceneResponse,
   AssistWorldRequest,
   AssistWorldResponse,
+  BatchResolveProposalsRequest,
+  BatchResolveProposalsResponse,
   BranchInfo,
   ChapterDetail,
   ChapterMeta,
@@ -26,18 +28,26 @@ import type {
   CreateSceneRequest,
   DeleteChapterResponse,
   DeleteCharacterResponse,
+  EntityReferencesResponse,
   EventListResponse,
   Fact,
   Faction,
+  FactionGraphResponse,
   FactionMember,
   FactionRelation,
   FactionStrength,
   HistoryOverview,
+  ImportCommitRequest,
+  ImportCommitResponse,
+  ImportExtractRequest,
+  ImportExtractResponse,
+  InboxResponse,
   InjectRequest,
   Item,
   ItemKind,
   Location,
   LocationKind,
+  LocationMapResponse,
   Lorebook,
   LoreEntry,
   LoreEntryDraft,
@@ -56,6 +66,7 @@ import type {
   ProposalKind,
   ProposalStatus,
   PublicizeFactResponse,
+  RelationGraphResponse,
   ResetWorldRequest,
   ResolveProposalRequest,
   ResolveProposalResponse,
@@ -65,6 +76,7 @@ import type {
   SceneEvent,
   ScenePatch,
   ScenePreset,
+  SearchEntityKind,
   Secrecy,
   SettlePayload,
   SettleRequest,
@@ -84,6 +96,7 @@ import type {
   UsageRecord,
   UsageReport,
   Volume,
+  WorkbenchSearchResponse,
   World,
   WorldEventKind,
   WorldOverview,
@@ -1223,6 +1236,91 @@ export const api = {
   }): Promise<ThreadMutationResponse> {
     return request<ThreadMutationResponse>(
       '/api/narrative/threads/apply-suggestion',
+      jsonBody(payload),
+    )
+  },
+
+  /* ----------------------------- V2.0 M24 Workbench ------------------------ */
+  batchResolveProposals(
+    payload: BatchResolveProposalsRequest,
+  ): Promise<BatchResolveProposalsResponse> {
+    return request<BatchResolveProposalsResponse>(
+      '/api/proposals/batch-resolve',
+      jsonBody(payload),
+    )
+  },
+
+  workbenchSearch(params?: {
+    q?: string
+    kinds?: SearchEntityKind[]
+    limit?: number
+  }): Promise<WorkbenchSearchResponse> {
+    const query = new URLSearchParams()
+    if (params?.q) query.set('q', params.q)
+    for (const kind of params?.kinds ?? []) {
+      query.append('kinds', kind)
+    }
+    if (params?.limit !== undefined) query.set('limit', String(params.limit))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<WorkbenchSearchResponse>(`/api/workbench/search${suffix}`)
+  },
+
+  entityReferences(
+    kind: SearchEntityKind,
+    entityId: string,
+  ): Promise<EntityReferencesResponse> {
+    return request<EntityReferencesResponse>(
+      `/api/workbench/references/${encodeURIComponent(kind)}/${encodeURIComponent(entityId)}`,
+    )
+  },
+
+  relationGraph(params?: {
+    faction_id?: string | null
+    location_id?: string | null
+    arc_id?: string | null
+    tier?: CharacterTier | null
+    q?: string | null
+    limit?: number
+  }): Promise<RelationGraphResponse> {
+    const query = new URLSearchParams()
+    if (params?.faction_id) query.set('faction_id', params.faction_id)
+    if (params?.location_id) query.set('location_id', params.location_id)
+    if (params?.arc_id) query.set('arc_id', params.arc_id)
+    if (params?.tier) query.set('tier', params.tier)
+    if (params?.q) query.set('q', params.q)
+    if (params?.limit !== undefined) query.set('limit', String(params.limit))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<RelationGraphResponse>(
+      `/api/workbench/relations/graph${suffix}`,
+    )
+  },
+
+  factionGraph(): Promise<FactionGraphResponse> {
+    return request<FactionGraphResponse>('/api/workbench/factions/graph')
+  },
+
+  locationMap(): Promise<LocationMapResponse> {
+    return request<LocationMapResponse>('/api/workbench/locations/map')
+  },
+
+  getInbox(): Promise<InboxResponse> {
+    return request<InboxResponse>('/api/workbench/inbox')
+  },
+
+  extractLoreImport(
+    payload: ImportExtractRequest,
+  ): Promise<ImportExtractResponse> {
+    return request<ImportExtractResponse>(
+      '/api/workbench/import/extract',
+      jsonBody(payload),
+    )
+  },
+
+  commitLoreImport(
+    payload: ImportCommitRequest,
+  ): Promise<ImportCommitResponse> {
+    return request<ImportCommitResponse>(
+      '/api/workbench/import/commit',
       jsonBody(payload),
     )
   },
