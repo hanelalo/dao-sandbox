@@ -1,5 +1,7 @@
 import {
+  BookMarked,
   BookOpen,
+  CalendarClock,
   Clock3,
   Hourglass,
   Inbox,
@@ -42,7 +44,9 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const setActiveView = useSandboxStore((state) => state.setActiveView)
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
   const setProposalsOpen = useSandboxStore((state) => state.setProposalsOpen)
+  const setNarrativeOpen = useSandboxStore((state) => state.setNarrativeOpen)
   const proposals = useSandboxStore((state) => state.proposals)
+  const commitments = useSandboxStore((state) => state.commitments)
   const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
   const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
   const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
@@ -62,6 +66,12 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
       ? currentScene
       : (activeScenes[0] ?? suspendedScenes[0])
   const pendingProposals = proposals.filter((p) => p.status === 'pending').length
+  const currentDay = world?.clock.current_day ?? 1
+  const urgentCommitments = commitments.filter(
+    (cmt) =>
+      cmt.status === 'pending' &&
+      cmt.deadline_day - currentDay <= Math.max(cmt.warn_days_before, 0),
+  )
   // 副本倒计时优先展示当前选中开放舞台，其次展示首个活跃/挂起舞台。
   const clocks = clockSourceScene?.ticking_clocks ?? []
 
@@ -139,11 +149,34 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
             </div>
           )
         })}
-        {clocks.length === 0 ? (
+        {clocks.length === 0 && urgentCommitments.length === 0 ? (
           <span className="text-[11px] tracking-wide text-muted-foreground/50">
             无倒计时 · 山河暂安
           </span>
         ) : null}
+        {urgentCommitments.map((cmt) => {
+          const daysLeft = cmt.deadline_day - currentDay
+          return (
+            <button
+              key={cmt.id}
+              type="button"
+              onClick={() => setNarrativeOpen(true)}
+              className="shrink-0"
+              title="点击管理世界级约定"
+            >
+              <Badge
+                variant={daysLeft <= 0 ? 'cinnabar' : 'default'}
+                className="gap-1.5 whitespace-nowrap py-1 normal-case tracking-normal"
+              >
+                <CalendarClock className="size-3" />
+                <span className="max-w-[160px] truncate">{cmt.title}</span>
+                <span className="font-mono text-[10px]">
+                  {daysLeft <= 0 ? '今日期至' : `${daysLeft}d`}
+                </span>
+              </Badge>
+            </button>
+          )
+        })}
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -191,6 +224,18 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         </div>
 
         <SystemMenu />
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setNarrativeOpen(true)}
+          disabled={busy}
+          title="叙事脉络：卷 / 弧线 / 约定 / 伏笔"
+          className="gap-1.5"
+        >
+          <BookMarked className="size-3.5" />
+          <span className="hidden lg:inline">脉络</span>
+        </Button>
 
         <Button
           variant="outline"

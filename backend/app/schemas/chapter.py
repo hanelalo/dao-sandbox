@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pydantic import Field, model_validator
 
 from app.schemas.common import (
+    ArcId,
     ChapterId,
     NonEmptyStr,
     PovId,
@@ -67,6 +68,7 @@ class ChapterMeta(StrictModel):
     chapter_id: ChapterId
     title: NonEmptyStr = Field(max_length=120)
     scene_ids: list[SceneId] = Field(default_factory=list)
+    arc_id: ArcId | None = None
     pov_char_id: PovId = "omniscient"
     style_instruction: str = Field(default="", max_length=500)
     previous_chapter_id: ChapterId | None = None

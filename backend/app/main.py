@@ -20,6 +20,7 @@ from app.api import (
     facts,
     history,
     lore,
+    narrative,
     prompts,
     proposals,
     scenes,
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     app.include_router(facts.router)
     app.include_router(events.router)
     app.include_router(proposals.router)
+    app.include_router(narrative.router)
     app.include_router(sim.router)
     app.include_router(characters.router)
     app.include_router(scenes.router)

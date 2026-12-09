@@ -21,6 +21,7 @@ from app.schemas.common import (
     TrimmedStr,
 )
 from app.schemas.knowledge import FactRevealProposal
+from app.schemas.narrative import ThreadSuggestion
 from app.schemas.world import RumorProposal
 
 
@@ -218,6 +219,7 @@ class AftermathSummaryOutput(StrictModel):
     scene_beats: list[NonEmptyStr] = Field(default_factory=list, max_length=5)
     character_notes: list[AftermathCharacterNote] = Field(default_factory=list)
     fact_reveal_proposals: list[FactRevealProposal] = Field(default_factory=list)
+    thread_suggestions: list[ThreadSuggestion] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_character_notes(self) -> AftermathSummaryOutput:

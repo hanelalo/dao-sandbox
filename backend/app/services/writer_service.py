@@ -55,6 +55,8 @@ class WriterEvent:
 @dataclass(frozen=True)
 class _PreparedRender:
     request: WriterRenderRequest
+    resolved_scene_ids: list[str]
+    resolved_arc_id: str | None
     world: World
     scenes: list[Scene]
     pov_character: Character | None
@@ -308,9 +310,12 @@ class WriterService:
         # 场景、世界、POV 与上一章必须在同一个读快照里取，避免半提交状态。
         # LLM 调用前释放锁，不阻塞读接口。
         with self._state.consistent_read():
+            resolved_scene_ids, resolved_arc_id = self._resolve_render_scope(
+                request
+            )
             scenes = [
                 load_scene_or_404(self._state, scene_id)
-                for scene_id in request.scene_ids
+                for scene_id in resolved_scene_ids
             ]
             for scene in scenes:
                 if scene.status != "SETTLED":
@@ -324,6 +329,18 @@ class WriterService:
                 self._repo.list_scenes()
                 if self._repo is not None
                 else self._state.list_scenes()
+            )
+            arc_summary_text = self._resolve_arc_summary(
+                arc_id=resolved_arc_id if request.use_arc_summary else None,
+                world=world,
+                all_scenes=all_scenes,
+                pov_character=pov_character,
+            )
+            payoff_threads = self._resolve_payoff_threads(
+                thread_ids=request.payoff_thread_ids,
+                world=world,
+                all_scenes=all_scenes,
+                pov_character=pov_character,
             )
 
             style_instruction = (request.style_instruction or "").strip()
@@ -413,6 +430,8 @@ class WriterService:
             word_count=request.word_count,
             style_instruction=style_instruction,
             previous_excerpt=previous_excerpt,
+            arc_summary=arc_summary_text,
+            payoff_threads=payoff_threads,
             scenes_text=scenes_text,
             lore_entries=lore_entries,
         )
@@ -434,6 +453,8 @@ class WriterService:
                 )
         return _PreparedRender(
             request=request,
+            resolved_scene_ids=resolved_scene_ids,
+            resolved_arc_id=resolved_arc_id,
             world=world,
             scenes=scenes,
             pov_character=pov_character,
@@ -449,7 +470,7 @@ class WriterService:
         if self._usage is not None:
             handle = self._usage.start_operation(
                 "writer",
-                scene_id=request.scene_ids[0],
+                scene_id=prepared.resolved_scene_ids[0],
             )
         try:
             result = await self._gateway.complete_structured(
@@ -459,7 +480,7 @@ class WriterService:
                 temperature=0.8,
                 max_tokens=min(16000, max(2000, request.word_count * 3)),
                 operation="writer",
-                scene_id=request.scene_ids[0],
+                scene_id=prepared.resolved_scene_ids[0],
                 character_id=(
                     prepared.pov_character.id
                     if prepared.pov_character is not None
@@ -489,7 +510,7 @@ class WriterService:
         if self._usage is not None:
             handle = self._usage.start_operation(
                 "writer",
-                scene_id=request.scene_ids[0],
+                scene_id=prepared.resolved_scene_ids[0],
             )
         try:
             result: WriterOutput | None = None
@@ -519,7 +540,7 @@ class WriterService:
                             temperature=0.8,
                             max_tokens=max_tokens,
                             operation="writer",
-                            scene_id=request.scene_ids[0],
+                            scene_id=prepared.resolved_scene_ids[0],
                             character_id=character_id,
                             stream_fields=("title", "markdown"),
                             on_field_delta=on_delta,
@@ -546,7 +567,7 @@ class WriterService:
                     temperature=0.8,
                     max_tokens=max_tokens,
                     operation="writer",
-                    scene_id=request.scene_ids[0],
+                    scene_id=prepared.resolved_scene_ids[0],
                     character_id=character_id,
                 )
 
@@ -568,6 +589,141 @@ class WriterService:
         yield WriterEvent("writer_done", payload.model_dump(mode="json"))
 
     # ------------------------------------------------------------------ 内部
+    def _resolve_render_scope(
+        self, request: WriterRenderRequest
+    ) -> tuple[list[str], str | None]:
+        if request.scene_ids:
+            resolved_ids = list(request.scene_ids)
+            if request.arc_id is not None:
+                return resolved_ids, request.arc_id
+            arc_ids = {
+                sc.arc_id
+                for sid in resolved_ids
+                for sc in [load_scene_or_404(self._state, sid)]
+                if sc.arc_id is not None
+            }
+            return resolved_ids, (next(iter(arc_ids)) if len(arc_ids) == 1 else None)
+
+        assert request.arc_id is not None
+        volumes = (
+            self._repo.list_volumes()
+            if self._repo is not None
+            else list(self._state.load_volumes().volumes)
+        )
+        target_arc = next(
+            (arc for vol in volumes for arc in vol.arcs if arc.id == request.arc_id),
+            None,
+        )
+        if target_arc is None:
+            raise ResourceNotFoundError(f"弧线不存在：{request.arc_id}")
+        settled_ids = [
+            sid
+            for sid in target_arc.scene_ids
+            if load_scene_or_404(self._state, sid).status == "SETTLED"
+        ]
+        if not settled_ids:
+            raise InvalidOperationError(
+                f"弧线「{target_arc.title}」尚无已结算场景，无法按弧线成书"
+            )
+        return settled_ids, target_arc.id
+
+    def _resolve_arc_summary(
+        self,
+        *,
+        arc_id: str | None,
+        world: World,
+        all_scenes: Sequence[Scene],
+        pov_character: Character | None,
+    ) -> str:
+        if arc_id is None:
+            return ""
+        summaries = (
+            self._repo.list_summaries_for_arc(arc_id)
+            if self._repo is not None
+            else [
+                node
+                for node in self._state.list_summaries()
+                if node.arc_id == arc_id
+            ]
+        )
+        if not summaries:
+            return ""
+        latest = sorted(summaries, key=lambda n: (n.day_end, n.day_start))[-1]
+        content = latest.content.strip()
+        if not content:
+            return ""
+        try:
+            self._assert_continuity_and_style_safe(
+                world=world,
+                all_scenes=all_scenes,
+                pov_character=pov_character,
+                previous_excerpt=content,
+                style_instruction="",
+            )
+        except InvalidOperationError:
+            return ""
+        return content
+
+    def _resolve_payoff_threads(
+        self,
+        *,
+        thread_ids: Sequence[str],
+        world: World,
+        all_scenes: Sequence[Scene],
+        pov_character: Character | None,
+    ) -> list[dict[str, str]]:
+        if not thread_ids:
+            return []
+        resolved: list[dict[str, str]] = []
+        for tid in thread_ids:
+            try:
+                thr = (
+                    self._repo.get_thread(tid)
+                    if self._repo is not None
+                    else self._state.load_thread(tid)
+                )
+            except FileNotFoundError as exc:
+                raise ResourceNotFoundError(f"伏笔不存在：{tid}") from exc
+            if pov_character is not None and thr.secrecy_fact_id is not None:
+                try:
+                    fact = (
+                        self._repo.get_fact(thr.secrecy_fact_id)
+                        if self._repo is not None
+                        else self._state.load_fact(thr.secrecy_fact_id)
+                    )
+                except FileNotFoundError:
+                    fact = None
+                if fact is not None and not self._knowledge.knows(
+                    pov_character.id, fact
+                ):
+                    raise InvalidOperationError(
+                        f"伏笔「{thr.title}」关联当前 POV 不可知的秘密事实，"
+                        "请切换全知 POV 或移除该伏笔"
+                    )
+            probe_text = f"{thr.title} {thr.description or ''}".strip()
+            try:
+                self._assert_continuity_and_style_safe(
+                    world=world,
+                    all_scenes=all_scenes,
+                    pov_character=pov_character,
+                    previous_excerpt=probe_text,
+                    style_instruction="",
+                )
+            except InvalidOperationError as exc:
+                raise InvalidOperationError(
+                    f"伏笔「{thr.title}」包含当前 POV 不可知的信息，"
+                    "请改用全知视角或移除"
+                ) from exc
+            resolved.append(
+                {
+                    "id": thr.id,
+                    "title": thr.title,
+                    "description": thr.description or "",
+                    "status": thr.status,
+                }
+            )
+        return resolved
+
     def _supports_streaming(self) -> bool:
         return callable(getattr(self._gateway, "stream_structured", None))
 
@@ -773,7 +929,8 @@ class WriterService:
         meta = ChapterMeta(
             chapter_id=chapter_id,
             title=result.title,
-            scene_ids=list(prepared.request.scene_ids),
+            scene_ids=list(prepared.resolved_scene_ids),
+            arc_id=prepared.resolved_arc_id,
             pov_char_id=prepared.request.pov_char_id,
             style_instruction=prepared.style_instruction,
             previous_chapter_id=prepared.request.previous_chapter_id,
@@ -797,7 +954,7 @@ class WriterService:
                 self._history.commit(
                     "write_chapter",
                     summary=result.title,
-                    scene_id=prepared.request.scene_ids[0],
+                    scene_id=prepared.resolved_scene_ids[0],
                     day=prepared.world.clock.current_day,
                     extra={"chapter": chapter_id},
                 )

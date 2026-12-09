@@ -15,6 +15,12 @@
 - 【{{ entry.title }}】{{ entry.content }}
 {% endfor %}
 {% endif %}
+{% if active_threads is defined and active_threads %}
+【当前未完结伏笔列表（可用于评估是否在本场埋下、推进或回收）】
+{% for thr in active_threads %}
+- [{{ thr.id }}] {{ thr.title }}（{{ thr.status }}）{% if thr.description %}：{{ thr.description }}{% endif %}
+{% endfor %}
+{% endif %}
 
 请输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
 {
@@ -22,6 +28,9 @@
   "scene_beats": ["本场最多 5 条关键客观节拍"],
   "character_notes": [
     {"character_id": "char_xxx", "note": "该角色本场留下的伤势、损失、暴露或心理阴影（仅限已发生事实）"}
+  ],
+  "thread_suggestions": [
+    {"action": "plant|hint|payoff", "thread_id": "thr_xxx 或 null", "title": "伏笔名称", "reason": "缘由"}
   ]
 }
 

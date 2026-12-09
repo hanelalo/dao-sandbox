@@ -149,7 +149,8 @@
       "initial_conflict",
       "character_states",
       "visible_history",
-      "lore_entries"
+      "lore_entries",
+      "active_threads"
     ],
     "forbidden_variables": [],
     "required_tokens": ["summary", "character_notes"]
@@ -179,6 +180,8 @@
       "word_count",
       "style_instruction",
       "previous_excerpt",
+      "arc_summary",
+      "payoff_threads",
       "scenes_text",
       "lore_entries"
     ],

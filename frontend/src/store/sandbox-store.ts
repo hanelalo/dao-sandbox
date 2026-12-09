@@ -5,6 +5,7 @@ import type {
   CharActedData,
   CharDeltaData,
   Character,
+  Commitment,
   Fact,
   Faction,
   InjectRequest,
@@ -22,14 +23,17 @@ import type {
   SceneStatus,
   SettlePayload,
   StageErrorData,
+  Thread,
   TimelineEntry,
   UndoTurnPayload,
   UsageSummary,
+  Volume,
   World,
   WorldOverview,
 } from '@/types/api'
 
 export interface CreateScenePrefill {
+  arc_id?: string | null
   participants?: string[]
   location?: string
   location_id?: string | null
@@ -199,6 +203,10 @@ interface SandboxState {
   items: Item[]
   facts: Fact[]
   proposals: Proposal[]
+  volumes: Volume[]
+  commitments: Commitment[]
+  threads: Thread[]
+  narrativeOpen: boolean
   proposalsOpen: boolean
   timeskipDialogOpen: boolean
   timeskipDialogDays: number
@@ -268,6 +276,10 @@ interface SandboxState {
   setFacts: (facts: Fact[]) => void
   setProposals: (proposals: Proposal[]) => void
   upsertProposal: (proposal: Proposal) => void
+  setVolumes: (volumes: Volume[]) => void
+  setCommitments: (commitments: Commitment[]) => void
+  setThreads: (threads: Thread[]) => void
+  setNarrativeOpen: (value: boolean) => void
   setProposalsOpen: (value: boolean) => void
   openTimeskipDialog: (days?: number) => void
   closeTimeskipDialog: () => void
@@ -333,6 +345,10 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
   items: [],
   facts: [],
   proposals: [],
+  volumes: [],
+  commitments: [],
+  threads: [],
+  narrativeOpen: false,
   proposalsOpen: false,
   timeskipDialogOpen: false,
   timeskipDialogDays: 30,
@@ -378,6 +394,9 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
         items: overview.items ?? [],
         facts: overview.facts ?? [],
         proposals: overview.proposals ?? [],
+        volumes: overview.volumes ?? [],
+        commitments: overview.commitments ?? [],
+        threads: overview.threads ?? [],
         migrationNotes: overview.migration_notes ?? [],
         sceneStates: nextStates,
         // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
@@ -832,6 +851,15 @@ export const useSandboxStore = create<SandboxState>()((set) => ({
   setItems: (items) => set({ items }),
   setFacts: (facts) => set({ facts }),
   setProposals: (proposals) => set({ proposals }),
+  setVolumes: (volumes) => set({ volumes }),
+  setCommitments: (commitments) => set({ commitments }),
+  setThreads: (threads) => set({ threads }),
+  setNarrativeOpen: (value) =>
+    set((state) => ({
+      narrativeOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   upsertProposal: (proposal) =>
     set((state) => {
       const exists = state.proposals.some((item) => item.id === proposal.id)

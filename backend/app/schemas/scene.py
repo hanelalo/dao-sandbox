@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 from app.schemas.agent_io import AftermathOutput, RefereeStateDiff
 from app.schemas.character import Character
 from app.schemas.common import (
+    ArcId,
     CharacterId,
     LocationId,
     NonEmptyStr,
@@ -125,6 +126,7 @@ class Scene(StrictModel):
     scene_id: SceneId
     mode: SceneMode
     status: SceneStatus = "ACTIVE"
+    arc_id: ArcId | None = None
     start_day: int | None = Field(default=None, ge=1)
     end_day: int | None = Field(default=None, ge=1)
     location: NonEmptyStr

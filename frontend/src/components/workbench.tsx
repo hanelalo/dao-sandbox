@@ -13,6 +13,7 @@ import { EditSceneDialog } from '@/components/modals/edit-scene-dialog'
 import { HistoryDialog } from '@/components/modals/history-dialog'
 import { HotkeysDialog } from '@/components/modals/hotkeys-dialog'
 import { LorebookDialog } from '@/components/modals/lorebook-dialog'
+import { NarrativeDialog } from '@/components/modals/narrative-dialog'
 import { PromptEditorDialog } from '@/components/modals/prompt-editor-dialog'
 import { ProposalsDialog } from '@/components/modals/proposals-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
@@ -166,6 +167,7 @@ export function Workbench() {
       <HotkeysDialog />
       <TimeskipDialog onConfirm={runner.runSimTimeskip} />
       <ProposalsDialog />
+      <NarrativeDialog />
     </div>
   )
 }

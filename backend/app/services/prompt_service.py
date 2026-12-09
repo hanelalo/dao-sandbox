@@ -364,6 +364,23 @@ class PromptService:
             "word_count": 1200,
             "style_instruction": "冷峻克制，注重动作与环境留白。",
             "previous_excerpt": "",
+            "arc_summary": "初入苍溟，暗流渐起。",
+            "payoff_threads": [
+                {
+                    "id": "thr_sample",
+                    "title": "残剑缺口之谜",
+                    "description": "剑身缺口似乎对应上古剑碑。",
+                    "status": "planted",
+                }
+            ],
+            "active_threads": [
+                {
+                    "id": "thr_sample",
+                    "title": "残剑缺口之谜",
+                    "description": "剑身缺口似乎对应上古剑碑。",
+                    "status": "planted",
+                }
+            ],
             "premise": "一座被大雾封锁的百年港口孤岛。",
             "genre": "古典悬疑",
             "tone_hint": "阴郁写实、心理博弈",

@@ -17,6 +17,7 @@ from app.services.history_service import HistoryService
 from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
 from app.services.memory_service import MemoryService
+from app.services.narrative_service import NarrativeService
 from app.services.prompt_service import PromptService
 from app.services.proposal_service import ProposalService
 from app.services.rules_service import RulesService
@@ -40,6 +41,7 @@ class Services:
     knowledge: KnowledgeService
     lore: LoreService
     memory: MemoryService
+    narrative: NarrativeService
     proposals: ProposalService
     rules: RulesService
     templates: TemplateService
@@ -123,6 +125,17 @@ def build_services(
         context=resolved_context,
     )
     prompts = PromptService(state=resolved_state, context=resolved_context)
+    narrative = NarrativeService(
+        state=resolved_state,
+        locks=locks,
+        context=resolved_context,
+        repo=repo,
+        knowledge=knowledge,
+        memory=memory,
+        gateway=resolved_gateway,
+        usage=usage,
+        history=history,
+    )
     proposals = ProposalService(
         state=resolved_state,
         locks=locks,
@@ -158,6 +171,7 @@ def build_services(
         knowledge=knowledge,
         lore=lore,
         memory=memory,
+        narrative=narrative,
         proposals=proposals,
         rules=rules,
         templates=templates,

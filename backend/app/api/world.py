@@ -94,6 +94,9 @@ async def get_world(services: ServicesDep) -> WorldOverview:
         items = services.repo.list_items()
         facts = services.repo.list_facts()
         proposals = services.repo.list_proposals()
+        volumes = services.repo.list_volumes()
+        commitments = services.repo.list_commitments()
+        threads = services.repo.list_threads()
         migration_notes = (
             services.state.load_manifest().migration_notes
             if services.state.manifest_path.is_file()
@@ -112,6 +115,9 @@ async def get_world(services: ServicesDep) -> WorldOverview:
         items=items,
         facts=facts,
         proposals=proposals,
+        volumes=volumes,
+        commitments=commitments,
+        threads=threads,
         migration_notes=migration_notes,
     )
 

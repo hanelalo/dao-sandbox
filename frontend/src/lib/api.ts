@@ -1,5 +1,7 @@
 import type {
   Agenda,
+  Arc,
+  ArcStatus,
   AssistCharacterRequest,
   AssistCharacterResponse,
   AssistSceneRequest,
@@ -18,6 +20,8 @@ import type {
   CharacterTier,
   CommitDiffResult,
   CommitInfo,
+  Commitment,
+  CommitmentStatus,
   CreateCharacterRequest,
   CreateSceneRequest,
   DeleteChapterResponse,
@@ -40,6 +44,8 @@ import type {
   LorePreviewRequest,
   LorePreviewResult,
   MemoryRefPatch,
+  NarrativeOverview,
+  NarrativeSummaryResponse,
   PowerSystem,
   PricingStatusResponse,
   PromoteCharacterRequest,
@@ -67,6 +73,8 @@ import type {
   TemplateCreateRequest,
   TemplateDetail,
   TemplateSummary,
+  ThreadMutationResponse,
+  ThreadStatus,
   TimeskipPayload,
   TimeskipPreviewRequest,
   TimeskipPreviewResponse,
@@ -75,6 +83,7 @@ import type {
   UsagePeriod,
   UsageRecord,
   UsageReport,
+  Volume,
   World,
   WorldEventKind,
   WorldOverview,
@@ -1032,6 +1041,188 @@ export const api = {
   ): Promise<Character> {
     return request<Character>(
       `/api/characters/${encodeURIComponent(characterId)}/promote`,
+      jsonBody(payload),
+    )
+  },
+
+  /* ------------------------- V2.0 M23 Narrative ---------------------------- */
+  getNarrativeOverview(): Promise<NarrativeOverview> {
+    return request<NarrativeOverview>('/api/narrative')
+  },
+
+  createVolume(payload: {
+    id?: string | null
+    title: string
+    synopsis?: string | null
+  }): Promise<Volume> {
+    return request<Volume>('/api/narrative/volumes', jsonBody(payload))
+  },
+
+  updateVolume(
+    volumeId: string,
+    patch: { title?: string; synopsis?: string | null; clear_synopsis?: boolean },
+  ): Promise<Volume> {
+    return request<Volume>(
+      `/api/narrative/volumes/${encodeURIComponent(volumeId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteVolume(volumeId: string): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/api/narrative/volumes/${encodeURIComponent(volumeId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  createArc(
+    volumeId: string,
+    payload: {
+      id?: string | null
+      title: string
+      status?: ArcStatus
+      synopsis?: string | null
+    },
+  ): Promise<Arc> {
+    return request<Arc>(
+      `/api/narrative/volumes/${encodeURIComponent(volumeId)}/arcs`,
+      jsonBody(payload),
+    )
+  },
+
+  updateArc(
+    arcId: string,
+    patch: {
+      title?: string
+      status?: ArcStatus
+      synopsis?: string | null
+      clear_synopsis?: boolean
+    },
+  ): Promise<Arc> {
+    return request<Arc>(
+      `/api/narrative/arcs/${encodeURIComponent(arcId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteArc(arcId: string): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/api/narrative/arcs/${encodeURIComponent(arcId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  summarizeArc(arcId: string): Promise<NarrativeSummaryResponse> {
+    return request<NarrativeSummaryResponse>(
+      `/api/narrative/arcs/${encodeURIComponent(arcId)}/summarize`,
+      jsonBody({}),
+    )
+  },
+
+  summarizeVolume(volumeId: string): Promise<NarrativeSummaryResponse> {
+    return request<NarrativeSummaryResponse>(
+      `/api/narrative/volumes/${encodeURIComponent(volumeId)}/summarize`,
+      jsonBody({}),
+    )
+  },
+
+  createCommitment(payload: {
+    id?: string | null
+    title: string
+    party_ids: string[]
+    deadline_day: number
+    warn_days_before?: number
+    stakes: string
+    location_id?: string | null
+    secrecy_fact_id?: string | null
+  }): Promise<Commitment> {
+    return request<Commitment>('/api/narrative/commitments', jsonBody(payload))
+  },
+
+  updateCommitment(
+    commitmentId: string,
+    patch: {
+      title?: string
+      party_ids?: string[]
+      deadline_day?: number
+      warn_days_before?: number
+      stakes?: string
+      location_id?: string | null
+      clear_location_id?: boolean
+      secrecy_fact_id?: string | null
+      clear_secrecy_fact_id?: boolean
+      status?: CommitmentStatus
+    },
+  ): Promise<Commitment> {
+    return request<Commitment>(
+      `/api/narrative/commitments/${encodeURIComponent(commitmentId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteCommitment(
+    commitmentId: string,
+  ): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/api/narrative/commitments/${encodeURIComponent(commitmentId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  createThread(payload: {
+    id?: string | null
+    title: string
+    description?: string | null
+    planted_event_id?: string | null
+    arc_id?: string | null
+    secrecy_fact_id?: string | null
+    status?: ThreadStatus
+  }): Promise<ThreadMutationResponse> {
+    return request<ThreadMutationResponse>(
+      '/api/narrative/threads',
+      jsonBody(payload),
+    )
+  },
+
+  updateThread(
+    threadId: string,
+    patch: {
+      title?: string
+      description?: string | null
+      clear_description?: boolean
+      add_hint_event_id?: string | null
+      payoff_event_id?: string | null
+      arc_id?: string | null
+      clear_arc_id?: boolean
+      secrecy_fact_id?: string | null
+      clear_secrecy_fact_id?: boolean
+      status?: ThreadStatus
+    },
+  ): Promise<ThreadMutationResponse> {
+    return request<ThreadMutationResponse>(
+      `/api/narrative/threads/${encodeURIComponent(threadId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteThread(threadId: string): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/api/narrative/threads/${encodeURIComponent(threadId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  applyThreadSuggestion(payload: {
+    scene_id: string
+    action: 'plant' | 'hint' | 'payoff'
+    thread_id?: string | null
+    title: string
+    reason?: string
+    arc_id?: string | null
+    secrecy_fact_id?: string | null
+  }): Promise<ThreadMutationResponse> {
+    return request<ThreadMutationResponse>(
+      '/api/narrative/threads/apply-suggestion',
       jsonBody(payload),
     )
   },

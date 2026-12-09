@@ -27,6 +27,7 @@ from app.schemas.character import (
 from app.schemas.entities import Faction, FactionMember, Item, Location
 from app.schemas.events import MemoryRef, WorldEvent
 from app.schemas.knowledge import Fact
+from app.schemas.narrative import Commitment
 from app.schemas.proposals import Proposal
 from app.schemas.sim import (
     CharacterSimBatchOutput,
@@ -697,6 +698,22 @@ class WorldSimService:
                     )
 
                 # ---------------- 阶段 4：确定性冲突检测（零 LLM）----------------
+                commitments = (
+                    self._repo.list_commitments()
+                    if self._repo is not None
+                    else self._state.list_commitments()
+                )
+                updated_commitments, commitment_hooks = (
+                    self._evaluate_commitments(
+                        commitments=commitments,
+                        char_map=char_map,
+                        fac_map=fac_map,
+                        locations=locations,
+                        facts_map={f.id: f for f in facts},
+                        end_day=end_day,
+                        frozen_ids=l0_set,
+                    )
+                )
                 conflict_hooks = self._detect_conflicts(
                     char_map=char_map,
                     fac_map=fac_map,
@@ -708,6 +725,8 @@ class WorldSimService:
                     end_day=end_day,
                     frozen_ids=l0_set,
                 )
+                conflict_hooks = [*commitment_hooks, *conflict_hooks]
+                conflict_hooks.sort(key=lambda h: (-h.priority, h.kind, h.id))
 
                 sim_stats = SimStats(
                     budget_max_calls=plan["max_calls"],
@@ -748,6 +767,7 @@ class WorldSimService:
                         timeline=updated_timeline,
                         event_chunks=event_chunks,
                         proposals=new_proposals,
+                        commitments=updated_commitments,
                     )
                 )
                 if self._history is not None:
@@ -2062,6 +2082,122 @@ class WorldSimService:
 
         hooks.sort(key=lambda h: (-h.priority, h.kind, h.id))
         return hooks
+
+    @staticmethod
+    def _evaluate_commitments(
+        *,
+        commitments: Sequence[Commitment],
+        char_map: Mapping[str, Character],
+        fac_map: Mapping[str, Faction],
+        locations: Mapping[str, Location],
+        facts_map: Mapping[str, Fact],
+        end_day: int,
+        frozen_ids: set[str] | frozenset[str],
+    ) -> tuple[list[Commitment], list[ConflictHook]]:
+        updated: list[Commitment] = []
+        hooks: list[ConflictHook] = []
+        for cmt in commitments:
+            if cmt.status != "pending":
+                continue
+            is_due = end_day >= cmt.deadline_day
+            is_pre_warn = (
+                not is_due
+                and cmt.warn_days_before > 0
+                and end_day >= max(1, cmt.deadline_day - cmt.warn_days_before)
+                and not cmt.warned_pre_due
+            )
+            if not is_due and not is_pre_warn:
+                continue
+
+            participants: list[str] = []
+            for pid in cmt.party_ids:
+                if pid in char_map and char_map[pid].status.alive:
+                    if pid not in frozen_ids and pid not in participants:
+                        participants.append(pid)
+                elif pid in fac_map:
+                    for member in fac_map[pid].members:
+                        cid = member.character_id
+                        if (
+                            cid in char_map
+                            and char_map[cid].status.alive
+                            and cid not in frozen_ids
+                            and cid not in participants
+                        ):
+                            participants.append(cid)
+                            break
+            if not participants:
+                participants = [
+                    c.id
+                    for c in char_map.values()
+                    if c.status.alive and c.id not in frozen_ids
+                ][:2]
+            if not participants:
+                continue
+
+            loc_id = cmt.location_id or char_map[participants[0]].location_id
+            loc_name = (
+                locations[loc_id].name
+                if loc_id and loc_id in locations
+                else char_map[participants[0]].location
+            )
+            secret_fact = (
+                facts_map.get(cmt.secrecy_fact_id)
+                if cmt.secrecy_fact_id is not None
+                else None
+            )
+            is_secret_cmt = (
+                secret_fact is not None and secret_fact.secrecy != "public"
+            )
+            days_left = cmt.deadline_day - end_day
+            if is_due:
+                priority = 5
+                title = f"约定到期：{cmt.title}"
+                conflict_text = (
+                    f"第 {cmt.deadline_day} 天之约期至，相关方齐聚「{loc_name}」，"
+                    "一场履约与了断已无可回避。"
+                    if is_secret_cmt
+                    else f"世界级约定「{cmt.title}」期至（第 {cmt.deadline_day} 天），"
+                    f"赌注：{cmt.stakes}。"
+                )
+                if end_day > cmt.deadline_day:
+                    updated.append(cmt.model_copy(update={"status": "expired"}))
+            else:
+                priority = 4
+                title = f"约定将至（余 {days_left} 天）：{cmt.title}"
+                conflict_text = (
+                    f"距一桩暗中约定仅余 {days_left} 天，"
+                    f"各方在「{loc_name}」暗潮涌动。"
+                    if is_secret_cmt
+                    else f"「{cmt.title}」距第 {cmt.deadline_day} 天期限"
+                    f"仅余 {days_left} 天（赌注：{cmt.stakes}），各方筹谋进入倒计时。"
+                )
+                updated.append(cmt.model_copy(update={"warned_pre_due": True}))
+
+            suggested_truth = (
+                secret_fact.content
+                if is_secret_cmt and secret_fact is not None
+                else f"约定背后另有隐藏筹码：{cmt.stakes}"
+            )
+            hooks.append(
+                ConflictHook(
+                    id=f"hook_{uuid.uuid4().hex[:8]}",
+                    kind="commitment_due",
+                    priority=priority,
+                    title=(
+                        f"秘密约定触及期限（{loc_name}）"
+                        if is_secret_cmt
+                        else title
+                    ),
+                    location_id=loc_id,
+                    location_name=loc_name,
+                    participant_ids=participants[:4],
+                    initial_conflict=conflict_text,
+                    suggested_hidden_truth=suggested_truth,
+                    related_commitment_id=cmt.id,
+                    created_day=end_day,
+                )
+            )
+        return updated, hooks
 
     @staticmethod
     def _new_character_id(existing_ids: set[str]) -> str:

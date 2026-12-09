@@ -389,6 +389,8 @@ export interface SummaryNode {
   id: string
   scope: SummaryScope
   owner_character_id?: string | null
+  arc_id?: string | null
+  volume_id?: string | null
   day_start: number
   day_end: number
   covered_event_ids: string[]
@@ -559,6 +561,7 @@ export interface Scene {
   scene_id: string
   mode: SceneMode
   status: SceneStatus
+  arc_id?: string | null
   start_day?: number | null
   end_day?: number | null
   location: string
@@ -612,6 +615,8 @@ export interface ConflictHook {
   suggested_hidden_truth?: string | null
   related_item_id?: string | null
   related_faction_ids: string[]
+  related_commitment_id?: string | null
+  arc_id?: string | null
   created_day: number
 }
 
@@ -775,6 +780,9 @@ export interface WorldOverview {
   items?: Item[]
   facts?: Fact[]
   proposals?: Proposal[]
+  volumes?: Volume[]
+  commitments?: Commitment[]
+  threads?: Thread[]
   migration_notes?: string[]
 }
 
@@ -826,6 +834,8 @@ export interface RegenerateTurnRequest {
 }
 
 export interface ScenePatch {
+  arc_id?: string | null
+  clear_arc_id?: boolean
   location?: string
   override_rules?: string | null
   clear_override_rules?: boolean
@@ -847,6 +857,7 @@ export interface SettlePayload {
   evolution_proposals: Record<string, EvolutionProposal>
   progression_proposals: Record<string, ProgressionProposal>
   fact_reveal_proposals?: FactRevealProposal[]
+  thread_suggestions?: ThreadSuggestion[]
   usage?: UsageSummary | null
 }
 
@@ -864,6 +875,7 @@ export interface ChapterMeta {
   chapter_id: string
   title: string
   scene_ids: string[]
+  arc_id?: string | null
   pov_char_id: string
   style_instruction: string
   previous_chapter_id: string | null
@@ -898,6 +910,7 @@ export interface WriterPayload {
 export interface CreateSceneRequest {
   scene_id?: string
   mode: SceneMode
+  arc_id?: string | null
   location: string
   location_id?: string | null
   participants: string[]
@@ -960,10 +973,88 @@ export interface CharacterPatch {
 
 export interface WriterRenderRequest {
   scene_ids: string[]
+  arc_id?: string | null
+  payoff_thread_ids?: string[]
+  use_arc_summary?: boolean
   pov_char_id: string
   word_count: number
   style_instruction?: string | null
   previous_chapter_id?: string | null
+}
+
+/* ------------------------------- V2.0 M23 -------------------------------- */
+
+export type ArcStatus = 'planned' | 'active' | 'closed'
+export type CommitmentStatus = 'pending' | 'fulfilled' | 'broken' | 'expired'
+export type ThreadStatus = 'planted' | 'hinted' | 'paid_off' | 'dropped'
+
+export interface Arc {
+  id: string
+  title: string
+  status: ArcStatus
+  synopsis?: string | null
+  scene_ids: string[]
+  summary_id?: string | null
+}
+
+export interface Volume {
+  id: string
+  title: string
+  synopsis?: string | null
+  arcs: Arc[]
+  summary_id?: string | null
+}
+
+export interface Commitment {
+  id: string
+  title: string
+  party_ids: string[]
+  deadline_day: number
+  warn_days_before: number
+  stakes: string
+  location_id?: string | null
+  secrecy_fact_id?: string | null
+  status: CommitmentStatus
+  warned_pre_due: boolean
+  created_day: number
+}
+
+export interface Thread {
+  id: string
+  title: string
+  description?: string | null
+  planted_event_id: string
+  hint_event_ids: string[]
+  payoff_event_id?: string | null
+  arc_id?: string | null
+  secrecy_fact_id?: string | null
+  status: ThreadStatus
+}
+
+export interface ThreadSuggestion {
+  action: 'plant' | 'hint' | 'payoff'
+  thread_id?: string | null
+  title: string
+  reason: string
+}
+
+export interface NarrativeOverview {
+  volumes: Volume[]
+  commitments: Commitment[]
+  threads: Thread[]
+  summaries: SummaryNode[]
+}
+
+export interface ThreadMutationResponse {
+  thread: Thread
+  event?: WorldEvent | null
+}
+
+export interface NarrativeSummaryResponse {
+  summary: SummaryNode
+  event?: WorldEvent | null
+  volumes: Volume[]
+  usage?: UsageSummary | null
 }
 
 /* ------------------------------- SSE data ------------------------------- */

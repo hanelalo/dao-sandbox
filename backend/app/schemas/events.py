@@ -17,6 +17,7 @@ from app.schemas.common import (
     SceneId,
     StrictModel,
     SummaryId,
+    VolumeId,
 )
 from app.schemas.usage import UsageSummary
 
@@ -112,6 +113,8 @@ class SummaryNode(StrictModel):
     id: SummaryId
     scope: SummaryScope = "character"
     owner_character_id: CharacterId | None = None
+    arc_id: ArcId | None = None
+    volume_id: VolumeId | None = None
     day_start: int = Field(ge=1)
     day_end: int = Field(ge=1)
     covered_event_ids: list[EventId] = Field(default_factory=list)

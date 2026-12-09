@@ -34,6 +34,7 @@ from app.schemas.events import EventChunk, SummaryNode
 from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
+from app.schemas.narrative import Commitment, Thread, VolumeLibrary
 from app.schemas.preset import ScenePresetLibrary
 from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
@@ -193,6 +194,39 @@ class TemplateService:
                 fact = Fact.model_validate_json(payload)
                 if request.include_history or fact.scope_scene_id is None:
                     files[path] = payload
+            elif path.startswith("narrative/commitments/"):
+                files[path] = payload
+        if "narrative/volumes.json" in story:
+            if request.include_history:
+                files["narrative/volumes.json"] = story[
+                    "narrative/volumes.json"
+                ]
+            else:
+                lib = VolumeLibrary.model_validate_json(
+                    story["narrative/volumes.json"]
+                )
+                stripped = VolumeLibrary(
+                    volumes=[
+                        vol.model_copy(
+                            update={
+                                "summary_id": None,
+                                "arcs": [
+                                    arc.model_copy(
+                                        update={
+                                            "scene_ids": [],
+                                            "summary_id": None,
+                                        }
+                                    )
+                                    for arc in vol.arcs
+                                ],
+                            }
+                        )
+                        for vol in lib.volumes
+                    ]
+                )
+                files["narrative/volumes.json"] = _json_bytes(
+                    stripped.model_dump(mode="json")
+                )
         if request.include_history:
             files["timeline.json"] = story.get(
                 "timeline.json",
@@ -204,6 +238,7 @@ class TemplateService:
                     or path.startswith("chapters/")
                     or path.startswith("events/")
                     or path.startswith("summaries/")
+                    or path.startswith("narrative/threads/")
                 ):
                     files[path] = payload
                 elif path.startswith("proposals/"):
@@ -486,6 +521,10 @@ class TemplateService:
                 or path.startswith("factions/")
                 or path.startswith("items/")
                 or path.startswith("facts/")
+                or path.startswith("events/")
+                or path.startswith("summaries/")
+                or path.startswith("proposals/")
+                or path.startswith("narrative/")
                 or path == "power_system.json"
             ):
                 targets[path] = payload
@@ -722,6 +761,20 @@ class TemplateService:
                         raise TemplateError(
                             f"提案 ID 与文件名不一致：{relative}"
                         )
+                elif relative == "narrative/volumes.json":
+                    VolumeLibrary.model_validate_json(payload)
+                elif relative.startswith("narrative/commitments/"):
+                    cmt = Commitment.model_validate_json(payload)
+                    if cmt.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"约定 ID 与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("narrative/threads/"):
+                    thr = Thread.model_validate_json(payload)
+                    if thr.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"伏笔 ID 与文件名不一致：{relative}"
+                        )
                 elif relative.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(relative).stem:
@@ -788,6 +841,24 @@ def _template_relative_allowed(relative: str) -> bool:
         and pure.parts[0] == "assets"
         and pure.parts[1] == "avatars"
         and AVATAR_FILE_RE.fullmatch(pure.parts[2])
+    ):
+        return True
+    if len(pure.parts) == 2 and pure.parts == ("narrative", "volumes.json"):
+        return True
+    if (
+        len(pure.parts) == 3
+        and pure.parts[0] == "narrative"
+        and pure.parts[1] == "commitments"
+        and pure.parts[2].startswith("cmt_")
+        and pure.parts[2].endswith(".json")
+    ):
+        return True
+    if (
+        len(pure.parts) == 3
+        and pure.parts[0] == "narrative"
+        and pure.parts[1] == "threads"
+        and pure.parts[2].startswith("thr_")
+        and pure.parts[2].endswith(".json")
     ):
         return True
     if len(pure.parts) != 2:

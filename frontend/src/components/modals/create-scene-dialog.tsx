@@ -140,12 +140,14 @@ export function CreateSceneDialog() {
   const characters = useSandboxStore((state) => state.characters)
   const scenes = useSandboxStore((state) => state.scenes)
   const locations = useSandboxStore((state) => state.locations)
+  const volumes = useSandboxStore((state) => state.volumes)
   const addCharacter = useSandboxStore((state) => state.addCharacter)
   const scenePresets = useSandboxStore((state) => state.scenePresets)
   const addScene = useSandboxStore((state) => state.addScene)
   const selectScene = useSandboxStore((state) => state.selectScene)
 
   const [mode, setMode] = useState<SceneMode>('DUNGEON')
+  const [arcId, setArcId] = useState<string | null>(null)
   const [location, setLocation] = useState('')
   const [locationId, setLocationId] = useState<string | null>(null)
   const [participants, setParticipants] = useState<string[]>([])
@@ -207,6 +209,7 @@ export function CreateSceneDialog() {
       Math.min(8, prefill?.maxParticipants ?? 8),
     )
     setMode(prefill?.mode ?? 'DUNGEON')
+    setArcId(prefill?.arc_id ?? null)
     setLocation(fallbackLocation)
     setLocationId(prefill?.location_id ?? null)
     setParticipants(
@@ -402,6 +405,7 @@ export function CreateSceneDialog() {
     try {
       const scene = await api.createScene({
         mode,
+        arc_id: arcId,
         location: location.trim(),
         location_id: locationId,
         participants,
@@ -532,6 +536,25 @@ export function CreateSceneDialog() {
               </div>
             </div>
           ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="scene-arc">所属故事弧线（M23 可选）</Label>
+            <select
+              id="scene-arc"
+              value={arcId ?? ''}
+              onChange={(event) => setArcId(event.target.value || null)}
+              className="h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px]"
+            >
+              <option value="">不归属特定弧线</option>
+              {volumes.flatMap((vol) =>
+                vol.arcs.map((arc) => (
+                  <option key={arc.id} value={arc.id}>
+                    {vol.title} › {arc.title}（{arc.status}）
+                  </option>
+                )),
+              )}
+            </select>
+          </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="scene-location">地点</Label>

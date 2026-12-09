@@ -13,6 +13,18 @@
 {{ previous_excerpt }}
 
 {% endif %}
+{% if arc_summary is defined and arc_summary %}
+【所属故事弧线阶段脉络（仅供把握前后因果，勿剧透日志未出现的情节）】
+{{ arc_summary }}
+
+{% endif %}
+{% if payoff_threads is defined and payoff_threads %}
+【本章适合提示/回收的伏笔线索】
+{% for thr in payoff_threads %}
+- [{{ thr.id }}] {{ thr.title }}{% if thr.description %}：{{ thr.description }}{% endif %}（当前状态：{{ thr.status }}）
+{% endfor %}
+
+{% endif %}
 {{ scenes_text }}
 
 {% if lore_entries is defined and lore_entries %}

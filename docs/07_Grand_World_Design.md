@@ -583,41 +583,91 @@ class Agenda(StrictModel):
 
 ## 12. Milestone 23：叙事层
 
+### 12.1 数据布局与 Schema 契约
+
+- 存储路径（纳入 `StateManager` 事务、故事 Git 与模板包）：
+  - `narrative/volumes.json`：`VolumeLibrary`（包含全部 `Volume` 及嵌套 `Arc`）；
+  - `narrative/commitments/cmt_*.json`：世界级约定 / 倒计时（每条独立文件，原子写删）；
+  - `narrative/threads/thr_*.json`：伏笔追踪（每条独立文件，原子写删）。
+- `backend/app/schemas/narrative.py` 核心模型：
+
 ```python
+ArcStatus = Literal["planned", "active", "closed"]
+CommitmentStatus = Literal["pending", "fulfilled", "broken", "expired"]
+ThreadStatus = Literal["planted", "hinted", "paid_off", "dropped"]
+
 class Arc(StrictModel):
     id: ArcId
-    title: NonEmptyStr                      # "三年之约"
-    status: Literal["planned", "active", "closed"]
+    title: NonEmptyStr
+    status: ArcStatus = "planned"
     synopsis: TrimmedStr | None = None
     scene_ids: list[SceneId] = Field(default_factory=list)
+    summary_id: SummaryId | None = None
 
 class Volume(StrictModel):
     id: VolumeId
     title: NonEmptyStr
+    synopsis: TrimmedStr | None = None
     arcs: list[Arc] = Field(default_factory=list)
+    summary_id: SummaryId | None = None
+
+class VolumeLibrary(StrictModel):
+    volumes: list[Volume] = Field(default_factory=list)
 
 class Commitment(StrictModel):              # 世界级约定 / 倒计时
     id: CommitmentId
     title: NonEmptyStr
     party_ids: list[CharacterId | FactionId] = Field(min_length=1)
     deadline_day: int = Field(ge=1)
+    warn_days_before: int = Field(default=7, ge=0, le=365)
     stakes: NonEmptyStr
+    location_id: LocationId | None = None
     secrecy_fact_id: FactId | None = None   # 约定本身若是秘密，可见性按 Fact 处理
-    status: Literal["pending", "fulfilled", "broken", "expired"]
+    status: CommitmentStatus = "pending"
+    warned_pre_due: bool = False
+    created_day: int = Field(default=1, ge=1)
 
 class Thread(StrictModel):                  # 伏笔
     id: ThreadId
     title: NonEmptyStr
+    description: TrimmedStr | None = None
     planted_event_id: EventId
     hint_event_ids: list[EventId] = Field(default_factory=list)
     payoff_event_id: EventId | None = None
-    status: Literal["planted", "hinted", "paid_off", "dropped"]
+    arc_id: ArcId | None = None
+    secrecy_fact_id: FactId | None = None
+    status: ThreadStatus = "planted"
 ```
 
-- 场景开台时选择所属弧线；结算时生成弧线进度摘要。
-- 约定到期前 N 天和到期当天，快进的确定性阶段生成高优先级钩子；这同时完成 V1.6 `open_questions` 中"世界级倒计时"的遗留问题。
-- 结算复盘时，裁判可以提出"本场埋下 / 推进 / 回收了哪条伏笔"，作者审批后写入。
-- 作家室按卷 → 弧线组织章节；成文时可以选择"本章适合回收的伏笔"提示；跨章衔接复用 §8.3 的弧线摘要。
+- 关联 Schema 增量扩展（均带向后兼容默认值）：
+  - `Scene.arc_id: ArcId | None = None`（开台时绑定，支持 `CreateSceneRequest` 与 `ScenePatch` 调整）；
+  - `ChapterMeta.arc_id: ArcId | None = None`（作家室按弧线成书或所选场景均属同一弧线时自动记录）；
+  - `SummaryNode` 新增 `arc_id: ArcId | None = None`、`volume_id: VolumeId | None = None`；
+  - `ConflictHook` 新增 `related_commitment_id: CommitmentId | None = None`、`arc_id: ArcId | None = None`；
+  - `AftermathSummaryOutput` 与 `SettlePayload` 新增 `thread_suggestions: list[ThreadSuggestion]`（`action = plant | hint | payoff`）。
+
+### 12.2 业务流与隔离规则
+
+- **开台与结算弧线联动**：开台传入 `arc_id` 时，在同一事务将 `scene_id` 写入 `arc.scene_ids`（`planned` 自动推进为 `active`）。结算时若 `scene.arc_id` 非空，本场 `scene_summary` / `scene_beat` 事件自动携带 `arc_id`，并自动更新或生成该弧线的 `SummaryNode(scope="arc", arc_id=scene.arc_id)` 与对应 `summary` 事件、回写 `arc.summary_id`。
+- **世界级约定触发**：快进确定性阶段扫描全部 `pending` 约定：
+  - `end_day >= deadline_day`：生成 `priority=5` 的 `ConflictHook(kind="commitment_due", related_commitment_id=...)`；若 `end_day > deadline_day` 自动标为 `expired`，若 `end_day == deadline_day` 保持 `pending` 供开台履约。
+  - `deadline_day - warn_days_before <= end_day < deadline_day` 且 `not warned_pre_due`：生成 `priority=4` 的提前预警钩子并置 `warned_pre_due = True`。
+  - 绑定了 `secrecy_fact_id` 且非 `public` 的约定，细节仅写入 `suggested_hidden_truth`，不得写入公开 `initial_conflict`；无 `secrecy_fact_id` 的约定在写入时通过秘密安检。
+- **伏笔追踪与结算审批**：结算复盘（`aftermath_summary`）提示未完结伏笔并产出 `thread_suggestions`，经前端审批后调用接口落盘（`planted → hinted → paid_off / dropped`）。
+- **记忆召回补全**：`MemoryService.recall()` 第 ④ 路按 `scene.arc_id` 与所属卷补充 `arc` / `volume` 摘要，且必须通过观察者安检。
+- **按弧线成书与限知 POV 安检**：`WriterRenderRequest` 支持 `arc_id`（可省略 `scene_ids` 自动汇总该弧线全部已结算场景）、`payoff_thread_ids`（提示适合在本章回收的伏笔）与 `use_arc_summary`（引入弧线摘要衔接上下文）。当 POV 为具体角色时，系统对弧线摘要、跨章前文与每个选中回收的伏笔（含其 `secrecy_fact_id` 与标题/描述）执行观察者安检，未授权秘密一律 422 拦截。
+
+### 12.3 M23 REST API
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/api/narrative` | 获取全部卷/弧线、世界级约定与伏笔概览 |
+| POST / PATCH / DELETE | `/api/narrative/volumes`、`/volumes/{id}` | 卷 CRUD |
+| POST / PATCH / DELETE | `/api/narrative/volumes/{id}/arcs`、`/arcs/{arc_id}` | 弧线 CRUD 与场景绑定 |
+| POST | `/api/narrative/arcs/{arc_id}/summarize`、`/volumes/{id}/summarize` | 生成或刷新弧线 / 卷摘要 |
+| POST / PATCH / DELETE | `/api/narrative/commitments`、`/commitments/{id}` | 世界级约定 CRUD 与状态流转 |
+| POST / PATCH / DELETE | `/api/narrative/threads`、`/threads/{id}` | 伏笔 CRUD 与状态流转 |
+| POST | `/api/narrative/threads/apply-suggestion` | 采纳结算伏笔建议（埋设/推进/回收） |
 
 ---
 

@@ -224,13 +224,31 @@ class MemoryService:
                 return evt
         return None
 
-    def _character_summaries(self, character_id: str) -> list[SummaryNode]:
+    def _character_summaries(
+        self, character_id: str, scene: Scene | None = None
+    ) -> list[SummaryNode]:
         if self._repo is not None:
-            return self._repo.list_summaries(character_id)
+            result = list(self._repo.list_summaries(character_id))
+            if scene is not None and scene.arc_id is not None:
+                result.extend(self._repo.list_summaries_for_arc(scene.arc_id))
+                vol_id = self._repo.volume_for_arc(scene.arc_id)
+                if vol_id is not None:
+                    result.extend(self._repo.list_summaries_for_volume(vol_id))
+            return result
+        all_nodes = self._state.list_summaries()
+        arc_id = scene.arc_id if scene is not None else None
+        vol_id = None
+        if arc_id is not None:
+            for vol in self._state.load_volumes().volumes:
+                if any(a.id == arc_id for a in vol.arcs):
+                    vol_id = vol.id
+                    break
         return [
             node
-            for node in self._state.list_summaries()
+            for node in all_nodes
             if node.owner_character_id == character_id
+            or (arc_id is not None and node.arc_id == arc_id)
+            or (vol_id is not None and node.volume_id == vol_id)
         ]
 
     @staticmethod
@@ -270,13 +288,14 @@ class MemoryService:
         ② 实体触发召回（relevant 实体 -> 倒排索引 -> top 10）
         ③ 近期记忆（未被摘要覆盖的最近 6 条）
         """
-        summaries = self._character_summaries(character.id)
+        summaries = self._character_summaries(character.id, scene)
         opt_sig = tuple(
             (cid, opt.persona_id, opt.hidden_presence)
             for cid, opt in sorted(scene.participant_options.items())
         )
         cache_key = (
             scene.scene_id,
+            scene.arc_id,
             tuple(scene.participants),
             tuple(scene.exited_participants),
             scene.location,

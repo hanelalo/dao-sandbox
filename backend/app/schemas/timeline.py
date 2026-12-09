@@ -8,7 +8,9 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.schemas.common import (
+    ArcId,
     CharacterId,
+    CommitmentId,
     FactionId,
     HookId,
     ItemId,
@@ -41,6 +43,8 @@ class ConflictHook(StrictModel):
     suggested_hidden_truth: TrimmedStr | None = None
     related_item_id: ItemId | None = None
     related_faction_ids: list[FactionId] = Field(default_factory=list)
+    related_commitment_id: CommitmentId | None = None
+    arc_id: ArcId | None = None
     created_day: int = Field(ge=1)
 
 

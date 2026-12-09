@@ -31,6 +31,14 @@ from app.schemas.entities import (
 )
 from app.schemas.events import EventChunk, SummaryNode, WorldEvent
 from app.schemas.knowledge import Fact
+from app.schemas.narrative import (
+    Commitment,
+    CommitmentStatus,
+    Thread,
+    ThreadStatus,
+    Volume,
+    VolumeLibrary,
+)
 from app.schemas.proposals import Proposal, ProposalKind, ProposalStatus
 from app.schemas.scene import Scene
 from app.schemas.world import World
@@ -40,7 +48,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_CACHE_VERSION = 5
+_CACHE_VERSION = 6
 
 
 def _clause_split(text: str | None) -> tuple[str, ...]:
@@ -80,6 +88,9 @@ class WorldRepository:
         self._event_order: list[str] = []
         self._summaries: dict[str, SummaryNode] = {}
         self._proposals: dict[str, Proposal] = {}
+        self._volumes: VolumeLibrary = VolumeLibrary()
+        self._commitments: dict[str, Commitment] = {}
+        self._threads: dict[str, Thread] = {}
 
         # 多维派生索引
         self.characters_by_location: dict[str, set[str]] = {}
@@ -108,7 +119,14 @@ class WorldRepository:
         self.events_by_location: dict[str, set[str]] = {}
         self.events_by_day: dict[int, set[str]] = {}
         self.summaries_by_character: dict[str, set[str]] = {}
+        self.summaries_by_arc: dict[str, set[str]] = {}
+        self.summaries_by_volume: dict[str, set[str]] = {}
         self.proposals_by_status: dict[str, set[str]] = {}
+        self.arc_to_volume: dict[str, str] = {}
+        self.scenes_by_arc: dict[str, set[str]] = {}
+        self.commitments_by_status: dict[str, set[str]] = {}
+        self.threads_by_status: dict[str, set[str]] = {}
+        self.threads_by_arc: dict[str, set[str]] = {}
 
         # 场景秘密与内心缓存：避免每次推演重扫 1000 个场景。
         self._scene_secret_phrases: dict[str, tuple[str, ...]] = {}
@@ -158,6 +176,11 @@ class WorldRepository:
             self._proposals = {
                 prop.id: prop for prop in self._state.list_proposals()
             }
+            self._volumes = self._state.load_volumes()
+            self._commitments = {
+                cmt.id: cmt for cmt in self._state.list_commitments()
+            }
+            self._threads = {thr.id: thr for thr in self._state.list_threads()}
             self._revision = self._read_revision()
 
             self._rebuild_scene_secret_cache()
@@ -267,9 +290,27 @@ class WorldRepository:
             self.summaries_by_character = _decode_set_map(
                 payload["summaries_by_character"]
             )
+            self.summaries_by_arc = _decode_set_map(payload["summaries_by_arc"])
+            self.summaries_by_volume = _decode_set_map(
+                payload["summaries_by_volume"]
+            )
             self.proposals_by_status = _decode_set_map(
                 payload["proposals_by_status"]
             )
+            raw_arc_vol = payload["arc_to_volume"]
+            if not isinstance(raw_arc_vol, dict):
+                return False
+            self.arc_to_volume = {
+                str(k): str(v) for k, v in raw_arc_vol.items()
+            }
+            self.scenes_by_arc = _decode_set_map(payload["scenes_by_arc"])
+            self.commitments_by_status = _decode_set_map(
+                payload["commitments_by_status"]
+            )
+            self.threads_by_status = _decode_set_map(
+                payload["threads_by_status"]
+            )
+            self.threads_by_arc = _decode_set_map(payload["threads_by_arc"])
         except (KeyError, TypeError, ValueError):
             return False
         return True
@@ -325,9 +366,18 @@ class WorldRepository:
             "summaries_by_character": _encode_set_map(
                 self.summaries_by_character
             ),
+            "summaries_by_arc": _encode_set_map(self.summaries_by_arc),
+            "summaries_by_volume": _encode_set_map(self.summaries_by_volume),
             "proposals_by_status": _encode_set_map(
                 self.proposals_by_status
             ),
+            "arc_to_volume": dict(sorted(self.arc_to_volume.items())),
+            "scenes_by_arc": _encode_set_map(self.scenes_by_arc),
+            "commitments_by_status": _encode_set_map(
+                self.commitments_by_status
+            ),
+            "threads_by_status": _encode_set_map(self.threads_by_status),
+            "threads_by_arc": _encode_set_map(self.threads_by_arc),
         }
         try:
             self._state.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -366,6 +416,7 @@ class WorldRepository:
         self._rebuild_fact_indexes()
         self._rebuild_event_and_summary_indexes()
         self._rebuild_proposal_indexes()
+        self._rebuild_narrative_indexes()
 
         for loc in self._locations.values():
             self.location_children.setdefault(loc.parent_id, set()).add(loc.id)
@@ -416,6 +467,10 @@ class WorldRepository:
                 self.active_scene_ids.add(scene.scene_id)
             elif scene.status == "SUSPENDED":
                 self.suspended_scene_ids.add(scene.scene_id)
+            if scene.arc_id is not None:
+                self.scenes_by_arc.setdefault(scene.arc_id, set()).add(
+                    scene.scene_id
+                )
             for pid in scene.participants:
                 self.scenes_by_participant.setdefault(pid, set()).add(
                     scene.scene_id
@@ -461,6 +516,8 @@ class WorldRepository:
         self.events_by_location = {}
         self.events_by_day = {}
         self.summaries_by_character = {}
+        self.summaries_by_arc = {}
+        self.summaries_by_volume = {}
         for event_id in self._event_order:
             event = self._events[event_id]
             for pid in event.participant_ids:
@@ -490,6 +547,14 @@ class WorldRepository:
                 self.summaries_by_character.setdefault(
                     node.owner_character_id, set()
                 ).add(node.id)
+            if node.arc_id is not None:
+                self.summaries_by_arc.setdefault(node.arc_id, set()).add(
+                    node.id
+                )
+            if node.volume_id is not None:
+                self.summaries_by_volume.setdefault(node.volume_id, set()).add(
+                    node.id
+                )
 
     def _rebuild_proposal_indexes(self) -> None:
         self.proposals_by_status = {}
@@ -497,6 +562,29 @@ class WorldRepository:
             self.proposals_by_status.setdefault(proposal.status, set()).add(
                 proposal.id
             )
+
+    def _rebuild_narrative_indexes(self) -> None:
+        self.arc_to_volume = {}
+        self.scenes_by_arc = {}
+        self.commitments_by_status = {}
+        self.threads_by_status = {}
+        self.threads_by_arc = {}
+        for vol in self._volumes.volumes:
+            for arc in vol.arcs:
+                self.arc_to_volume[arc.id] = vol.id
+        for sc in self._scenes.values():
+            if sc.arc_id is not None:
+                self.scenes_by_arc.setdefault(sc.arc_id, set()).add(
+                    sc.scene_id
+                )
+        for cmt in self._commitments.values():
+            self.commitments_by_status.setdefault(cmt.status, set()).add(
+                cmt.id
+            )
+        for thr in self._threads.values():
+            self.threads_by_status.setdefault(thr.status, set()).add(thr.id)
+            if thr.arc_id is not None:
+                self.threads_by_arc.setdefault(thr.arc_id, set()).add(thr.id)
 
     def _register_name(self, name: str, entity_id: str) -> None:
         normalized = normalize_secret_text(name)
@@ -624,6 +712,24 @@ class WorldRepository:
             for proposal_id in writes.delete_proposal_ids:
                 self._proposals.pop(proposal_id, None)
 
+            narrative_touched = bool(
+                writes.volumes is not None
+                or writes.commitments
+                or writes.delete_commitment_ids
+                or writes.threads
+                or writes.delete_thread_ids
+            )
+            if writes.volumes is not None:
+                self._volumes = writes.volumes.model_copy(deep=True)
+            for cmt in writes.commitments:
+                self._commitments[cmt.id] = cmt.model_copy(deep=True)
+            for cmt_id in writes.delete_commitment_ids:
+                self._commitments.pop(cmt_id, None)
+            for thr in writes.threads:
+                self._threads[thr.id] = thr.model_copy(deep=True)
+            for thr_id in writes.delete_thread_ids:
+                self._threads.pop(thr_id, None)
+
             char_touched = bool(writes.characters or writes.delete_character_ids)
             for char in writes.characters:
                 self._characters[char.id] = char.model_copy(deep=True)
@@ -638,6 +744,10 @@ class WorldRepository:
                 copied = raw_scene.model_copy(deep=True)
                 old_scene = self._scenes.get(copied.scene_id)
                 if old_scene is not None:
+                    if old_scene.arc_id is not None:
+                        arc_bucket = self.scenes_by_arc.get(old_scene.arc_id)
+                        if arc_bucket is not None:
+                            arc_bucket.discard(copied.scene_id)
                     for pid in old_scene.participants:
                         bucket = self.scenes_by_participant.get(pid)
                         if bucket is not None:
@@ -646,6 +756,10 @@ class WorldRepository:
                             self.open_scene_by_participant.pop(pid, None)
                 self._scenes[copied.scene_id] = copied
                 self._index_scene_secrets(copied)
+                if copied.arc_id is not None:
+                    self.scenes_by_arc.setdefault(copied.arc_id, set()).add(
+                        copied.scene_id
+                    )
                 for pid in copied.participants:
                     self.scenes_by_participant.setdefault(pid, set()).add(
                         copied.scene_id
@@ -671,6 +785,8 @@ class WorldRepository:
                     self._rebuild_event_and_summary_indexes()
                 if proposals_touched:
                     self._rebuild_proposal_indexes()
+                if narrative_touched:
+                    self._rebuild_narrative_indexes()
             self._revision = self._read_revision()
             self._write_cache_best_effort()
 
@@ -753,6 +869,16 @@ class WorldRepository:
     ) -> tuple[dict[int, EventChunk], dict[str, SummaryNode]]:
         with self._lock:
             return dict(self._event_chunks), dict(self._summaries)
+
+    def snapshot_narrative(
+        self,
+    ) -> tuple[VolumeLibrary, dict[str, Commitment], dict[str, Thread]]:
+        with self._lock:
+            return (
+                self._volumes.model_copy(deep=True),
+                dict(self._commitments),
+                dict(self._threads),
+            )
 
     def get_world(self) -> World:
         with self._lock:
@@ -1102,6 +1228,102 @@ class WorldRepository:
                     item.id,
                 )
             )
+            return result
+
+    def get_volumes(self) -> VolumeLibrary:
+        with self._lock:
+            return self._volumes.model_copy(deep=True)
+
+    def list_volumes(self) -> list[Volume]:
+        with self._lock:
+            return [vol.model_copy(deep=True) for vol in self._volumes.volumes]
+
+    def volume_for_arc(self, arc_id: str) -> str | None:
+        with self._lock:
+            return self.arc_to_volume.get(arc_id)
+
+    def list_summaries_for_arc(self, arc_id: str) -> list[SummaryNode]:
+        with self._lock:
+            ids = sorted(self.summaries_by_arc.get(arc_id, ()))
+            return [
+                self._summaries[sid].model_copy(deep=True)
+                for sid in ids
+                if sid in self._summaries
+            ]
+
+    def list_summaries_for_volume(self, volume_id: str) -> list[SummaryNode]:
+        with self._lock:
+            ids = sorted(self.summaries_by_volume.get(volume_id, ()))
+            return [
+                self._summaries[sid].model_copy(deep=True)
+                for sid in ids
+                if sid in self._summaries
+            ]
+
+    def get_commitment(self, commitment_id: str) -> Commitment:
+        with self._lock:
+            cmt = self._commitments.get(commitment_id)
+            if cmt is None:
+                raise FileNotFoundError(f"世界级约定不存在：{commitment_id}")
+            return cmt.model_copy(deep=True)
+
+    def list_commitments(
+        self,
+        *,
+        status: CommitmentStatus | None = None,
+    ) -> list[Commitment]:
+        with self._lock:
+            if status is not None:
+                ids = self.commitments_by_status.get(status, set())
+                items = [
+                    self._commitments[cid]
+                    for cid in ids
+                    if cid in self._commitments
+                ]
+            else:
+                items = list(self._commitments.values())
+            result = [item.model_copy(deep=True) for item in items]
+            result.sort(key=lambda item: (item.deadline_day, item.id))
+            return result
+
+    def get_thread(self, thread_id: str) -> Thread:
+        with self._lock:
+            thr = self._threads.get(thread_id)
+            if thr is None:
+                raise FileNotFoundError(f"伏笔不存在：{thread_id}")
+            return thr.model_copy(deep=True)
+
+    def list_threads(
+        self,
+        *,
+        status: ThreadStatus | None = None,
+        arc_id: str | None = None,
+    ) -> list[Thread]:
+        with self._lock:
+            if status is not None:
+                ids = self.threads_by_status.get(status, set())
+                items = [
+                    self._threads[tid]
+                    for tid in ids
+                    if tid in self._threads
+                ]
+            elif arc_id is not None:
+                ids = self.threads_by_arc.get(arc_id, set())
+                items = [
+                    self._threads[tid]
+                    for tid in ids
+                    if tid in self._threads
+                ]
+            else:
+                items = list(self._threads.values())
+            result: list[Thread] = []
+            for item in items:
+                if arc_id is not None and item.arc_id != arc_id:
+                    continue
+                if status is not None and item.status != status:
+                    continue
+                result.append(item.model_copy(deep=True))
+            result.sort(key=lambda item: item.id)
             return result
 
     def character_last_active_day(self, character_id: str) -> int:

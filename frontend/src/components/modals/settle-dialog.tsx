@@ -142,6 +142,11 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
   const progressionEntries = Object.entries(
     settleData.progression_proposals,
   )
+  const threadSuggestions = settleData.thread_suggestions ?? []
+  const [threadSelected, setThreadSelected] = useState<Record<number, boolean>>(
+    () =>
+      Object.fromEntries(threadSuggestions.map((_, index) => [index, true])),
+  )
 
   const charName = (id: string) =>
     characters.find((item) => item.id === id)?.immutable_core.name ?? id
@@ -268,6 +273,24 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
             },
           ]
         : []),
+      ...threadSuggestions.flatMap((suggestion, idx) =>
+        threadSelected[idx]
+          ? [
+              {
+                label: `伏笔「${suggestion.title}」`,
+                run: () =>
+                  api.applyThreadSuggestion({
+                    scene_id: settleData.scene.scene_id,
+                    action: suggestion.action,
+                    thread_id: suggestion.thread_id ?? null,
+                    title: suggestion.title,
+                    reason: suggestion.reason,
+                    arc_id: settleData.scene.arc_id ?? null,
+                  }),
+              },
+            ]
+          : [],
+      ),
     ]
 
     setSaving(true)
@@ -365,6 +388,12 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
               破境建议
               <span className="ml-1 font-mono text-[9px] opacity-60">
                 {progressionEntries.length}
+              </span>
+            </TabsTrigger>
+            <TabsTrigger value="threads">
+              伏笔建议
+              <span className="ml-1 font-mono text-[9px] opacity-60">
+                {threadSuggestions.length}
               </span>
             </TabsTrigger>
             <TabsTrigger value="summary">复盘摘要</TabsTrigger>
@@ -716,6 +745,55 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                 </div>
               )
             })}
+          </TabsContent>
+
+          <TabsContent value="threads" className="space-y-2.5">
+            {threadSuggestions.length === 0 ? (
+              <EmptyProposal
+                icon={Sparkles}
+                title="本场暂无伏笔变动建议"
+                hint="你可在「叙事脉络」面板随时手动埋下、推进或回收伏笔。"
+              />
+            ) : (
+              threadSuggestions.map((item, idx) => (
+                <div
+                  key={`${item.action}-${item.thread_id ?? item.title}-${idx}`}
+                  className="flex items-start justify-between gap-3 rounded-sm border border-border/70 bg-white/[0.015] p-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="default" className="text-[10px]">
+                        {item.action === 'plant'
+                          ? '埋下新伏笔'
+                          : item.action === 'hint'
+                            ? '推进线索'
+                            : '回收伏笔'}
+                      </Badge>
+                      <span className="text-[12.5px] font-medium text-foreground/90">
+                        {item.title}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground/70">
+                      {item.reason}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-muted-foreground/60">
+                      批准
+                    </span>
+                    <Switch
+                      checked={threadSelected[idx] ?? false}
+                      onCheckedChange={(value) =>
+                        setThreadSelected((prev) => ({
+                          ...prev,
+                          [idx]: value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              ))
+            )}
           </TabsContent>
         </Tabs>
         </div>

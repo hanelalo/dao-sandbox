@@ -27,6 +27,9 @@ PERSONA_ID_RE = re.compile(r"^psn_[A-Za-z0-9_]+$")
 EVENT_ID_RE = re.compile(r"^evt_[A-Za-z0-9_]+$")
 SUMMARY_ID_RE = re.compile(r"^sum_[A-Za-z0-9_]+$")
 ARC_ID_RE = re.compile(r"^arc_[A-Za-z0-9_]+$")
+VOLUME_ID_RE = re.compile(r"^vol_[A-Za-z0-9_]+$")
+COMMITMENT_ID_RE = re.compile(r"^cmt_[A-Za-z0-9_]+$")
+THREAD_ID_RE = re.compile(r"^thr_[A-Za-z0-9_]+$")
 PROPOSAL_ID_RE = re.compile(r"^prop_[A-Za-z0-9_]+$")
 HOOK_ID_RE = re.compile(r"^hook_[A-Za-z0-9_]+$")
 ENTITY_ID_RE = re.compile(
@@ -116,6 +119,18 @@ SummaryId = Annotated[
 ArcId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, pattern=ARC_ID_RE.pattern),
+]
+VolumeId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=VOLUME_ID_RE.pattern),
+]
+CommitmentId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=COMMITMENT_ID_RE.pattern),
+]
+ThreadId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=THREAD_ID_RE.pattern),
 ]
 ProposalId = Annotated[
     str,

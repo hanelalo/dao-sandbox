@@ -21,8 +21,9 @@ from app.schemas.agent_io import (
 )
 from app.schemas.api import SettlePayload
 from app.schemas.character import Character, CognitiveCard, Relationship
-from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, WorldEvent
+from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, SummaryNode, WorldEvent
 from app.schemas.knowledge import FactRevealProposal
+from app.schemas.narrative import Thread, ThreadSuggestion, VolumeLibrary
 from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
 from app.schemas.world import World
@@ -174,6 +175,7 @@ class SettleService:
                     aftermath,
                     fact_reveal_proposals,
                     scene_beats,
+                    thread_suggestions,
                 ) = await self._aftermath(world, scene, characters)
                 self._validate_aftermath(world, scene, aftermath)
 
@@ -240,8 +242,32 @@ class SettleService:
                                 ),
                             }
                         )
+                    scene.status = "SETTLED"
+                    scene.end_day = max(
+                        latest_world.clock.current_day,
+                        scene.start_day or 1,
+                    )
+                    scene.override_rules = None
+                    scene.turn_snapshots = []
+                    scene.aftermath = aftermath
+                    arc_summary_pair = self._maybe_build_arc_summary(
+                        scene=scene,
+                        new_events=[scene_summary_event, *beat_events],
+                        current_day=latest_world.clock.current_day,
+                    )
+                    all_new_events = [
+                        scene_summary_event,
+                        *beat_events,
+                        *summary_events,
+                    ]
+                    all_summaries = list(new_summaries)
+                    updated_volumes: VolumeLibrary | None = None
+                    if arc_summary_pair is not None:
+                        arc_node, arc_event, updated_volumes = arc_summary_pair
+                        all_summaries.append(arc_node)
+                        all_new_events.append(arc_event)
                     event_chunks = self._memory.prepare_append_events(
-                        [scene_summary_event, *beat_events, *summary_events]
+                        all_new_events
                     )
                     queued_proposals = self._build_unified_proposals(
                         world=latest_world,
@@ -256,22 +282,15 @@ class SettleService:
                     # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
                     # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
                     # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
-                    scene.status = "SETTLED"
-                    scene.end_day = max(
-                        latest_world.clock.current_day,
-                        scene.start_day or 1,
-                    )
-                    scene.override_rules = None
-                    scene.turn_snapshots = []
-                    scene.aftermath = aftermath
                     # 角色复盘、事件库、提案与场景状态必须一起生效，避免半提交。
                     self._state.commit(
                         StateWrites(
                             characters=list(updated_characters.values()),
                             scene=scene,
                             event_chunks=event_chunks,
-                            summaries=new_summaries,
+                            summaries=all_summaries,
                             proposals=queued_proposals,
+                            volumes=updated_volumes,
                         )
                     )
                     self._memory.invalidate_scene_cache(scene_id)
@@ -293,6 +312,7 @@ class SettleService:
                     evolution_proposals=evolution_proposals,
                     progression_proposals=progression_proposals,
                     fact_reveal_proposals=fact_reveal_proposals,
+                    thread_suggestions=thread_suggestions,
                     usage=(
                         self._usage.summary_for(handle)
                         if self._usage is not None and handle is not None
@@ -655,8 +675,14 @@ class SettleService:
         world: World,
         scene: Scene,
         characters: Mapping[str, Character],
-    ) -> tuple[AftermathOutput, list[FactRevealProposal], list[str]]:
+    ) -> tuple[
+        AftermathOutput,
+        list[FactRevealProposal],
+        list[str],
+        list[ThreadSuggestion],
+    ]:
         summary_lore = self._lore.select_for_aftermath_summary(world, scene)
+        active_threads = self._active_threads_for_aftermath(scene)
         summary_prompt = self._context.render(
             "aftermath_summary.j2",
             tone=world.meta.tone,
@@ -667,6 +693,15 @@ class SettleService:
             initial_conflict=scene.initial_conflict,
             visible_history=self._context.format_referee_history(scene),
             lore_entries=summary_lore,
+            active_threads=[
+                {
+                    "id": thr.id,
+                    "title": thr.title,
+                    "status": thr.status,
+                    "description": thr.description or "",
+                }
+                for thr in active_threads
+            ],
             character_states={
                 character_id: {
                     "status": characters[character_id].status.model_dump(
@@ -792,6 +827,15 @@ class SettleService:
             for item in summary.fact_reveal_proposals
             if item.fact_id in valid_fact_ids
         ]
+        valid_thread_ids = {thr.id for thr in active_threads}
+        thread_suggestions: list[ThreadSuggestion] = []
+        for item in summary.thread_suggestions:
+            if item.action == "plant":
+                thread_suggestions.append(
+                    item.model_copy(update={"thread_id": None})
+                )
+            elif item.thread_id is not None and item.thread_id in valid_thread_ids:
+                thread_suggestions.append(item)
         return (
             AftermathOutput(
                 summary=summary.summary,
@@ -801,6 +845,7 @@ class SettleService:
             ),
             reveal_proposals,
             list(summary.scene_beats[:5]),
+            thread_suggestions,
         )
 
     def _validate_aftermath(
@@ -926,6 +971,7 @@ class SettleService:
             visible_to=summary_visible_to,
             fact_ids=fact_ids,
             source_scene_id=scene.scene_id,
+            arc_id=scene.arc_id,
         )
 
         # 关键节拍优先使用结算综述产出的 scene_beats（至多 5 条）；
@@ -977,10 +1023,122 @@ class SettleService:
                 visible_to=summary_visible_to,
                 fact_ids=fact_ids,
                 source_scene_id=scene.scene_id,
+                arc_id=scene.arc_id,
             )
             for text in beat_texts[:5]
         ]
         return summary_event, beat_events
+
+    def _active_threads_for_aftermath(self, scene: Scene) -> list[Thread]:
+        all_threads = (
+            self._repo.list_threads()
+            if self._repo is not None
+            else self._state.list_threads()
+        )
+        return [
+            thr
+            for thr in all_threads
+            if thr.status in {"planted", "hinted"}
+            and (thr.arc_id is None or thr.arc_id == scene.arc_id)
+        ]
+
+    def _maybe_build_arc_summary(
+        self,
+        *,
+        scene: Scene,
+        new_events: Sequence[WorldEvent],
+        current_day: int,
+    ) -> tuple[SummaryNode, WorldEvent, VolumeLibrary] | None:
+        if scene.arc_id is None:
+            return None
+        lib = (
+            self._repo.get_volumes()
+            if self._repo is not None
+            else self._state.load_volumes()
+        )
+        volumes = [vol.model_copy(deep=True) for vol in lib.volumes]
+        target_vol = None
+        target_arc = None
+        for vol in volumes:
+            for arc in vol.arcs:
+                if arc.id == scene.arc_id:
+                    target_vol = vol
+                    target_arc = arc
+                    break
+            if target_arc is not None:
+                break
+        if target_vol is None or target_arc is None:
+            return None
+
+        if scene.scene_id not in target_arc.scene_ids:
+            target_arc.scene_ids = [*target_arc.scene_ids, scene.scene_id]
+        arc_scenes: list[Scene] = []
+        for sid in target_arc.scene_ids:
+            if sid == scene.scene_id:
+                arc_scenes.append(scene)
+            else:
+                try:
+                    sc = (
+                        self._repo.get_scene(sid)
+                        if self._repo is not None
+                        else self._state.load_scene(sid)
+                    )
+                    arc_scenes.append(sc)
+                except FileNotFoundError:
+                    continue
+
+        existing_events = (
+            self._repo.list_events()
+            if self._repo is not None
+            else self._state.list_events()
+        )
+        arc_events = [
+            evt
+            for evt in [*existing_events, *new_events]
+            if evt.arc_id == target_arc.id
+            or (
+                evt.source_scene_id is not None
+                and evt.source_scene_id in target_arc.scene_ids
+            )
+        ]
+        snippets = [
+            f"{sc.location}："
+            f"{sc.aftermath.summary if sc.aftermath else sc.initial_conflict}"
+            for sc in arc_scenes[-5:]
+        ]
+        content = (
+            "；".join(snippets)[:400]
+            if snippets
+            else (target_arc.synopsis or f"弧线「{target_arc.title}」正在推进。")
+        )
+        day_start = min((evt.day for evt in arc_events), default=current_day)
+        day_end = max((evt.day for evt in arc_events), default=current_day)
+        summary_id = target_arc.summary_id or (
+            f"sum_{self._memory.new_event_id('arc')[4:]}"
+        )
+        event_id = self._memory.new_event_id("evt_arc_sum")
+        event = WorldEvent(
+            id=event_id,
+            day=max(current_day, day_end),
+            kind="summary",
+            summary=f"【弧线摘要·{target_arc.title}】{content}",
+            importance=4,
+            visible_to=None,
+            arc_id=target_arc.id,
+        )
+        node = SummaryNode(
+            id=summary_id,
+            scope="arc",
+            arc_id=target_arc.id,
+            volume_id=target_vol.id,
+            day_start=day_start,
+            day_end=max(day_start, day_end),
+            covered_event_ids=[evt.id for evt in arc_events],
+            content=content,
+            event_id=event_id,
+        )
+        target_arc.summary_id = summary_id
+        return node, event, VolumeLibrary(volumes=volumes)
 
     @staticmethod
     def _apply_reflections(

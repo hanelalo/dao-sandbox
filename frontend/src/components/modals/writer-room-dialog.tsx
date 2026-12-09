@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api, downloadBlob } from '@/lib/api'
@@ -83,8 +84,15 @@ export function WriterRoomDialog() {
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
   const scenes = useSandboxStore((state) => state.scenes)
   const characters = useSandboxStore((state) => state.characters)
+  const volumes = useSandboxStore((state) => state.volumes)
+  const threads = useSandboxStore((state) => state.threads)
 
   const [leftTab, setLeftTab] = useState<'compose' | 'library'>('compose')
+  const [selectedArcId, setSelectedArcId] = useState<string>('none')
+  const [selectedPayoffThreadIds, setSelectedPayoffThreadIds] = useState<
+    string[]
+  >([])
+  const [useArcSummary, setUseArcSummary] = useState(true)
   const [selectedSceneIds, setSelectedSceneIds] = useState<string[]>([])
   const [pov, setPov] = useState('omniscient')
   const [wordCount, setWordCount] = useState(1500)
@@ -190,6 +198,9 @@ export function WriterRoomDialog() {
       )
       .map((scene) => scene.scene_id)
     setSelectedSceneIds(settled)
+    setSelectedArcId('none')
+    setSelectedPayoffThreadIds([])
+    setUseArcSummary(true)
     setPov('omniscient')
     setWordCount(1500)
     setConfirmDeleteId(null)
@@ -234,6 +245,16 @@ export function WriterRoomDialog() {
         draftMarkdown !== activeChapter.markdown),
   )
 
+  const arcTitleById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const vol of volumes) {
+      for (const arc of vol.arcs) {
+        map.set(arc.id, `${vol.title} · ${arc.title}`)
+      }
+    }
+    return map
+  }, [volumes])
+
   const filteredChapters = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     if (!query) return chapters
@@ -241,9 +262,77 @@ export function WriterRoomDialog() {
       (item) =>
         item.title.toLowerCase().includes(query) ||
         item.chapter_id.toLowerCase().includes(query) ||
-        povBadgeLabel(item.pov_char_id).toLowerCase().includes(query),
+        povBadgeLabel(item.pov_char_id).toLowerCase().includes(query) ||
+        (item.arc_id && (arcTitleById.get(item.arc_id) ?? '').toLowerCase().includes(query)),
     )
-  }, [chapters, povBadgeLabel, searchQuery])
+  }, [arcTitleById, chapters, povBadgeLabel, searchQuery])
+
+  const groupedChapters = useMemo(() => {
+    if (volumes.length === 0) {
+      return [{ key: '__all', label: '', items: filteredChapters }]
+    }
+    const groups: Array<{ key: string; label: string; items: ChapterMeta[] }> = []
+    const assigned = new Set<string>()
+    for (const vol of volumes) {
+      for (const arc of vol.arcs) {
+        const items = filteredChapters.filter((c) => c.arc_id === arc.id)
+        if (items.length > 0) {
+          groups.push({
+            key: arc.id,
+            label: `${vol.title} › ${arc.title}`,
+            items,
+          })
+          for (const item of items) assigned.add(item.chapter_id)
+        }
+      }
+    }
+    const ungrouped = filteredChapters.filter(
+      (c) => !assigned.has(c.chapter_id),
+    )
+    if (ungrouped.length > 0) {
+      groups.push({
+        key: '__ungrouped',
+        label: '未归属弧线章节',
+        items: ungrouped,
+      })
+    }
+    return groups
+  }, [filteredChapters, volumes])
+
+  const openThreads = useMemo(
+    () =>
+      threads.filter(
+        (thr) =>
+          (thr.status === 'planted' || thr.status === 'hinted') &&
+          (selectedArcId === 'none' ||
+            !thr.arc_id ||
+            thr.arc_id === selectedArcId),
+      ),
+    [selectedArcId, threads],
+  )
+
+  const handleArcChange = (nextArcId: string) => {
+    setSelectedArcId(nextArcId)
+    if (nextArcId === 'none') return
+    const targetArc = volumes
+      .flatMap((v) => v.arcs)
+      .find((a) => a.id === nextArcId)
+    if (!targetArc) return
+    const arcSettled = targetArc.scene_ids.filter((sid) =>
+      settledScenes.some((sc) => sc.scene_id === sid),
+    )
+    if (arcSettled.length > 0) {
+      setSelectedSceneIds(arcSettled)
+    }
+  }
+
+  const togglePayoffThread = (threadId: string) => {
+    setSelectedPayoffThreadIds((prev) =>
+      prev.includes(threadId)
+        ? prev.filter((id) => id !== threadId)
+        : [...prev, threadId],
+    )
+  }
 
   const toggleScene = (sceneId: string) => {
     setSelectedSceneIds((current) =>
@@ -296,6 +385,9 @@ export function WriterRoomDialog() {
       await streamWriterRender(
         {
           scene_ids: selectedSceneIds,
+          arc_id: selectedArcId !== 'none' ? selectedArcId : null,
+          payoff_thread_ids: selectedPayoffThreadIds,
+          use_arc_summary: useArcSummary,
           pov_char_id: pov,
           word_count: wordCount,
           style_instruction: styleInstruction.trim() || null,
@@ -536,6 +628,41 @@ export function WriterRoomDialog() {
                 className="mt-0 flex min-h-0 flex-1 flex-col"
               >
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                  {volumes.some((v) => v.arcs.length > 0) ? (
+                    <div className="space-y-1.5">
+                      <Label>按故事弧线成书（可选）</Label>
+                      <Select
+                        value={selectedArcId}
+                        onValueChange={handleArcChange}
+                        disabled={rendering}
+                      >
+                        <SelectTrigger className="h-8 text-[11px]">
+                          <SelectValue placeholder="自由选择场景" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">自由选择场景</SelectItem>
+                          {volumes.flatMap((vol) =>
+                            vol.arcs.map((arc) => (
+                              <SelectItem key={arc.id} value={arc.id}>
+                                {vol.title} › {arc.title}（{arc.scene_ids.length}场）
+                              </SelectItem>
+                            )),
+                          )}
+                        </SelectContent>
+                      </Select>
+                      {selectedArcId !== 'none' ? (
+                        <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground/70">
+                          <span>注入该弧线阶段摘要</span>
+                          <Switch
+                            checked={useArcSummary}
+                            onCheckedChange={setUseArcSummary}
+                            disabled={rendering}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <div>
                     <div className="mb-2 flex items-center justify-between">
                       <Label>选择场景</Label>
@@ -736,6 +863,50 @@ export function WriterRoomDialog() {
                       自动截取上一章末尾 600 字；若限知 POV 检测到秘密或他人内心会被安全拦截。
                     </p>
                   </div>
+
+                  {openThreads.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <Label>可提示 / 回收伏笔（{selectedPayoffThreadIds.length}）</Label>
+                      <div className="max-h-28 space-y-1 overflow-y-auto rounded-sm border border-border/60 p-1.5">
+                        {openThreads.map((thr) => {
+                          const checked = selectedPayoffThreadIds.includes(
+                            thr.id,
+                          )
+                          return (
+                            <button
+                              key={thr.id}
+                              type="button"
+                              disabled={rendering}
+                              onClick={() => togglePayoffThread(thr.id)}
+                              className={cn(
+                                'flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-[10.5px] transition-colors',
+                                checked
+                                  ? 'bg-gold/10 text-gold'
+                                  : 'text-muted-foreground hover:bg-white/[0.03]',
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'flex size-3 shrink-0 items-center justify-center rounded-[2px] border',
+                                  checked
+                                    ? 'border-gold bg-gold text-ink-900'
+                                    : 'border-border',
+                                )}
+                              >
+                                {checked ? <Check className="size-2" /> : null}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate">
+                                {thr.title}
+                              </span>
+                              <span className="text-[9px] opacity-60">
+                                {thr.status}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="border-t border-border/60 p-3">
@@ -834,111 +1005,130 @@ export function WriterRoomDialog() {
                         : '没有匹配的章节。'}
                     </p>
                   ) : (
-                    filteredChapters.map((item) => {
-                      const isActive =
-                        activeChapter?.chapter_id === item.chapter_id
-                      const checked = exportSelectedIds.includes(
-                        item.chapter_id,
-                      )
-                      const confirmingDelete =
-                        confirmDeleteId === item.chapter_id
-                      return (
-                        <div
-                          key={item.chapter_id}
-                          className={cn(
-                            'rounded-sm border p-2.5 transition-colors',
-                            isActive
-                              ? 'border-gold/45 bg-gold/[0.06]'
-                              : 'border-border/60 hover:border-border',
-                          )}
-                        >
-                          <div className="flex items-start gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleExportSelection(item.chapter_id)
-                              }
-                              title="勾选导出合集"
-                              className={cn(
-                                'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-[2px] border',
-                                checked
-                                  ? 'border-gold bg-gold text-ink-900'
-                                  : 'border-border hover:border-gold/50',
-                              )}
-                            >
-                              {checked ? <Check className="size-2.5" /> : null}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleSelectChapter(item.chapter_id)
-                              }
-                              className="min-w-0 flex-1 text-left"
-                            >
-                              <div className="truncate text-[12px] font-medium text-foreground/90">
-                                {item.title}
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9.5px] text-muted-foreground/55">
-                                <Badge
-                                  variant="outline"
-                                  className="px-1 py-0 text-[8.5px]"
-                                >
-                                  {povBadgeLabel(item.pov_char_id)}
-                                </Badge>
-                                <span className="font-mono">
-                                  {item.word_count} 字
-                                </span>
-                                <span>· {formatDate(item.updated_at)}</span>
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={rendering || saving || deletingId !== null}
-                              onClick={() =>
-                                setConfirmDeleteId(
-                                  confirmingDelete ? null : item.chapter_id,
-                                )
-                              }
-                              title="删除章节"
-                              className="rounded p-1 text-muted-foreground/45 hover:text-crimson disabled:opacity-40"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          </div>
-
-                          {confirmingDelete ? (
-                            <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-2 text-[10px]">
-                              <span className="text-crimson">
-                                确认删除此章？
-                              </span>
-                              <div className="flex gap-1.5">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 px-2 text-[10px]"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                >
-                                  取消
-                                </Button>
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  className="h-6 px-2 text-[10px]"
-                                  disabled={deletingId === item.chapter_id}
-                                  onClick={() =>
-                                    void handleDeleteChapter(item.chapter_id)
-                                  }
-                                >
-                                  {deletingId === item.chapter_id
-                                    ? '删除中'
-                                    : '确认删除'}
-                                </Button>
-                              </div>
+                    <div className="space-y-3">
+                      {groupedChapters.map((group) => (
+                        <div key={group.key} className="space-y-1.5">
+                          {group.label ? (
+                            <div className="px-1 text-[10px] font-medium tracking-wide text-gold/75">
+                              {group.label}（{group.items.length}）
                             </div>
                           ) : null}
+                          {group.items.map((item) => {
+                            const isActive =
+                              activeChapter?.chapter_id === item.chapter_id
+                            const checked = exportSelectedIds.includes(
+                              item.chapter_id,
+                            )
+                            const confirmingDelete =
+                              confirmDeleteId === item.chapter_id
+                            return (
+                              <div
+                                key={item.chapter_id}
+                                className={cn(
+                                  'rounded-sm border p-2.5 transition-colors',
+                                  isActive
+                                    ? 'border-gold/45 bg-gold/[0.06]'
+                                    : 'border-border/60 hover:border-border',
+                                )}
+                              >
+                                <div className="flex items-start gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toggleExportSelection(item.chapter_id)
+                                    }
+                                    title="勾选导出合集"
+                                    className={cn(
+                                      'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-[2px] border',
+                                      checked
+                                        ? 'border-gold bg-gold text-ink-900'
+                                        : 'border-border hover:border-gold/50',
+                                    )}
+                                  >
+                                    {checked ? <Check className="size-2.5" /> : null}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSelectChapter(item.chapter_id)
+                                    }
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <div className="truncate text-[12px] font-medium text-foreground/90">
+                                      {item.title}
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9.5px] text-muted-foreground/55">
+                                      <Badge
+                                        variant="outline"
+                                        className="px-1 py-0 text-[8.5px]"
+                                      >
+                                        {povBadgeLabel(item.pov_char_id)}
+                                      </Badge>
+                                      {item.arc_id && arcTitleById.has(item.arc_id) ? (
+                                        <Badge
+                                          variant="secondary"
+                                          className="max-w-[140px] truncate px-1 py-0 text-[8.5px]"
+                                        >
+                                          {arcTitleById.get(item.arc_id)}
+                                        </Badge>
+                                      ) : null}
+                                      <span className="font-mono">
+                                        {item.word_count} 字
+                                      </span>
+                                      <span>· {formatDate(item.updated_at)}</span>
+                                    </div>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={rendering || saving || deletingId !== null}
+                                    onClick={() =>
+                                      setConfirmDeleteId(
+                                        confirmingDelete ? null : item.chapter_id,
+                                      )
+                                    }
+                                    title="删除章节"
+                                    className="rounded p-1 text-muted-foreground/45 hover:text-crimson disabled:opacity-40"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </button>
+                                </div>
+
+                                {confirmingDelete ? (
+                                  <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-2 text-[10px]">
+                                    <span className="text-crimson">
+                                      确认删除此章？
+                                    </span>
+                                    <div className="flex gap-1.5">
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-2 text-[10px]"
+                                        onClick={() => setConfirmDeleteId(null)}
+                                      >
+                                        取消
+                                      </Button>
+                                      <Button
+                                        variant="destructive"
+                                        size="sm"
+                                        className="h-6 px-2 text-[10px]"
+                                        disabled={deletingId === item.chapter_id}
+                                        onClick={() =>
+                                          void handleDeleteChapter(item.chapter_id)
+                                        }
+                                      >
+                                        {deletingId === item.chapter_id
+                                          ? '删除中'
+                                          : '确认删除'}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </div>
+                            )
+                          })}
                         </div>
-                      )
-                    })
+                      ))}
+                    </div>
                   )}
                 </div>
               </TabsContent>

@@ -40,6 +40,7 @@ from app.schemas.character import Character, CharacterVisual
 from app.schemas.common import (
     CHAPTER_ID_RE,
     CHARACTER_ID_RE,
+    COMMITMENT_ID_RE,
     FACT_ID_RE,
     FACTION_ID_RE,
     ITEM_ID_RE,
@@ -49,12 +50,14 @@ from app.schemas.common import (
     SCENE_ID_RE,
     SUMMARY_ID_RE,
     TEMPLATE_ID_RE,
+    THREAD_ID_RE,
 )
 from app.schemas.entities import Faction, Item, Location, PowerSystem
 from app.schemas.events import EventChunk, SummaryNode, WorldEvent
 from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
+from app.schemas.narrative import Commitment, Thread, VolumeLibrary
 from app.schemas.preset import ScenePresetLibrary
 from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
@@ -163,6 +166,11 @@ class StateWrites:
     delete_summary_ids: Sequence[str] = ()
     proposals: Sequence[Proposal] = ()
     delete_proposal_ids: Sequence[str] = ()
+    volumes: VolumeLibrary | None = None
+    commitments: Sequence[Commitment] = ()
+    delete_commitment_ids: Sequence[str] = ()
+    threads: Sequence[Thread] = ()
+    delete_thread_ids: Sequence[str] = ()
     scene: Scene | None = None
     scenes: Sequence[Scene] = ()
     scene_presets: ScenePresetLibrary | None = None
@@ -201,6 +209,9 @@ class StateManager:
         self.events_dir = self.data_dir / "events"
         self.summaries_dir = self.data_dir / "summaries"
         self.proposals_dir = self.data_dir / "proposals"
+        self.narrative_dir = self.data_dir / "narrative"
+        self.commitments_dir = self.narrative_dir / "commitments"
+        self.threads_dir = self.narrative_dir / "threads"
         self.cache_dir = self.data_dir / ".cache"
         self.assets_dir = self.data_dir / "assets"
         self.avatars_dir = self.assets_dir / "avatars"
@@ -291,6 +302,18 @@ class StateManager:
     def proposal_path(self, proposal_id: str) -> Path:
         self._require_proposal_id(proposal_id)
         return self.proposals_dir / f"{proposal_id}.json"
+
+    @property
+    def volumes_path(self) -> Path:
+        return self.narrative_dir / "volumes.json"
+
+    def commitment_path(self, commitment_id: str) -> Path:
+        self._require_commitment_id(commitment_id)
+        return self.commitments_dir / f"{commitment_id}.json"
+
+    def thread_path(self, thread_id: str) -> Path:
+        self._require_thread_id(thread_id)
+        return self.threads_dir / f"{thread_id}.json"
 
     @property
     def chapter_index_path(self) -> Path:
@@ -463,6 +486,51 @@ class StateManager:
                 for path in sorted(self.proposals_dir.glob("prop_*.json"))
             ]
 
+    def load_volumes(self) -> VolumeLibrary:
+        with self._commit_lock:
+            if not self.volumes_path.is_file():
+                return VolumeLibrary()
+            try:
+                return VolumeLibrary.model_validate(
+                    self._read_json(self.volumes_path)
+                )
+            except ValidationError as exc:
+                raise StateError(
+                    f"卷/弧线存档校验失败：{self.volumes_path}\n{exc}"
+                ) from exc
+
+    def load_commitment(self, commitment_id: str) -> Commitment:
+        with self._commit_lock:
+            path = self.commitment_path(commitment_id)
+            if not path.exists():
+                raise FileNotFoundError(f"世界级约定不存在：{path}")
+            return self._load_commitment_file(path)
+
+    def list_commitments(self) -> list[Commitment]:
+        with self._commit_lock:
+            if not self.commitments_dir.is_dir():
+                return []
+            return [
+                self._load_commitment_file(path)
+                for path in sorted(self.commitments_dir.glob("cmt_*.json"))
+            ]
+
+    def load_thread(self, thread_id: str) -> Thread:
+        with self._commit_lock:
+            path = self.thread_path(thread_id)
+            if not path.exists():
+                raise FileNotFoundError(f"伏笔档案不存在：{path}")
+            return self._load_thread_file(path)
+
+    def list_threads(self) -> list[Thread]:
+        with self._commit_lock:
+            if not self.threads_dir.is_dir():
+                return []
+            return [
+                self._load_thread_file(path)
+                for path in sorted(self.threads_dir.glob("thr_*.json"))
+            ]
+
     # -------------------------------------------------------------- 目录 / 清单
     def ensure_dirs(self) -> None:
         """创建 V1.5 运行时目录（不创建事务目录，避免空目录残留）。"""
@@ -475,6 +543,9 @@ class StateManager:
             self.events_dir,
             self.summaries_dir,
             self.proposals_dir,
+            self.narrative_dir,
+            self.commitments_dir,
+            self.threads_dir,
             self.snapshots_dir,
             self.prompts_dir,
             self.prompt_history_dir,
@@ -1104,6 +1175,24 @@ class StateManager:
                 "json",
                 proposal.model_dump(mode="json"),
             )
+        if writes.volumes is not None:
+            add(
+                self.volumes_path,
+                "json",
+                writes.volumes.model_dump(mode="json"),
+            )
+        for commitment in writes.commitments:
+            add(
+                self.commitment_path(commitment.id),
+                "json",
+                commitment.model_dump(mode="json"),
+            )
+        for thread in writes.threads:
+            add(
+                self.thread_path(thread.id),
+                "json",
+                thread.model_dump(mode="json"),
+            )
         if writes.scene is not None:
             add(
                 self.scene_path(writes.scene.scene_id),
@@ -1160,6 +1249,10 @@ class StateManager:
             add_delete(self.summary_path(summary_id))
         for proposal_id in writes.delete_proposal_ids:
             add_delete(self.proposal_path(proposal_id))
+        for commitment_id in writes.delete_commitment_ids:
+            add_delete(self.commitment_path(commitment_id))
+        for thread_id in writes.delete_thread_ids:
+            add_delete(self.thread_path(thread_id))
         for chapter_id in writes.delete_chapter_ids:
             add_delete(self.chapter_path(chapter_id))
         for raw_relative in writes.delete_relative_paths:
@@ -1205,6 +1298,11 @@ class StateManager:
             or writes.delete_summary_ids
             or writes.proposals
             or writes.delete_proposal_ids
+            or writes.volumes is not None
+            or writes.commitments
+            or writes.delete_commitment_ids
+            or writes.threads
+            or writes.delete_thread_ids
             or writes.delete_character_ids
             or any(
                 c.location_id is not None
@@ -1239,6 +1337,9 @@ class StateManager:
             event_chunks, summaries = (
                 self._repository.snapshot_events_and_summaries()
             )
+            volumes_lib, commitments, threads = (
+                self._repository.snapshot_narrative()
+            )
         else:
             power_system = self.load_power_system()
             locations = {loc.id: loc for loc in self.list_locations()}
@@ -1251,6 +1352,20 @@ class StateManager:
                 chunk.chunk_index: chunk for chunk in self.list_event_chunks()
             }
             summaries = {node.id: node for node in self.list_summaries()}
+            volumes_lib = self.load_volumes()
+            commitments = {c.id: c for c in self.list_commitments()}
+            threads = {t.id: t for t in self.list_threads()}
+
+        if writes.volumes is not None:
+            volumes_lib = writes.volumes
+        for cmt in writes.commitments:
+            commitments[cmt.id] = cmt
+        for cmt_id in writes.delete_commitment_ids:
+            commitments.pop(cmt_id, None)
+        for thr in writes.threads:
+            threads[thr.id] = thr
+        for thr_id in writes.delete_thread_ids:
+            threads.pop(thr_id, None)
 
         if writes.power_system is not None:
             power_system = writes.power_system
@@ -1583,6 +1698,101 @@ class StateManager:
                 raise StateError(
                     f"提案 {proposal.id} 的 source_scene_id 不存在："
                     f"{proposal.source_scene_id}"
+                )
+
+        # 9. 叙事层引用完整性（卷/弧线、世界级约定、伏笔）
+        vol_map = {vol.id: vol for vol in volumes_lib.volumes}
+        arc_map = {
+            arc.id: arc
+            for vol in volumes_lib.volumes
+            for arc in vol.arcs
+        }
+        if writes.volumes is not None:
+            for vol in volumes_lib.volumes:
+                if vol.summary_id is not None and vol.summary_id not in summaries:
+                    raise StateError(
+                        f"卷 {vol.id} 的 summary_id 不存在：{vol.summary_id}"
+                    )
+                for arc in vol.arcs:
+                    if arc.summary_id is not None and arc.summary_id not in summaries:
+                        raise StateError(
+                            f"弧线 {arc.id} 的 summary_id 不存在：{arc.summary_id}"
+                        )
+                    for sid in arc.scene_ids:
+                        if sid not in scenes:
+                            raise StateError(
+                                f"弧线 {arc.id} 引用了不存在的场景：{sid}"
+                            )
+
+        for sc in scenes_to_check:
+            if sc.arc_id is not None and sc.arc_id not in arc_map:
+                raise StateError(f"场景 {sc.scene_id} 的 arc_id 不存在：{sc.arc_id}")
+
+        for summary in summaries_to_check:
+            if summary.arc_id is not None and summary.arc_id not in arc_map:
+                raise StateError(
+                    f"摘要 {summary.id} 的 arc_id 不存在：{summary.arc_id}"
+                )
+            if (
+                summary.volume_id is not None
+                and summary.volume_id not in vol_map
+            ):
+                raise StateError(
+                    f"摘要 {summary.id} 的 volume_id 不存在：{summary.volume_id}"
+                )
+
+        commitments_to_check = (
+            commitments.values()
+            if (
+                writes.delete_character_ids
+                or writes.delete_faction_ids
+                or writes.delete_location_ids
+                or writes.delete_fact_ids
+            )
+            else writes.commitments
+        )
+        for cmt in commitments_to_check:
+            for pid in cmt.party_ids:
+                if pid not in characters and pid not in factions:
+                    raise StateError(
+                        f"约定 {cmt.id} 的 party_ids 引用了不存在的实体：{pid}"
+                    )
+            if cmt.location_id is not None and cmt.location_id not in locations:
+                raise StateError(
+                    f"约定 {cmt.id} 的 location_id 不存在：{cmt.location_id}"
+                )
+            if (
+                cmt.secrecy_fact_id is not None
+                and cmt.secrecy_fact_id not in facts
+            ):
+                raise StateError(
+                    f"约定 {cmt.id} 的 secrecy_fact_id 不存在：{cmt.secrecy_fact_id}"
+                )
+
+        threads_to_check = (
+            threads.values()
+            if (writes.volumes is not None or writes.delete_fact_ids)
+            else writes.threads
+        )
+        for thr in threads_to_check:
+            if thr.planted_event_id not in event_ids:
+                raise StateError(
+                    f"伏笔 {thr.id} 的 planted_event_id 不存在：{thr.planted_event_id}"
+                )
+            for eid in thr.hint_event_ids:
+                if eid not in event_ids:
+                    raise StateError(
+                        f"伏笔 {thr.id} 的 hint_event_ids 引用了不存在的事件：{eid}"
+                    )
+            if thr.payoff_event_id is not None and thr.payoff_event_id not in event_ids:
+                raise StateError(
+                    f"伏笔 {thr.id} 的 payoff_event_id 不存在：{thr.payoff_event_id}"
+                )
+            if thr.arc_id is not None and thr.arc_id not in arc_map:
+                raise StateError(f"伏笔 {thr.id} 的 arc_id 不存在：{thr.arc_id}")
+            if thr.secrecy_fact_id is not None and thr.secrecy_fact_id not in facts:
+                raise StateError(
+                    f"伏笔 {thr.id} 的 secrecy_fact_id 不存在：{thr.secrecy_fact_id}"
                 )
 
     def _ensure_immutable_cores(
@@ -1936,6 +2146,7 @@ class StateManager:
             self.timeline_path,
             self.lorebook_path,
             self.scene_presets_path,
+            self.volumes_path,
         ):
             if path.is_file():
                 paths.append(path)
@@ -1949,6 +2160,8 @@ class StateManager:
             (self.events_dir, "chunk_*.json"),
             (self.summaries_dir, "sum_*.json"),
             (self.proposals_dir, "prop_*.json"),
+            (self.commitments_dir, "cmt_*.json"),
+            (self.threads_dir, "thr_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
@@ -2042,6 +2255,28 @@ class StateManager:
             and parts[0] == "assets"
             and parts[1] == "avatars"
             and AVATAR_FILE_RE.fullmatch(parts[2])
+        ):
+            return text
+        if (
+            len(parts) == 2
+            and parts[0] == "narrative"
+            and parts[1] == "volumes.json"
+        ):
+            return text
+        if (
+            len(parts) == 3
+            and parts[0] == "narrative"
+            and parts[1] == "commitments"
+            and parts[2].endswith(".json")
+            and COMMITMENT_ID_RE.fullmatch(parts[2][:-5])
+        ):
+            return text
+        if (
+            len(parts) == 3
+            and parts[0] == "narrative"
+            and parts[1] == "threads"
+            and parts[2].endswith(".json")
+            and THREAD_ID_RE.fullmatch(parts[2][:-5])
         ):
             return text
         raise StateError(f"不允许的故事文件路径：{text}")
@@ -2329,6 +2564,7 @@ class StateManager:
             self.timeline_path,
             self.lorebook_path,
             self.scene_presets_path,
+            self.volumes_path,
         ):
             if path.is_file():
                 sources.append(path)
@@ -2342,6 +2578,8 @@ class StateManager:
             (self.events_dir, "chunk_*.json"),
             (self.summaries_dir, "sum_*.json"),
             (self.proposals_dir, "prop_*.json"),
+            (self.commitments_dir, "cmt_*.json"),
+            (self.threads_dir, "thr_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
@@ -2456,6 +2694,28 @@ class StateManager:
                 f"提案 ID 与文件名不一致：{path.name} 声明为 {proposal.id!r}"
             )
         return proposal
+
+    def _load_commitment_file(self, path: Path) -> Commitment:
+        try:
+            commitment = Commitment.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"世界级约定存档校验失败：{path}\n{exc}") from exc
+        if commitment.id != path.stem:
+            raise StateError(
+                f"约定 ID 与文件名不一致：{path.name} 声明为 {commitment.id!r}"
+            )
+        return commitment
+
+    def _load_thread_file(self, path: Path) -> Thread:
+        try:
+            thread = Thread.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"伏笔存档校验失败：{path}\n{exc}") from exc
+        if thread.id != path.stem:
+            raise StateError(
+                f"伏笔 ID 与文件名不一致：{path.name} 声明为 {thread.id!r}"
+            )
+        return thread
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
@@ -2581,3 +2841,13 @@ class StateManager:
     def _require_proposal_id(proposal_id: str) -> None:
         if not PROPOSAL_ID_RE.fullmatch(proposal_id):
             raise ValueError(f"非法提案 ID：{proposal_id!r}")
+
+    @staticmethod
+    def _require_commitment_id(commitment_id: str) -> None:
+        if not COMMITMENT_ID_RE.fullmatch(commitment_id):
+            raise ValueError(f"非法约定 ID：{commitment_id!r}")
+
+    @staticmethod
+    def _require_thread_id(thread_id: str) -> None:
+        if not THREAD_ID_RE.fullmatch(thread_id):
+            raise ValueError(f"非法伏笔 ID：{thread_id!r}")

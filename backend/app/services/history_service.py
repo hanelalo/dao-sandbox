@@ -39,6 +39,7 @@ from app.schemas.history import (
 from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
+from app.schemas.narrative import Commitment, Thread, VolumeLibrary
 from app.schemas.preset import ScenePresetLibrary
 from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
@@ -736,6 +737,16 @@ class HistoryService:
                     proposal = Proposal.model_validate_json(payload)
                     if proposal.id != Path(path).stem:
                         raise ValueError("提案 ID 与文件名不一致")
+                elif path == "narrative/volumes.json":
+                    VolumeLibrary.model_validate_json(payload)
+                elif path.startswith("narrative/commitments/"):
+                    cmt = Commitment.model_validate_json(payload)
+                    if cmt.id != Path(path).stem:
+                        raise ValueError("约定 ID 与文件名不一致")
+                elif path.startswith("narrative/threads/"):
+                    thr = Thread.model_validate_json(payload)
+                    if thr.id != Path(path).stem:
+                        raise ValueError("伏笔 ID 与文件名不一致")
                 elif path.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(path).stem:

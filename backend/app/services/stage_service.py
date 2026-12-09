@@ -35,6 +35,7 @@ from app.schemas.character import Character
 from app.schemas.entities import Item
 from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, WorldEvent
 from app.schemas.knowledge import Acquaintance, Fact
+from app.schemas.narrative import VolumeLibrary
 from app.schemas.rules import FateDiceRoll
 from app.schemas.scene import (
     MAX_TURN_SNAPSHOTS,
@@ -228,12 +229,16 @@ class StageService:
             scene,
             participants_map,
         )
+        updated_volumes = self._attach_scene_to_arc(
+            scene.scene_id, scene.arc_id
+        )
         self._state.commit(
             StateWrites(
                 scene=scene,
                 characters=updated_acqs,
                 facts=[truth_fact] if truth_fact is not None else (),
                 delete_fact_ids=delete_fact_ids,
+                volumes=updated_volumes,
             )
         )
         if self._history is not None:
@@ -395,6 +400,10 @@ class StageService:
             updated.participants = next_participants
             updated.exited_participants = next_exited
 
+        if patch.clear_arc_id:
+            updated.arc_id = None
+        elif patch.arc_id is not None:
+            updated.arc_id = patch.arc_id
         if patch.location is not None:
             updated.location = patch.location
         if patch.clear_override_rules:
@@ -496,6 +505,11 @@ class StageService:
             updated,
             participants_map,
         )
+        updated_volumes = self._sync_scene_arc_membership(
+            updated.scene_id,
+            old_arc_id=scene.arc_id,
+            new_arc_id=updated.arc_id,
+        )
         if self._history is not None:
             self._history.ensure_repo()
         self._state.commit(
@@ -504,6 +518,7 @@ class StageService:
                 characters=updated_acqs,
                 facts=[truth_fact] if truth_fact is not None else (),
                 delete_fact_ids=delete_fact_ids,
+                volumes=updated_volumes,
             )
         )
         self._memory.invalidate_scene_cache(updated.scene_id)
@@ -2469,3 +2484,53 @@ class StageService:
         if not scene.events:
             return 1
         return max(event.turn for event in scene.events) + 1
+
+    def _load_volumes(self) -> VolumeLibrary:
+        if self._repo is not None:
+            return self._repo.get_volumes()
+        return self._state.load_volumes()
+
+    def _attach_scene_to_arc(
+        self, scene_id: str, arc_id: str | None
+    ) -> VolumeLibrary | None:
+        if arc_id is None:
+            return None
+        return self._sync_scene_arc_membership(
+            scene_id, old_arc_id=None, new_arc_id=arc_id
+        )
+
+    def _sync_scene_arc_membership(
+        self,
+        scene_id: str,
+        *,
+        old_arc_id: str | None,
+        new_arc_id: str | None,
+    ) -> VolumeLibrary | None:
+        if old_arc_id is None and new_arc_id is None:
+            return None
+        lib = self._load_volumes()
+        volumes = [vol.model_copy(deep=True) for vol in lib.volumes]
+        found_new = new_arc_id is None
+        changed = False
+        for vol in volumes:
+            for arc in vol.arcs:
+                if (
+                    arc.id == old_arc_id
+                    and old_arc_id != new_arc_id
+                    and scene_id in arc.scene_ids
+                ):
+                    arc.scene_ids = [
+                        sid for sid in arc.scene_ids if sid != scene_id
+                    ]
+                    changed = True
+                if arc.id == new_arc_id:
+                    found_new = True
+                    if scene_id not in arc.scene_ids:
+                        arc.scene_ids = [*arc.scene_ids, scene_id]
+                        changed = True
+                    if arc.status == "planned":
+                        arc.status = "active"
+                        changed = True
+        if not found_new:
+            raise InvalidOperationError(f"所属弧线不存在：{new_arc_id}")
+        return VolumeLibrary(volumes=volumes) if changed else None

@@ -28,6 +28,7 @@ from app.schemas.character import (
 )
 from app.schemas.common import (
     CHARACTER_ID_RE,
+    ArcId,
     ChapterId,
     CharacterId,
     ClockId,
@@ -37,6 +38,7 @@ from app.schemas.common import (
     PovId,
     SceneId,
     StrictModel,
+    ThreadId,
     TrimmedStr,
 )
 from app.schemas.entities import Faction, Item, Location, PowerSystem
@@ -49,6 +51,7 @@ from app.schemas.knowledge import (
     Persona,
 )
 from app.schemas.lore import Lorebook
+from app.schemas.narrative import Commitment, Thread, ThreadSuggestion, Volume
 from app.schemas.preset import ScenePreset
 from app.schemas.proposals import Proposal
 from app.schemas.rules import RuleProposal
@@ -98,6 +101,9 @@ class WorldOverview(StrictModel):
     items: list[Item] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list)
     proposals: list[Proposal] = Field(default_factory=list)
+    volumes: list[Volume] = Field(default_factory=list)
+    commitments: list[Commitment] = Field(default_factory=list)
+    threads: list[Thread] = Field(default_factory=list)
     migration_notes: list[str] = Field(default_factory=list)
 
 
@@ -347,6 +353,7 @@ class CharacterPatch(StrictModel):
 class CreateSceneRequest(StrictModel):
     scene_id: SceneId | None = None
     mode: SceneMode = "DUNGEON"
+    arc_id: ArcId | None = None
     location: NonEmptyStr
     location_id: LocationId | None = None
     participants: list[CharacterId] = Field(min_length=1)
@@ -380,6 +387,7 @@ class CreateSceneRequest(StrictModel):
         return Scene(
             scene_id=scene_id,
             mode=self.mode,
+            arc_id=self.arc_id,
             start_day=start_day,
             location=self.location,
             location_id=self.location_id,
@@ -411,6 +419,8 @@ class RegenerateTurnRequest(StrictModel):
 class ScenePatch(StrictModel):
     """ACTIVE 场景动态改局补丁（ADR-V16-02）。"""
 
+    arc_id: ArcId | None = None
+    clear_arc_id: bool = False
     location: NonEmptyStr | None = None
     location_id: LocationId | None = None
     override_rules: TrimmedStr | None = None
@@ -486,11 +496,22 @@ class TimeskipRequest(StrictModel):
 
 
 class WriterRenderRequest(StrictModel):
-    scene_ids: list[SceneId] = Field(min_length=1)
+    scene_ids: list[SceneId] = Field(default_factory=list)
+    arc_id: ArcId | None = None
+    payoff_thread_ids: list[ThreadId] = Field(default_factory=list)
+    use_arc_summary: bool = True
     pov_char_id: PovId
     word_count: int = Field(default=1500, ge=200, le=20000)
     style_instruction: TrimmedStr | None = Field(default=None, max_length=500)
     previous_chapter_id: ChapterId | None = None
+
+    @model_validator(mode="after")
+    def _validate_target_scope(self) -> WriterRenderRequest:
+        if not self.scene_ids and self.arc_id is None:
+            raise ValueError("scene_ids 与 arc_id 至少需要提供一项")
+        if len(self.payoff_thread_ids) != len(set(self.payoff_thread_ids)):
+            raise ValueError("payoff_thread_ids 中存在重复伏笔 ID")
+        return self
 
 
 class NextTurnPayload(StrictModel):
@@ -527,6 +548,7 @@ class SettlePayload(StrictModel):
     fact_reveal_proposals: list[FactRevealProposal] = Field(
         default_factory=list
     )
+    thread_suggestions: list[ThreadSuggestion] = Field(default_factory=list)
     usage: UsageSummary | None = None
 
 
