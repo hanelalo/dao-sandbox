@@ -402,6 +402,74 @@ class PromptService:
             ],
             "participant_ids": ["char_sample", "char_other"],
             "mode": "DUNGEON",
+            "known_locations": [
+                SimpleNamespace(
+                    id="loc_sample",
+                    name="云岚山门",
+                    kind="site",
+                    danger_level=2,
+                )
+            ],
+            "known_factions": [
+                SimpleNamespace(id="fac_sample", name="云岚宗")
+            ],
+            "factions_batch": [
+                SimpleNamespace(
+                    id="fac_sample",
+                    name="云岚宗",
+                    description="帝国名门大宗",
+                    hq_location_id="loc_sample",
+                    hq_location_name="云岚山门",
+                    size_level=4,
+                    top_realm_name="斗王",
+                    relations={},
+                    agenda=None,
+                    major_members=[],
+                    minor_members=[],
+                )
+            ],
+            "faction_summaries": [
+                SimpleNamespace(
+                    faction_id="fac_sample",
+                    faction_name="云岚宗",
+                    summary="宗门戒备森严，加紧搜寻异宝下落。",
+                )
+            ],
+            "known_items": [
+                SimpleNamespace(
+                    id="item_sample",
+                    name="青莲地心火",
+                    kind="flame",
+                    unique=True,
+                    holder_character_id=None,
+                    location_id="loc_sample",
+                )
+            ],
+            "characters_batch": [
+                SimpleNamespace(
+                    id="char_sample",
+                    name="示样角色",
+                    tier_level="protagonist",
+                    location_id="loc_sample",
+                    location_name="云岚山门",
+                    hp="健康",
+                    debuffs=[],
+                    tier_label="斗师·三星",
+                    exp_progress=60,
+                    bottleneck_locked=False,
+                    bottleneck_requirement="感悟",
+                    core_obsession="洗刷耻辱",
+                    identity="黑岩城散修",
+                    temperament="隐忍果决",
+                    current_goal="暗中打探消息",
+                    faction_names=[],
+                    held_items=[],
+                    agenda=None,
+                    recent_memories=["曾与强者交手"],
+                    known_facts=[],
+                    nearby_minors=[],
+                )
+            ],
         }
         if name == "aftermath_rumors.j2":
             context["public_rumors"] = rumor_objects

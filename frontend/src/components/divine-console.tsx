@@ -76,6 +76,7 @@ export function DivineConsole({
   const isUndoing = useSandboxStore((state) => state.isUndoing)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const openTimeskipDialog = useSandboxStore((state) => state.openTimeskipDialog)
   const useFateDice = useSandboxStore((state) => state.useFateDice)
   const setUseFateDice = useSandboxStore((state) => state.setUseFateDice)
   const pendingInject = useSandboxStore((state) => state.pendingInject)
@@ -188,11 +189,11 @@ export function DivineConsole({
               天道操作台 · 宏观
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/55">
-              推进时间，让所有角色并发生活。当前第{' '}
+              推进时间，按 LOD 分级推演镜头外世界。当前第{' '}
               <span className="font-mono text-gold/80">
                 {world?.clock.current_day ?? '—'}
               </span>{' '}
-              天 · 快进将自动累加经验并在瓶颈处锁定。
+              天 · 每次快进前可预览调用预算与降级名单。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +201,7 @@ export function DivineConsole({
               variant="default"
               size="sm"
               disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
-              onClick={() => void runTimeskip(7)}
+              onClick={() => openTimeskipDialog(7)}
             >
               <FastForward className="size-3.5" />
               推进 7 天
@@ -209,7 +210,7 @@ export function DivineConsole({
               variant="default"
               size="sm"
               disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
-              onClick={() => void runTimeskip(30)}
+              onClick={() => openTimeskipDialog(30)}
             >
               <FastForward className="size-3.5" />
               推进 30 天
@@ -229,7 +230,7 @@ export function DivineConsole({
                 onClick={() => {
                   const days = Number.parseInt(customDays, 10)
                   if (!Number.isFinite(days) || days < 1 || days > 365) return
-                  void runTimeskip(days)
+                  openTimeskipDialog(days)
                 }}
               >
                 {isTimeskipping ? (
@@ -239,12 +240,22 @@ export function DivineConsole({
                 )}
                 自定义
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
+                onClick={() => void runTimeskip(7)}
+                title="兼容 V1 逐人简报快进（不启用势力模拟）"
+                className="text-[10.5px] text-muted-foreground/70"
+              >
+                经典 +7d
+              </Button>
             </div>
           </div>
         </div>
         {isTimeskipping ? (
           <p className="mx-auto mt-2 max-w-5xl text-[10px] tracking-wide text-gold/50">
-            正在并发推演全体角色的日常与前程，请稍候……
+            正在执行分级世界模拟与观察者安检，请稍候……
           </p>
         ) : null}
       </footer>

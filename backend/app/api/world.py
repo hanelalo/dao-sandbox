@@ -21,6 +21,7 @@ from app.schemas.events import WorldRulesSummaryDraftResponse
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
 from app.schemas.preset import ScenePresetLibrary
+from app.schemas.sim import WorldSimTimeskipRequest
 from app.schemas.timeline import Timeline
 from app.schemas.world import World
 from app.services.errors import InvalidOperationError, OperationConflictError
@@ -92,6 +93,7 @@ async def get_world(services: ServicesDep) -> WorldOverview:
         factions = services.repo.list_factions()
         items = services.repo.list_items()
         facts = services.repo.list_facts()
+        proposals = services.repo.list_proposals()
         migration_notes = (
             services.state.load_manifest().migration_notes
             if services.state.manifest_path.is_file()
@@ -109,6 +111,7 @@ async def get_world(services: ServicesDep) -> WorldOverview:
         factions=factions,
         items=items,
         facts=facts,
+        proposals=proposals,
         migration_notes=migration_notes,
     )
 
@@ -286,6 +289,8 @@ async def reset_world(
             locations=services.repo.list_locations(),
             factions=services.repo.list_factions(),
             items=services.repo.list_items(),
+            facts=services.repo.list_facts(),
+            proposals=services.repo.list_proposals(),
             migration_notes=[],
         )
 
@@ -295,6 +300,23 @@ async def timeskip(
     request: TimeskipRequest,
     services: ServicesDep,
 ) -> TimeskipPayload:
+    if request.mode == "sim":
+        sim_result = await services.world_sim.timeskip(
+            WorldSimTimeskipRequest(
+                days=request.days,
+                include_character_ids=request.include_character_ids,
+                exclude_character_ids=request.exclude_character_ids,
+                max_calls=request.max_calls,
+            )
+        )
+        return TimeskipPayload(
+            timeline_entry=sim_result.timeline_entry,
+            world=sim_result.world,
+            characters=sim_result.characters,
+            scenes=sim_result.scenes,
+            triggered_clocks=[],
+            usage=sim_result.usage,
+        )
     return await services.daily.timeskip(request.days)
 
 

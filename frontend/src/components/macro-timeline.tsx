@@ -1,10 +1,13 @@
 import {
   ArrowUpRight,
   CalendarDays,
+  Flame,
   Hourglass,
+  Inbox,
   Plus,
   ScrollText,
   Sparkles,
+  Swords,
 } from 'lucide-react'
 import { CharacterAvatar } from '@/components/character-avatar'
 import { OnboardingGuide } from '@/components/onboarding-guide'
@@ -14,7 +17,7 @@ import { Progress } from '@/components/ui/progress'
 import { formatDate, formatUsageBrief } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
-import type { DailyBrief, TimelineEntry } from '@/types/api'
+import type { ConflictHook, DailyBrief, TimelineEntry } from '@/types/api'
 
 interface MacroTimelineProps {
   onQuickTimeskip: (days: number) => void
@@ -23,9 +26,25 @@ interface MacroTimelineProps {
 export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
   const timeline = useSandboxStore((state) => state.timeline)
   const characters = useSandboxStore((state) => state.characters)
+  const proposals = useSandboxStore((state) => state.proposals)
+  const setProposalsOpen = useSandboxStore((state) => state.setProposalsOpen)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
   const world = useSandboxStore((state) => state.world)
   const timeskipUsage = useSandboxStore((state) => state.timeskipUsage)
+
+  const pendingProposals = proposals.filter((p) => p.status === 'pending').length
+
+  const openFromHook = (hook: ConflictHook) => {
+    openCreateScene({
+      participants: hook.participant_ids,
+      location: hook.location_name,
+      location_id: hook.location_id ?? null,
+      mode: 'DUNGEON',
+      initial_conflict: hook.initial_conflict,
+      hidden_truth: hook.suggested_hidden_truth ?? '',
+      reason: `由第 ${hook.created_day} 天冲突钩子「${hook.title}」一键开台`,
+    })
+  }
 
   const pullIntoStage = (entry: TimelineEntry, brief: DailyBrief) => {
     const character = characters.find((item) => item.id === brief.character_id)
@@ -76,6 +95,25 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         <OnboardingGuide onQuickTimeskip={onQuickTimeskip} />
+        {pendingProposals > 0 ? (
+          <div className="mx-auto mb-5 flex max-w-4xl items-center justify-between gap-3 rounded-sm border border-gold/35 bg-gold/[0.06] px-4 py-2.5">
+            <div className="flex items-center gap-2 text-[12px] text-foreground/90">
+              <Inbox className="size-4 text-gold" />
+              当前有{' '}
+              <span className="font-mono font-semibold text-gold">
+                {pendingProposals}
+              </span>{' '}
+              条高影响天道提案（死亡 / 易主 / 破境 / 势力 / 公开化）等待审批
+            </div>
+            <Button
+              variant="gold"
+              size="sm"
+              onClick={() => setProposalsOpen(true)}
+            >
+              前往提案队列
+            </Button>
+          </div>
+        ) : null}
         {timeline.length === 0 ? (
           <div className="mx-auto flex max-w-xl flex-col items-center justify-center py-20 text-center">
             <div className="relative flex size-20 items-center justify-center">
@@ -120,6 +158,11 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                       <Badge variant="secondary" className="normal-case tracking-normal">
                         +{entry.days_elapsed}d
                       </Badge>
+                      {entry.sim_stats ? (
+                        <Badge variant="jade" className="font-mono text-[9.5px] normal-case">
+                          模拟 {entry.sim_stats.actual_calls}/{entry.sim_stats.budget_max_calls} 次
+                        </Badge>
+                      ) : null}
                       <span className="text-[10px] text-muted-foreground/50">
                         {entry.time_desc}
                       </span>
@@ -127,6 +170,70 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                         {formatDate(entry.created_at)}
                       </span>
                     </div>
+
+                    {entry.faction_updates && entry.faction_updates.length > 0 ? (
+                      <div className="mt-3 space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+                        <div className="text-[9.5px] uppercase tracking-[0.2em] text-gold/75">
+                          势力意志动向（L2）
+                        </div>
+                        <div className="grid gap-1.5 md:grid-cols-2">
+                          {entry.faction_updates.map((fu) => (
+                            <div
+                              key={fu.faction_id}
+                              className="text-[11px] leading-relaxed text-muted-foreground/85"
+                            >
+                              <span className="font-medium text-foreground/90">
+                                【{fu.faction_name}】
+                              </span>
+                              {fu.summary}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {entry.conflict_hooks && entry.conflict_hooks.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[9.5px] uppercase tracking-[0.2em] text-[hsl(var(--cinnabar-bright))]">
+                          <Swords className="size-3" />
+                          冲突钩子 · 可一键预填开台
+                        </div>
+                        <div className="grid gap-2 md:grid-cols-2">
+                          {entry.conflict_hooks.map((hook) => (
+                            <div
+                              key={hook.id}
+                              className="rounded-sm border border-cinnabar/35 bg-cinnabar/[0.05] p-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[12px] font-medium text-foreground/90">
+                                  {hook.title}
+                                </span>
+                                <Badge variant="cinnabar" className="text-[9px]">
+                                  P{hook.priority}
+                                </Badge>
+                              </div>
+                              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/80">
+                                {hook.initial_conflict}
+                              </p>
+                              <div className="mt-2 flex items-center justify-between">
+                                <span className="text-[10px] text-muted-foreground/55">
+                                  {hook.location_name} · {hook.participant_ids.length} 人
+                                </span>
+                                <Button
+                                  variant="gold"
+                                  size="sm"
+                                  className="h-6 px-2 text-[10.5px]"
+                                  onClick={() => openFromHook(hook)}
+                                >
+                                  <Flame className="size-3" />
+                                  一键开台
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="mt-3 grid gap-2 md:grid-cols-2">
                       {entry.briefs.map((brief) => {

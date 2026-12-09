@@ -23,6 +23,7 @@ from app.schemas.api import SettlePayload
 from app.schemas.character import Character, CognitiveCard, Relationship
 from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, WorldEvent
 from app.schemas.knowledge import FactRevealProposal
+from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
 from app.schemas.world import World
 from app.services.errors import InvalidOperationError
@@ -208,6 +209,15 @@ class SettleService:
                 event_chunks = self._memory.prepare_append_events(
                     [scene_summary_event, *beat_events, *summary_events]
                 )
+                queued_proposals = self._build_unified_proposals(
+                    world=world,
+                    scene=scene,
+                    characters=updated_characters,
+                    scene_summary_event_id=scene_summary_event.id,
+                    evolution_proposals=evolution_proposals,
+                    progression_proposals=progression_proposals,
+                    fact_reveal_proposals=fact_reveal_proposals,
+                )
 
                 # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
                 # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
@@ -216,13 +226,14 @@ class SettleService:
                 scene.override_rules = None
                 scene.turn_snapshots = []
                 scene.aftermath = aftermath
-                # 角色复盘、事件库与场景状态必须一起生效，避免半提交。
+                # 角色复盘、事件库、提案与场景状态必须一起生效，避免半提交。
                 self._state.commit(
                     StateWrites(
                         characters=list(updated_characters.values()),
                         scene=scene,
                         event_chunks=event_chunks,
                         summaries=new_summaries,
+                        proposals=queued_proposals,
                     )
                 )
                 self._memory.invalidate_scene_cache(scene_id)
@@ -255,6 +266,81 @@ class SettleService:
                     await self._usage.finish_operation(handle)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _build_unified_proposals(
+        *,
+        world: World,
+        scene: Scene,
+        characters: Mapping[str, Character],
+        scene_summary_event_id: str,
+        evolution_proposals: Mapping[str, EvolutionProposal],
+        progression_proposals: Mapping[str, ProgressionProposal],
+        fact_reveal_proposals: Sequence[FactRevealProposal],
+    ) -> list[Proposal]:
+        import uuid
+
+        result: list[Proposal] = []
+        day = world.clock.current_day
+        for cid, evo in evolution_proposals.items():
+            name = characters[cid].immutable_core.name
+            result.append(
+                Proposal(
+                    id=f"prop_{uuid.uuid4().hex[:8]}",
+                    kind="evolution",
+                    title=f"{name}质变蜕变建议",
+                    summary=f"{name}拟蜕变为「{evo.identity}」",
+                    reason=evo.reason,
+                    payload={
+                        "character_id": cid,
+                        "evolving_profile": evo.to_evolving_profile().model_dump(
+                            mode="json"
+                        ),
+                    },
+                    source="settle",
+                    source_event_id=scene_summary_event_id,
+                    source_scene_id=scene.scene_id,
+                    created_day=day,
+                )
+            )
+        for cid, prog in progression_proposals.items():
+            name = characters[cid].immutable_core.name
+            result.append(
+                Proposal(
+                    id=f"prop_{uuid.uuid4().hex[:8]}",
+                    kind="breakthrough",
+                    title=f"{name}破境解锁建议",
+                    summary=f"{name}本场满足瓶颈解锁条件（当前：{prog.current.tier}）",
+                    reason=prog.reason,
+                    payload={
+                        "character_id": cid,
+                        "current": prog.current.model_dump(mode="json"),
+                        "proposed": prog.proposed.model_dump(mode="json"),
+                    },
+                    source="settle",
+                    source_event_id=scene_summary_event_id,
+                    source_scene_id=scene.scene_id,
+                    created_day=day,
+                )
+            )
+        for reveal in fact_reveal_proposals:
+            if reveal.character_ids:
+                continue
+            result.append(
+                Proposal(
+                    id=f"prop_{uuid.uuid4().hex[:8]}",
+                    kind="publicize_fact",
+                    title=f"事实公开化建议：{reveal.fact_id}",
+                    summary=reveal.reason,
+                    reason=reveal.reason,
+                    payload={"fact_id": reveal.fact_id},
+                    source="settle",
+                    source_event_id=scene_summary_event_id,
+                    source_scene_id=scene.scene_id,
+                    created_day=day,
+                )
+            )
+        return result
+
     @staticmethod
     def _evolution_ids(
         alive_ids: Sequence[str],

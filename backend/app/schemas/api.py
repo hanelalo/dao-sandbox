@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from app.schemas.agenda import Agenda
 from app.schemas.agent_io import (
     AftermathOutput,
     EvolutionProposal,
@@ -49,6 +50,7 @@ from app.schemas.knowledge import (
 )
 from app.schemas.lore import Lorebook
 from app.schemas.preset import ScenePreset
+from app.schemas.proposals import Proposal
 from app.schemas.rules import RuleProposal
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
 from app.schemas.timeline import Timeline, TimelineEntry
@@ -95,6 +97,7 @@ class WorldOverview(StrictModel):
     factions: list[Faction] = Field(default_factory=list)
     items: list[Item] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list)
+    proposals: list[Proposal] = Field(default_factory=list)
     migration_notes: list[str] = Field(default_factory=list)
 
 
@@ -140,6 +143,7 @@ class CreateCharacterRequest(StrictModel):
         default_factory=list,
         max_length=MAX_CORE_COMMITMENTS,
     )
+    agenda: Agenda | None = None
 
     @model_validator(mode="after")
     def _validate_relationship_keys(self) -> CreateCharacterRequest:
@@ -182,6 +186,7 @@ class CreateCharacterRequest(StrictModel):
             acquaintances=self.acquaintances,
             memories=self.memories,
             core_commitments=self.core_commitments,
+            agenda=self.agenda,
         )
 
 
@@ -247,14 +252,24 @@ class CharacterPatch(StrictModel):
         default=None,
         max_length=MAX_CORE_COMMITMENTS,
     )
+    agenda: Agenda | None = None
+    clear_agenda: bool = False
 
     def apply(self, character: Character) -> Character:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
         updates.pop("visual", None)
+        clear_agenda = bool(updates.pop("clear_agenda", False))
         removals = updates.pop("relationship_removals", [])
         acq_removals = updates.pop("acquaintance_removals", [])
         base = character.model_dump(mode="python")
+        # agenda 整块替换（避免 current_plan 被深合并残留或类型错乱）。
+        agenda_explicit = "agenda" in self.model_fields_set
+        updates.pop("agenda", None)
         merged = _deep_merge(base, updates) if updates else base
+        if clear_agenda or (agenda_explicit and self.agenda is None):
+            merged["agenda"] = None
+        elif agenda_explicit and self.agenda is not None:
+            merged["agenda"] = self.agenda.model_dump(mode="python")
         if "location_id" in self.model_fields_set and self.location_id is None:
             merged["location_id"] = None
         if "progression" in self.model_fields_set and self.progression is not None:
@@ -458,6 +473,10 @@ class SettleRequest(StrictModel):
 
 class TimeskipRequest(StrictModel):
     days: int = Field(default=30, ge=1, le=365)
+    mode: Literal["legacy", "sim"] = "legacy"
+    include_character_ids: list[CharacterId] = Field(default_factory=list)
+    exclude_character_ids: list[CharacterId] = Field(default_factory=list)
+    max_calls: int | None = Field(default=None, ge=1, le=200)
 
 
 class WriterRenderRequest(StrictModel):

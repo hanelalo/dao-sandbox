@@ -1,0 +1,101 @@
+你是天道推演中的角色议程推演器（天道视角）。世界刚刚经历了 {{ days }} 天的时光流转（第 {{ start_day }} 天 → 第 {{ end_day }} 天，{{ end_time_desc }}）。
+世界基调：{{ tone }}
+底层规则：{{ world_rules }}
+
+【当前公开传闻】
+{% for rumor in public_rumors %}
+- {{ rumor }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【势力宏观动向参考】
+{% for fu in faction_summaries %}
+- {{ fu.faction_name }}：{{ fu.summary }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【可用地点 ID】
+{% for loc in known_locations %}
+- {{ loc.id }}：{{ loc.name }}
+{% else %}
+- 暂无
+{% endfor %}
+
+【关键物品参考】
+{% for item in known_items %}
+- {{ item.id }}：{{ item.name }}（{{ item.kind }}{% if item.unique %}，唯一{% endif %}，{% if item.holder_character_id %}持有者 {{ item.holder_character_id }}{% elif item.location_id %}位于 {{ item.location_id }}{% else %}无主{% endif %}）
+{% else %}
+- 暂无
+{% endfor %}
+
+{% if lore_entries is defined and lore_entries %}
+【相关世界设定】
+{% for entry in lore_entries %}
+- 【{{ entry.title }}】{{ entry.content }}
+{% endfor %}
+{% endif %}
+
+【本批待推演角色（L1，共 {{ characters_batch | length }} 人）】
+{% for char in characters_batch %}
+=== {{ char.name }}（{{ char.id }}｜{{ char.tier_level }}）===
+- 所在地：{{ char.location_name }}（{{ char.location_id or "未实体化" }}）
+- 状态：{{ char.hp }}{% if char.debuffs %}（{{ char.debuffs | join('、') }}）{% endif %}
+- 修为：{{ char.tier_label }}（经验 {{ char.exp_progress }}/100，瓶颈{% if char.bottleneck_locked %}已锁定：{{ char.bottleneck_requirement }}{% else %}未锁{% endif %}）
+- 内核执念：{{ char.core_obsession }}；表层身份：{{ char.identity }}（{{ char.temperament }}）
+- 当前主观目标：{{ char.current_goal }}
+- 所属势力：{% if char.faction_names %}{{ char.faction_names | join('、') }}{% else %}无{% endif %}
+- 当前持有关键物品：{% if char.held_items %}{{ char.held_items | join('、') }}{% else %}无{% endif %}
+- 天道议程：{% if char.agenda %}{{ char.agenda | json_pretty }}{% else %}暂无{% endif %}
+- 该角色已知的记忆摘要：{% if char.recent_memories %}{{ char.recent_memories | join('；') }}{% else %}暂无{% endif %}
+- 该角色已知的受限事实：{% if char.known_facts %}{{ char.known_facts | join('；') }}{% else %}无{% endif %}
+- 同地可顺带描述的 minor 角色（L3）：{% if char.nearby_minors %}{% for m in char.nearby_minors %}{{ m.name }}({{ m.id }}){% if not loop.last %}、{% endif %}{% endfor %}{% else %}无{% endif %}
+{% endfor %}
+
+请按角色各自输出这 {{ days }} 天内的议程推进结果。
+极其重要的隔离与规则红线：
+1. **绝对禁止交叉泄密**：每个角色字段（`brief`、`memory_note`、`updated_goal`、`minor_character_notes`）**绝不能写入该角色自己不知道的他人秘密、受限事实、他人真实身份/真名、或他人议程**！
+2. **高影响变动只能进 `proposals`**：死亡（`death`）、关键物品易主/获取（`item_transfer`）、破境（`breakthrough`）、秘密公开化（`publicize_fact`）、角色质变蜕变（`evolution`）**只能写入 `proposals`** 等待天道审批，不得在 `brief` 中宣称已不可逆完成。
+3. 只使用上面提供的真实 ID；若某角色有意争夺某件关键物品，将其 ID 写入 `target_item_id`（仅限上述物品 ID，否则填 null）。
+4. `location_intent_id` 必须使用真实存在的 `loc_*` ID 或 null；若角色处于赶路途中或刚立下移动意图，更新 `updated_agenda`。
+
+只输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
+{
+  "results": [
+    {
+      "character_id": "char_xxx",
+      "brief": "1~2句概括该角色这几天的行动与日常（严格限知该角色视角）",
+      "memory_note": "给该角色写入事件库的简短主观记忆（可选，无则 null）",
+      "updated_goal": "推进后的当前主观目标（可选）",
+      "updated_agenda": {
+        "long_term_goal": "长期议程目标",
+        "current_plan": [
+          {"description": "步骤", "status": "pending|in_progress|done|failed|abandoned"}
+        ],
+        "location_intent_id": "loc_xxx 或 null",
+        "travel_days_progress": 0
+      },
+      "target_item_id": "item_xxx 或 null",
+      "minor_character_notes": {"char_minor_id": "同地次要角色的附带动态"},
+      "proposals": [
+        {
+          "kind": "death|item_transfer|breakthrough|publicize_fact|evolution",
+          "title": "提案标题",
+          "summary": "提案摘要",
+          "reason": "触发理由",
+          "target_character_id": "char_xxx",
+          "item_id": null,
+          "from_character_id": null,
+          "to_character_id": null,
+          "to_location_id": null,
+          "target_realm_id": null,
+          "target_stage_index": null,
+          "new_tier": null,
+          "fact_id": null,
+          "evolving_profile": null
+        }
+      ]
+    }
+  ]
+}

@@ -3,15 +3,69 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import Field, model_validator
 
 from app.schemas.common import (
     CharacterId,
+    FactionId,
+    HookId,
+    ItemId,
+    LocationId,
     NonEmptyStr,
     StrictModel,
     TimelineId,
+    TrimmedStr,
 )
+
+ConflictHookKind = Literal[
+    "co_location",
+    "unique_item_contest",
+    "hostile_factions",
+    "commitment_due",
+]
+
+
+class ConflictHook(StrictModel):
+    """确定性冲突检测产出的可一键预填开台钩子。"""
+
+    id: HookId
+    kind: ConflictHookKind
+    priority: int = Field(default=3, ge=1, le=5)
+    title: NonEmptyStr
+    location_id: LocationId | None = None
+    location_name: NonEmptyStr
+    participant_ids: list[CharacterId] = Field(min_length=1)
+    initial_conflict: NonEmptyStr
+    suggested_hidden_truth: TrimmedStr | None = None
+    related_item_id: ItemId | None = None
+    related_faction_ids: list[FactionId] = Field(default_factory=list)
+    created_day: int = Field(ge=1)
+
+
+class FactionSimUpdate(StrictModel):
+    """单次世界模拟中单个势力的宏观动向简报。"""
+
+    faction_id: FactionId
+    faction_name: NonEmptyStr
+    summary: NonEmptyStr
+
+
+class SimStats(StrictModel):
+    """分级世界模拟的 LOD 分布与预算统计。"""
+
+    budget_max_calls: int = Field(ge=1)
+    estimated_calls: int = Field(ge=0)
+    actual_calls: int = Field(ge=0)
+    l0_skipped_ids: list[CharacterId] = Field(default_factory=list)
+    l1_simulated_ids: list[CharacterId] = Field(default_factory=list)
+    l2_faction_ids: list[FactionId] = Field(default_factory=list)
+    l3_character_ids: list[CharacterId] = Field(default_factory=list)
+    degraded_character_ids: list[CharacterId] = Field(default_factory=list)
+    filtered_output_count: int = Field(default=0, ge=0)
+    proposals_created: int = Field(default=0, ge=0)
+    hooks_created: int = Field(default=0, ge=0)
 
 
 class DailyBrief(StrictModel):
@@ -34,6 +88,9 @@ class TimelineEntry(StrictModel):
     days_elapsed: int = Field(ge=1)
     time_desc: NonEmptyStr
     briefs: list[DailyBrief] = Field(default_factory=list)
+    faction_updates: list[FactionSimUpdate] = Field(default_factory=list)
+    conflict_hooks: list[ConflictHook] = Field(default_factory=list)
+    sim_stats: SimStats | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     @model_validator(mode="after")

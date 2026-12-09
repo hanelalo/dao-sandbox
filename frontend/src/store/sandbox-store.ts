@@ -14,6 +14,7 @@ import type {
   Lorebook,
   NextTurnPayload,
   PowerSystem,
+  Proposal,
   RefereeDeltaData,
   RumorItem,
   Scene,
@@ -31,8 +32,10 @@ import type {
 export interface CreateScenePrefill {
   participants?: string[]
   location?: string
+  location_id?: string | null
   initial_conflict?: string
   override_rules?: string
+  hidden_truth?: string
   mode?: SceneMode
   reason?: string
   /** 预填场景的参与人数区间；余韵小剧场按 PRD 4.4 为 1~2 人。 */
@@ -141,6 +144,10 @@ interface SandboxState {
   factions: Faction[]
   items: Item[]
   facts: Fact[]
+  proposals: Proposal[]
+  proposalsOpen: boolean
+  timeskipDialogOpen: boolean
+  timeskipDialogDays: number
   migrationNotes: string[]
   turnUsage: UsageSummary | null
   timeskipUsage: UsageSummary | null
@@ -202,6 +209,11 @@ interface SandboxState {
   setFactions: (factions: Faction[]) => void
   setItems: (items: Item[]) => void
   setFacts: (facts: Fact[]) => void
+  setProposals: (proposals: Proposal[]) => void
+  upsertProposal: (proposal: Proposal) => void
+  setProposalsOpen: (value: boolean) => void
+  openTimeskipDialog: (days?: number) => void
+  closeTimeskipDialog: () => void
   dismissMigrationNotes: () => void
   setTimeskipUsage: (usage: UsageSummary | null) => void
 }
@@ -259,6 +271,10 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   factions: [],
   items: [],
   facts: [],
+  proposals: [],
+  proposalsOpen: false,
+  timeskipDialogOpen: false,
+  timeskipDialogDays: 30,
   migrationNotes: [],
   turnUsage: null,
   timeskipUsage: null,
@@ -293,6 +309,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         factions: overview.factions ?? [],
         items: overview.items ?? [],
         facts: overview.facts ?? [],
+        proposals: overview.proposals ?? [],
         migrationNotes: overview.migration_notes ?? [],
         // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
         turnUsage: null,
@@ -638,6 +655,27 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   setFactions: (factions) => set({ factions }),
   setItems: (items) => set({ items }),
   setFacts: (facts) => set({ facts }),
+  setProposals: (proposals) => set({ proposals }),
+  upsertProposal: (proposal) =>
+    set((state) => {
+      const exists = state.proposals.some((item) => item.id === proposal.id)
+      return {
+        proposals: exists
+          ? state.proposals.map((item) =>
+              item.id === proposal.id ? proposal : item,
+            )
+          : [proposal, ...state.proposals],
+      }
+    }),
+  setProposalsOpen: (value) =>
+    set({ proposalsOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+  openTimeskipDialog: (days = 30) =>
+    set({
+      timeskipDialogOpen: true,
+      timeskipDialogDays: days,
+      isAutoPlaying: false,
+    }),
+  closeTimeskipDialog: () => set({ timeskipDialogOpen: false }),
   dismissMigrationNotes: () => set({ migrationNotes: [] }),
   setTimeskipUsage: (usage) => set({ timeskipUsage: usage }),
 }))

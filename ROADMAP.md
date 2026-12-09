@@ -230,10 +230,11 @@
 **核心目标**：让镜头外的世界自行运转、多条线并行推进、叙事有卷与弧线的骨架，并以一套原创“斗破风格”大世界完成量级验收。
 
 ### Milestone 21：分级世界模拟
-- [ ] **LOD 分级推演**：主要角色推进议程（批量调用）、势力意志推进势力议程、次要角色随势力 / 地点附带描述、群演开场时按需生成并可晋升。
-- [ ] **预算化快进流水线**：确定性阶段（时钟 / 传闻 / 轻伤恢复 / 约定 / 移动）→ 势力 → 角色 → 冲突检测 → 写回；`TIMESKIP_MAX_CALLS` 预算、执行前预估与降级名单。
-- [ ] **冲突钩子与提案队列**：同地相遇 / 争夺 unique 物品 / 敌对势力相遇 / 约定到期 → 预填开台钩子；死亡 / 易主 / 破境 / 势力变动 / 公开化 / 蜕变统一进入 `proposals/` 审批；天道视角输出写回角色前二次安检。
+- [x] **LOD 分级推演**：主要角色推进议程（批量调用）、势力意志推进势力议程、次要角色随势力 / 地点附带描述、群演开场时按需生成并可晋升。
+- [x] **预算化快进流水线**：确定性阶段（时钟 / 传闻 / 轻伤恢复 / 约定 / 移动）→ 势力 → 角色 → 冲突检测 → 写回；`TIMESKIP_MAX_CALLS` 预算、执行前预估与降级名单。
+- [x] **冲突钩子与提案队列**：同地相遇 / 争夺 unique 物品 / 敌对势力相遇 / 约定到期 → 预填开台钩子；死亡 / 易主 / 破境 / 势力变动 / 公开化 / 蜕变统一进入 `proposals/` 审批；天道视角输出写回角色前二次安检。
 - **验收标准（DoD）**：快进 30 天调用数不超预算并产出可一键开台的钩子；高影响结果只生成提案；批量输出隔离负向测试通过。
+- **完成记录（2026-12-09）**：`APP_VERSION` / `SCHEMA_VERSION` 升级至 `2.0.0`（支持 `1.7.0 → 2.0.0` 无损迁移与旧字符串 `Faction.agenda` 兼容）；新增 `schemas/agenda.py`、`schemas/proposals.py`、`schemas/sim.py`、`services/proposal_service.py`、`services/world_sim_service.py`、`api/proposals.py`、`api/sim.py` 及 `sim_faction_batch.j2` / `sim_character_batch.j2`（已注册 `prompts.json` 并配齐样张）；扩展 `StateManager`（`proposals/` 目录、事务写删、地点删除清理 `agenda.location_intent_id` 与引用完整性校验）、`WorldRepository`（`_CACHE_VERSION = 4`、`proposals_by_status`、`character_last_active_day`）、`TemplateService`（仅 `include_history=true` 导出 `pending` 提案，严格排除已处理提案）、`HistoryService` 与 `SettleService`（结算建议同步入队）；实现 LOD 分级与先降 L1 再合并 L2 预算裁剪（`operation="timeskip_sim"`）、5 阶段快进流水线（含确定性轻伤恢复、Dijkstra 最短路跨快进位移、3 类确定性冲突钩子、ADR-V17-05 观察者二次安检拦截交叉泄密与 `agenda` 隔离）及 L4 群演按需生成与晋升；前端新增 `TimeskipDialog`（预算预估/降级名单/手动调整）、`ProposalsDialog`（统一提案审批收件箱）、`TopBar` 提案角标、`MacroTimeline` 势力动向与冲突钩子一键开台、`CreateSceneDialog` 召唤路人及 `InspectorPanel` 角色议程编辑与晋升。验证：后端 `pytest -v` **376 passed**（含新增 `tests/test_v20_m21_world_sim.py` 9 项）、`ruff check app tests scripts`、`mypy app`（74 源文件）、前端 `npm run build`（`vite build && tsc --noEmit`）以及三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）全部零报错通过，`backend/data/` 未被测试污染。
 
 ### Milestone 22：多舞台并行
 - [ ] **多场景状态**：`ACTIVE / SUSPENDED / SETTLED`，同一角色同时只在一个场景；快进要求无进行中场景。

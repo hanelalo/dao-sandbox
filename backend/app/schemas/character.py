@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from app.core.avatar_utils import AVATAR_FILE_RE
+from app.schemas.agenda import Agenda
 from app.schemas.common import (
     CHARACTER_ID_RE,
     CharacterId,
@@ -172,6 +173,8 @@ class Character(StrictModel):
         default_factory=list,
         max_length=MAX_CORE_COMMITMENTS,
     )
+    # V2.0 M21：天道视角角色议程（绝不注入其他角色）。
+    agenda: Agenda | None = None
 
     @model_validator(mode="after")
     def _validate_relationship_keys(self) -> Character:

@@ -18,11 +18,13 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
 from app.services.memory_service import MemoryService
 from app.services.prompt_service import PromptService
+from app.services.proposal_service import ProposalService
 from app.services.rules_service import RulesService
 from app.services.scene_locks import SceneLocks
 from app.services.settle_service import SettleService
 from app.services.stage_service import StageService
 from app.services.template_service import TemplateService
+from app.services.world_sim_service import WorldSimService
 from app.services.writer_service import WriterService
 
 
@@ -38,6 +40,7 @@ class Services:
     knowledge: KnowledgeService
     lore: LoreService
     memory: MemoryService
+    proposals: ProposalService
     rules: RulesService
     templates: TemplateService
     prompts: PromptService
@@ -45,6 +48,7 @@ class Services:
     stage: StageService
     settle: SettleService
     daily: DailyService
+    world_sim: WorldSimService
     writer: WriterService
 
 
@@ -119,6 +123,29 @@ def build_services(
         context=resolved_context,
     )
     prompts = PromptService(state=resolved_state, context=resolved_context)
+    proposals = ProposalService(
+        state=resolved_state,
+        locks=locks,
+        context=resolved_context,
+        repo=repo,
+        knowledge=knowledge,
+        memory=memory,
+        history=history,
+    )
+    world_sim = WorldSimService(
+        state=resolved_state,
+        context=resolved_context,
+        gateway=resolved_gateway,
+        locks=locks,
+        usage=usage,
+        history=history,
+        lore=lore,
+        repo=repo,
+        knowledge=knowledge,
+        memory=memory,
+        proposals=proposals,
+        settings=resolved_settings,
+    )
 
     return Services(
         state=resolved_state,
@@ -131,6 +158,7 @@ def build_services(
         knowledge=knowledge,
         lore=lore,
         memory=memory,
+        proposals=proposals,
         rules=rules,
         templates=templates,
         prompts=prompts,
@@ -177,6 +205,7 @@ def build_services(
             knowledge=knowledge,
             memory=memory,
         ),
+        world_sim=world_sim,
         writer=WriterService(
             state=resolved_state,
             context=resolved_context,

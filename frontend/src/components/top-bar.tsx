@@ -2,6 +2,7 @@ import {
   BookOpen,
   Clock3,
   Hourglass,
+  Inbox,
   Keyboard,
   PanelLeft,
   RefreshCw,
@@ -36,6 +37,8 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const activeView = useSandboxStore((state) => state.activeView)
   const setActiveView = useSandboxStore((state) => state.setActiveView)
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
+  const setProposalsOpen = useSandboxStore((state) => state.setProposalsOpen)
+  const proposals = useSandboxStore((state) => state.proposals)
   const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
   const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
   const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
@@ -48,6 +51,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const busy = isGenerating || isSettling || isInjecting || isTimeskipping
 
   const activeScene = scenes.find((scene) => scene.status === 'ACTIVE')
+  const pendingProposals = proposals.filter((p) => p.status === 'pending').length
   // 副本倒计时只属于当前场景，不再挂在世界时钟上。
   const clocks = activeScene?.ticking_clocks ?? []
 
@@ -167,6 +171,26 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         </div>
 
         <SystemMenu />
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setProposalsOpen(true)}
+          disabled={busy}
+          title="查看待审批天道提案队列"
+          className="relative gap-1.5"
+        >
+          <Inbox className="size-3.5" />
+          <span className="hidden md:inline">提案</span>
+          {pendingProposals > 0 ? (
+            <Badge
+              variant="cinnabar"
+              className="px-1.5 py-0 font-mono text-[9.5px]"
+            >
+              {pendingProposals}
+            </Badge>
+          ) : null}
+        </Button>
 
         <Button
           variant="ghost"

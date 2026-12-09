@@ -13,9 +13,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = BACKEND_DIR / "data"
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 
-# V1.7 数据/应用版本。manifest.json 与模板必须声明兼容版本。
-APP_VERSION = "1.7.0"
-SCHEMA_VERSION = "1.7.0"
+# V2.0 数据/应用版本。manifest.json 与模板必须声明兼容版本。
+APP_VERSION = "2.0.0"
+SCHEMA_VERSION = "2.0.0"
 
 StructuredOutputMode = Literal["json_object", "json_schema"]
 
@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     character_context_budget: int = Field(default=12000, ge=500, le=200000)
     # V1.7 M20：单场内同一角色小星级自然提升上限。
     max_stage_gain_per_scene: int = Field(default=1, ge=0, le=10)
+    # V2.0 M21：分级世界模拟预算与批次大小。
+    timeskip_max_calls: int = Field(default=24, ge=1, le=200)
+    timeskip_max_cost_usd: float | None = Field(default=None, gt=0.0)
+    sim_batch_size: int = Field(default=6, ge=1, le=20)
+    sim_faction_batch_size: int = Field(default=4, ge=1, le=20)
 
     @field_validator("data_dir", "pricing_file")
     @classmethod

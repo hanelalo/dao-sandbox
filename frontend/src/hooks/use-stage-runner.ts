@@ -12,6 +12,7 @@ import type {
   ExpiredClockNotice,
   InjectRequest,
   NextTurnPayload,
+  WorldSimTimeskipRequest,
 } from '@/types/api'
 
 function toStageError(
@@ -560,6 +561,59 @@ export function useStageRunner() {
     }
   }, [])
 
+  const runSimTimeskip = useCallback(
+    async (request: WorldSimTimeskipRequest): Promise<boolean> => {
+      const store = getSandboxState()
+      if (
+        store.isTimeskipping ||
+        store.isGenerating ||
+        store.isInjecting ||
+        store.isUndoing ||
+        store.isSettling
+      ) {
+        return false
+      }
+      store.setTimeskipping(true)
+      store.setStageError(null)
+      try {
+        const payload = await api.simTimeskip(request)
+        store.setWorld(payload.world)
+        store.mergeCharacters(payload.characters)
+        store.setFactions(payload.factions)
+        for (const updatedScene of payload.scenes) {
+          store.updateScene(updatedScene)
+        }
+        store.appendTimeline(payload.timeline_entry)
+        store.setProposals(payload.proposals)
+        store.setTimeskipUsage(payload.usage ?? null)
+        notifyExpiredClocks(payload.triggered_clocks)
+        if (payload.filtered_warnings.length > 0) {
+          toast.warning(
+            `观察者二次安检拦截了 ${payload.filtered_warnings.length} 条潜在泄密写回`,
+          )
+        }
+        const hookCount = payload.conflict_hooks.length
+        const propCount = payload.sim_stats.proposals_created
+        if (hookCount > 0 || propCount > 0) {
+          toast.success(
+            `光阴流转 ${request.days} 日 · 触发 ${hookCount} 个冲突钩子、${propCount} 条新提案`,
+          )
+        } else {
+          toast.success(`光阴流转 ${request.days} 日`)
+        }
+        return true
+      } catch (error) {
+        const stageError = toStageError(error, 'timeskip')
+        store.setStageError(stageError)
+        toast.error(stageError.message)
+        return false
+      } finally {
+        getSandboxState().setTimeskipping(false)
+      }
+    },
+    [],
+  )
+
   return {
     runTurn,
     undoLastTurn,
@@ -568,5 +622,6 @@ export function useStageRunner() {
     submitInject,
     settleScene,
     runTimeskip,
+    runSimTimeskip,
   }
 }

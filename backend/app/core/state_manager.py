@@ -45,6 +45,7 @@ from app.schemas.common import (
     ITEM_ID_RE,
     LOCATION_ID_RE,
     PROMPT_NAME_RE,
+    PROPOSAL_ID_RE,
     SCENE_ID_RE,
     SUMMARY_ID_RE,
     TEMPLATE_ID_RE,
@@ -55,6 +56,7 @@ from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
 from app.schemas.preset import ScenePresetLibrary
+from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
 from app.schemas.usage import UsageLedger
@@ -91,6 +93,7 @@ _STORY_DIRS = frozenset(
         "facts",
         "events",
         "summaries",
+        "proposals",
     }
 )
 _EVENT_CHUNK_RE = re.compile(r"^chunk_(\d{6})$")
@@ -158,6 +161,8 @@ class StateWrites:
     event_chunks: Sequence[EventChunk] = ()
     summaries: Sequence[SummaryNode] = ()
     delete_summary_ids: Sequence[str] = ()
+    proposals: Sequence[Proposal] = ()
+    delete_proposal_ids: Sequence[str] = ()
     scene: Scene | None = None
     scenes: Sequence[Scene] = ()
     scene_presets: ScenePresetLibrary | None = None
@@ -195,6 +200,7 @@ class StateManager:
         self.facts_dir = self.data_dir / "facts"
         self.events_dir = self.data_dir / "events"
         self.summaries_dir = self.data_dir / "summaries"
+        self.proposals_dir = self.data_dir / "proposals"
         self.cache_dir = self.data_dir / ".cache"
         self.assets_dir = self.data_dir / "assets"
         self.avatars_dir = self.assets_dir / "avatars"
@@ -281,6 +287,10 @@ class StateManager:
     def summary_path(self, summary_id: str) -> Path:
         self._require_summary_id(summary_id)
         return self.summaries_dir / f"{summary_id}.json"
+
+    def proposal_path(self, proposal_id: str) -> Path:
+        self._require_proposal_id(proposal_id)
+        return self.proposals_dir / f"{proposal_id}.json"
 
     @property
     def chapter_index_path(self) -> Path:
@@ -437,6 +447,22 @@ class StateManager:
                 for path in sorted(self.summaries_dir.glob("sum_*.json"))
             ]
 
+    def load_proposal(self, proposal_id: str) -> Proposal:
+        with self._commit_lock:
+            path = self.proposal_path(proposal_id)
+            if not path.exists():
+                raise FileNotFoundError(f"提案不存在：{path}")
+            return self._load_proposal_file(path)
+
+    def list_proposals(self) -> list[Proposal]:
+        with self._commit_lock:
+            if not self.proposals_dir.is_dir():
+                return []
+            return [
+                self._load_proposal_file(path)
+                for path in sorted(self.proposals_dir.glob("prop_*.json"))
+            ]
+
     # -------------------------------------------------------------- 目录 / 清单
     def ensure_dirs(self) -> None:
         """创建 V1.5 运行时目录（不创建事务目录，避免空目录残留）。"""
@@ -448,6 +474,7 @@ class StateManager:
             self.facts_dir,
             self.events_dir,
             self.summaries_dir,
+            self.proposals_dir,
             self.snapshots_dir,
             self.prompts_dir,
             self.prompt_history_dir,
@@ -1071,6 +1098,12 @@ class StateManager:
                 "json",
                 summary.model_dump(mode="json"),
             )
+        for proposal in writes.proposals:
+            add(
+                self.proposal_path(proposal.id),
+                "json",
+                proposal.model_dump(mode="json"),
+            )
         if writes.scene is not None:
             add(
                 self.scene_path(writes.scene.scene_id),
@@ -1125,6 +1158,8 @@ class StateManager:
             add_delete(self.fact_path(fact_id))
         for summary_id in writes.delete_summary_ids:
             add_delete(self.summary_path(summary_id))
+        for proposal_id in writes.delete_proposal_ids:
+            add_delete(self.proposal_path(proposal_id))
         for chapter_id in writes.delete_chapter_ids:
             add_delete(self.chapter_path(chapter_id))
         for raw_relative in writes.delete_relative_paths:
@@ -1168,6 +1203,8 @@ class StateManager:
             or writes.event_chunks
             or writes.summaries
             or writes.delete_summary_ids
+            or writes.proposals
+            or writes.delete_proposal_ids
             or writes.delete_character_ids
             or any(
                 c.location_id is not None
@@ -1176,7 +1213,12 @@ class StateManager:
                 or c.item_ids
                 or c.acquaintances
                 or c.memories
+                or (c.agenda is not None and c.agenda.location_intent_id is not None)
                 for c in writes.characters
+            )
+            or any(
+                f.agenda is not None and f.agenda.location_intent_id is not None
+                for f in writes.factions
             )
             or (
                 writes.scene is not None
@@ -1319,6 +1361,15 @@ class StateManager:
                     raise StateError(
                         f"势力 {fac.id} 的外交关系目标不存在：{rel_id}"
                     )
+            if (
+                fac.agenda is not None
+                and fac.agenda.location_intent_id is not None
+                and fac.agenda.location_intent_id not in locations
+            ):
+                raise StateError(
+                    f"势力 {fac.id} 的议程目标地点不存在："
+                    f"{fac.agenda.location_intent_id}"
+                )
 
         # 3. 物品引用
         for item in items.values():
@@ -1393,6 +1444,15 @@ class StateManager:
                         f"角色 {char.id} 的 memories 引用了不存在的事件："
                         f"{mem.event_id}"
                     )
+            if (
+                char.agenda is not None
+                and char.agenda.location_intent_id is not None
+                and char.agenda.location_intent_id not in locations
+            ):
+                raise StateError(
+                    f"角色 {char.id} 的议程目标地点不存在："
+                    f"{char.agenda.location_intent_id}"
+                )
 
         # 5. 场景地点与面具引用
         scenes_to_check = (
@@ -1498,6 +1558,25 @@ class StateManager:
             ):
                 raise StateError(
                     f"摘要 {summary.id} 的 event_id 不存在：{summary.event_id}"
+                )
+
+        # 8. 统一提案队列引用完整性
+        for proposal in writes.proposals:
+            if (
+                proposal.source_event_id is not None
+                and proposal.source_event_id not in event_ids
+            ):
+                raise StateError(
+                    f"提案 {proposal.id} 的 source_event_id 不存在："
+                    f"{proposal.source_event_id}"
+                )
+            if (
+                proposal.source_scene_id is not None
+                and proposal.source_scene_id not in scenes
+            ):
+                raise StateError(
+                    f"提案 {proposal.id} 的 source_scene_id 不存在："
+                    f"{proposal.source_scene_id}"
                 )
 
     def _ensure_immutable_cores(
@@ -1863,6 +1942,7 @@ class StateManager:
             (self.facts_dir, "fact_*.json"),
             (self.events_dir, "chunk_*.json"),
             (self.summaries_dir, "sum_*.json"),
+            (self.proposals_dir, "prop_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
@@ -1935,6 +2015,11 @@ class StateManager:
                     return text
             elif parts[0] == "summaries":
                 if name.endswith(".json") and SUMMARY_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "proposals":
+                if name.endswith(".json") and PROPOSAL_ID_RE.fullmatch(
                     name[:-5]
                 ):
                     return text
@@ -2250,6 +2335,7 @@ class StateManager:
             (self.facts_dir, "fact_*.json"),
             (self.events_dir, "chunk_*.json"),
             (self.summaries_dir, "sum_*.json"),
+            (self.proposals_dir, "prop_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
@@ -2353,6 +2439,17 @@ class StateManager:
                 f"摘要 ID 与文件名不一致：{path.name} 声明为 {summary.id!r}"
             )
         return summary
+
+    def _load_proposal_file(self, path: Path) -> Proposal:
+        try:
+            proposal = Proposal.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"提案存档校验失败：{path}\n{exc}") from exc
+        if proposal.id != path.stem:
+            raise StateError(
+                f"提案 ID 与文件名不一致：{path.name} 声明为 {proposal.id!r}"
+            )
+        return proposal
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
@@ -2473,3 +2570,8 @@ class StateManager:
     def _require_summary_id(summary_id: str) -> None:
         if not SUMMARY_ID_RE.fullmatch(summary_id):
             raise ValueError(f"非法摘要 ID：{summary_id!r}")
+
+    @staticmethod
+    def _require_proposal_id(proposal_id: str) -> None:
+        if not PROPOSAL_ID_RE.fullmatch(proposal_id):
+            raise ValueError(f"非法提案 ID：{proposal_id!r}")

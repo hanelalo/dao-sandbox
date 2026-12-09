@@ -1,4 +1,5 @@
 import type {
+  Agenda,
   AssistCharacterRequest,
   AssistCharacterResponse,
   AssistSceneRequest,
@@ -41,11 +42,17 @@ import type {
   MemoryRefPatch,
   PowerSystem,
   PricingStatusResponse,
+  PromoteCharacterRequest,
   PromptDetail,
   PromptInfo,
   PromptPreviewResult,
+  Proposal,
+  ProposalKind,
+  ProposalStatus,
   PublicizeFactResponse,
   ResetWorldRequest,
+  ResolveProposalRequest,
+  ResolveProposalResponse,
   ResolveRuleProposalResponse,
   RestoreResult,
   Scene,
@@ -55,22 +62,28 @@ import type {
   Secrecy,
   SettlePayload,
   SettleRequest,
+  SpawnExtraRequest,
+  SpawnExtraResponse,
   TemplateCreateRequest,
   TemplateDetail,
   TemplateSummary,
   TimeskipPayload,
+  TimeskipPreviewRequest,
+  TimeskipPreviewResponse,
   UndoTurnPayload,
   UsageGroupBy,
   UsagePeriod,
   UsageRecord,
   UsageReport,
   World,
+  WorldEventKind,
   WorldOverview,
   WorldPatch,
   WorldRulesSummaryDraftResponse,
+  WorldSimTimeskipPayload,
+  WorldSimTimeskipRequest,
   WriterPayload,
   WriterRenderRequest,
-  WorldEventKind,
 } from '@/types/api'
 
 const RAW_BASE =
@@ -337,7 +350,7 @@ export const api = {
     members?: FactionMember[]
     strength?: FactionStrength
     relations?: Record<string, FactionRelation>
-    agenda?: string | null
+    agenda?: Agenda | string | null
     tags?: string[]
   }): Promise<Faction> {
     return request<Faction>('/api/factions', jsonBody(payload))
@@ -928,6 +941,84 @@ export const api = {
     return request<WorldRulesSummaryDraftResponse>(
       '/api/world/rules-summary',
       jsonBody({}),
+    )
+  },
+
+  /* -------------------- V2.0 M21 World Sim & Proposals --------------------- */
+  previewTimeskip(
+    payload: TimeskipPreviewRequest,
+  ): Promise<TimeskipPreviewResponse> {
+    return request<TimeskipPreviewResponse>(
+      '/api/world/sim/preview',
+      jsonBody(payload),
+    )
+  },
+
+  simTimeskip(
+    payload: WorldSimTimeskipRequest,
+  ): Promise<WorldSimTimeskipPayload> {
+    return request<WorldSimTimeskipPayload>(
+      '/api/world/sim/timeskip',
+      jsonBody(payload),
+    )
+  },
+
+  listProposals(params?: {
+    status?: ProposalStatus
+    kind?: ProposalKind
+    source_scene_id?: string
+  }): Promise<Proposal[]> {
+    const query = new URLSearchParams()
+    if (params?.status) query.set('status', params.status)
+    if (params?.kind) query.set('kind', params.kind)
+    if (params?.source_scene_id) {
+      query.set('source_scene_id', params.source_scene_id)
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<Proposal[]>(`/api/proposals${suffix}`)
+  },
+
+  getProposal(proposalId: string): Promise<Proposal> {
+    return request<Proposal>(
+      `/api/proposals/${encodeURIComponent(proposalId)}`,
+    )
+  },
+
+  resolveProposal(
+    proposalId: string,
+    payload: ResolveProposalRequest,
+  ): Promise<ResolveProposalResponse> {
+    return request<ResolveProposalResponse>(
+      `/api/proposals/${encodeURIComponent(proposalId)}/resolve`,
+      jsonBody(payload),
+    )
+  },
+
+  deleteProposal(
+    proposalId: string,
+    force = false,
+  ): Promise<{ deleted: boolean; proposal_id: string }> {
+    const suffix = force ? '?force=true' : ''
+    return request<{ deleted: boolean; proposal_id: string }>(
+      `/api/proposals/${encodeURIComponent(proposalId)}${suffix}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  spawnExtras(payload: SpawnExtraRequest): Promise<SpawnExtraResponse> {
+    return request<SpawnExtraResponse>(
+      '/api/characters/extras/spawn',
+      jsonBody(payload),
+    )
+  },
+
+  promoteCharacter(
+    characterId: string,
+    payload: PromoteCharacterRequest,
+  ): Promise<Character> {
+    return request<Character>(
+      `/api/characters/${encodeURIComponent(characterId)}/promote`,
+      jsonBody(payload),
     )
   },
 }

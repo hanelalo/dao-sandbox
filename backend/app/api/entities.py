@@ -417,15 +417,43 @@ async def delete_location(
                     other_loc.model_copy(update={"adjacent": next_adj})
                 )
 
-        modified_chars: list[Character] = []
+        modified_chars_map: dict[str, Character] = {}
         if chars_here:
             assert dest is not None
             for char in chars_here:
-                modified_chars.append(
-                    char.model_copy(
-                        update={"location_id": dest.id, "location": dest.name}
-                    )
+                updated_char = char.model_copy(
+                    update={"location_id": dest.id, "location": dest.name}
                 )
+                if (
+                    updated_char.agenda is not None
+                    and updated_char.agenda.location_intent_id == location_id
+                ):
+                    updated_char = updated_char.model_copy(
+                        update={
+                            "agenda": updated_char.agenda.model_copy(
+                                update={"location_intent_id": dest.id}
+                            )
+                        }
+                    )
+                modified_chars_map[char.id] = updated_char
+
+        # 同步清理或迁移其他角色与势力议程中的 location_intent_id，保持引用完整性。
+        for char in services.repo.list_characters():
+            if (
+                char.id not in modified_chars_map
+                and char.agenda is not None
+                and char.agenda.location_intent_id == location_id
+            ):
+                modified_chars_map[char.id] = char.model_copy(
+                    update={
+                        "agenda": char.agenda.model_copy(
+                            update={
+                                "location_intent_id": dest.id if dest else None
+                            }
+                        )
+                    }
+                )
+        modified_chars = list(modified_chars_map.values())
 
         modified_items: list[Item] = []
         if items_here:
@@ -435,13 +463,39 @@ async def delete_location(
                     item.model_copy(update={"location_id": dest.id})
                 )
 
-        modified_factions: list[Faction] = []
+        modified_factions_map: dict[str, Faction] = {}
         if hq_factions:
             assert dest is not None
             for fac in hq_factions:
-                modified_factions.append(
-                    fac.model_copy(update={"hq_location_id": dest.id})
+                updated_fac = fac.model_copy(update={"hq_location_id": dest.id})
+                if (
+                    updated_fac.agenda is not None
+                    and updated_fac.agenda.location_intent_id == location_id
+                ):
+                    updated_fac = updated_fac.model_copy(
+                        update={
+                            "agenda": updated_fac.agenda.model_copy(
+                                update={"location_intent_id": dest.id}
+                            )
+                        }
+                    )
+                modified_factions_map[fac.id] = updated_fac
+        for fac in services.repo.list_factions():
+            if (
+                fac.id not in modified_factions_map
+                and fac.agenda is not None
+                and fac.agenda.location_intent_id == location_id
+            ):
+                modified_factions_map[fac.id] = fac.model_copy(
+                    update={
+                        "agenda": fac.agenda.model_copy(
+                            update={
+                                "location_intent_id": dest.id if dest else None
+                            }
+                        )
+                    }
                 )
+        modified_factions = list(modified_factions_map.values())
 
         modified_scenes: list[Scene] = []
         if scenes_here:
@@ -631,6 +685,8 @@ async def patch_faction(
 
         data = current.model_dump(mode="python")
         for field_name in patch.model_fields_set:
+            if field_name == "clear_agenda":
+                continue
             value = getattr(patch, field_name)
             if hasattr(value, "model_dump"):
                 data[field_name] = value.model_dump(mode="python")
@@ -638,6 +694,8 @@ async def patch_faction(
                 data[field_name] = [item.model_dump(mode="python") for item in value]
             else:
                 data[field_name] = value
+        if patch.clear_agenda:
+            data["agenda"] = None
         updated = Faction.model_validate(data)
         _validate_public_texts(
             services, [updated.name, updated.description, *updated.tags]

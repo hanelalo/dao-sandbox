@@ -21,7 +21,9 @@ from app.api import (
     history,
     lore,
     prompts,
+    proposals,
     scenes,
+    sim,
     templates,
     usage,
     world,
@@ -88,6 +90,8 @@ def create_app() -> FastAPI:
     app.include_router(entities.router)
     app.include_router(facts.router)
     app.include_router(events.router)
+    app.include_router(proposals.router)
+    app.include_router(sim.router)
     app.include_router(characters.router)
     app.include_router(scenes.router)
     app.include_router(writer.router)

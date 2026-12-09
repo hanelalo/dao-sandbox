@@ -14,8 +14,10 @@ import { HistoryDialog } from '@/components/modals/history-dialog'
 import { HotkeysDialog } from '@/components/modals/hotkeys-dialog'
 import { LorebookDialog } from '@/components/modals/lorebook-dialog'
 import { PromptEditorDialog } from '@/components/modals/prompt-editor-dialog'
+import { ProposalsDialog } from '@/components/modals/proposals-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
 import { TemplateDialog } from '@/components/modals/template-dialog'
+import { TimeskipDialog } from '@/components/modals/timeskip-dialog'
 import { UsageDialog } from '@/components/modals/usage-dialog'
 import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
 import { WriterRoomDialog } from '@/components/modals/writer-room-dialog'
@@ -116,7 +118,7 @@ export function Workbench() {
             {activeView === 'MACRO' ? (
               <MacroTimeline
                 onQuickTimeskip={(days) => {
-                  void runner.runTimeskip(days)
+                  useSandboxStore.getState().openTimeskipDialog(days)
                 }}
               />
             ) : (
@@ -156,6 +158,8 @@ export function Workbench() {
       <TemplateDialog />
       <PromptEditorDialog />
       <HotkeysDialog />
+      <TimeskipDialog onConfirm={runner.runSimTimeskip} />
+      <ProposalsDialog />
     </div>
   )
 }

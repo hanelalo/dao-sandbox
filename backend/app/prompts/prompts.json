@@ -238,5 +238,44 @@
       "initial_conflict",
       "hidden_opportunities"
     ]
+  },
+  "sim_faction_batch.j2": {
+    "label": "世界模拟：势力意志（L2）",
+    "description": "天道视角批量推演势力议程与附属 minor 角色动向，外交/成员变动走提案。",
+    "variables": [
+      "days",
+      "start_day",
+      "end_day",
+      "end_time_desc",
+      "tone",
+      "world_rules",
+      "public_rumors",
+      "factions_batch",
+      "known_locations",
+      "known_factions",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["results"]
+  },
+  "sim_character_batch.j2": {
+    "label": "世界模拟：角色议程（L1）",
+    "description": "天道视角批量推演 L1 角色议程，输出写回前会经观察者二次安检。",
+    "variables": [
+      "days",
+      "start_day",
+      "end_day",
+      "end_time_desc",
+      "tone",
+      "world_rules",
+      "public_rumors",
+      "faction_summaries",
+      "characters_batch",
+      "known_locations",
+      "known_items",
+      "lore_entries"
+    ],
+    "forbidden_variables": [],
+    "required_tokens": ["results"]
   }
 }

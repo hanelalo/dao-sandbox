@@ -31,6 +31,7 @@ from app.schemas.entities import (
 )
 from app.schemas.events import EventChunk, SummaryNode, WorldEvent
 from app.schemas.knowledge import Fact
+from app.schemas.proposals import Proposal, ProposalKind, ProposalStatus
 from app.schemas.scene import Scene
 from app.schemas.world import World
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_CACHE_VERSION = 3
+_CACHE_VERSION = 4
 
 
 def _clause_split(text: str | None) -> tuple[str, ...]:
@@ -78,6 +79,7 @@ class WorldRepository:
         self._events: dict[str, WorldEvent] = {}
         self._event_order: list[str] = []
         self._summaries: dict[str, SummaryNode] = {}
+        self._proposals: dict[str, Proposal] = {}
 
         # 多维派生索引
         self.characters_by_location: dict[str, set[str]] = {}
@@ -104,6 +106,7 @@ class WorldRepository:
         self.events_by_location: dict[str, set[str]] = {}
         self.events_by_day: dict[int, set[str]] = {}
         self.summaries_by_character: dict[str, set[str]] = {}
+        self.proposals_by_status: dict[str, set[str]] = {}
 
         # 场景秘密与内心缓存：避免每次推演重扫 1000 个场景。
         self._scene_secret_phrases: dict[str, tuple[str, ...]] = {}
@@ -149,6 +152,9 @@ class WorldRepository:
             self._rebuild_event_map()
             self._summaries = {
                 node.id: node for node in self._state.list_summaries()
+            }
+            self._proposals = {
+                prop.id: prop for prop in self._state.list_proposals()
             }
             self._revision = self._read_revision()
 
@@ -251,6 +257,9 @@ class WorldRepository:
             self.summaries_by_character = _decode_set_map(
                 payload["summaries_by_character"]
             )
+            self.proposals_by_status = _decode_set_map(
+                payload["proposals_by_status"]
+            )
         except (KeyError, TypeError, ValueError):
             return False
         return True
@@ -302,6 +311,9 @@ class WorldRepository:
             "summaries_by_character": _encode_set_map(
                 self.summaries_by_character
             ),
+            "proposals_by_status": _encode_set_map(
+                self.proposals_by_status
+            ),
         }
         try:
             self._state.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -337,6 +349,7 @@ class WorldRepository:
         self.disguised_character_ids = set()
         self._rebuild_fact_indexes()
         self._rebuild_event_and_summary_indexes()
+        self._rebuild_proposal_indexes()
 
         for loc in self._locations.values():
             self.location_children.setdefault(loc.parent_id, set()).add(loc.id)
@@ -458,6 +471,13 @@ class WorldRepository:
                     node.owner_character_id, set()
                 ).add(node.id)
 
+    def _rebuild_proposal_indexes(self) -> None:
+        self.proposals_by_status = {}
+        for proposal in self._proposals.values():
+            self.proposals_by_status.setdefault(proposal.status, set()).add(
+                proposal.id
+            )
+
     def _register_name(self, name: str, entity_id: str) -> None:
         normalized = normalize_secret_text(name)
         if normalized:
@@ -576,6 +596,14 @@ class WorldRepository:
             for summary_id in writes.delete_summary_ids:
                 self._summaries.pop(summary_id, None)
 
+            proposals_touched = bool(
+                writes.proposals or writes.delete_proposal_ids
+            )
+            for proposal in writes.proposals:
+                self._proposals[proposal.id] = proposal.model_copy(deep=True)
+            for proposal_id in writes.delete_proposal_ids:
+                self._proposals.pop(proposal_id, None)
+
             char_touched = bool(writes.characters or writes.delete_character_ids)
             for char in writes.characters:
                 self._characters[char.id] = char.model_copy(deep=True)
@@ -612,6 +640,8 @@ class WorldRepository:
                     self._rebuild_fact_indexes()
                 if events_touched or summaries_touched:
                     self._rebuild_event_and_summary_indexes()
+                if proposals_touched:
+                    self._rebuild_proposal_indexes()
             self._revision = self._read_revision()
             self._write_cache_best_effort()
 
@@ -965,6 +995,63 @@ class WorldRepository:
                 self._summaries[sid].model_copy(deep=True)
                 for sid in sorted(self._summaries)
             ]
+
+    def get_proposal(self, proposal_id: str) -> Proposal:
+        with self._lock:
+            proposal = self._proposals.get(proposal_id)
+            if proposal is None:
+                raise FileNotFoundError(f"提案不存在：{proposal_id}")
+            return proposal.model_copy(deep=True)
+
+    def list_proposals(
+        self,
+        *,
+        status: ProposalStatus | None = None,
+        kind: ProposalKind | None = None,
+        source_scene_id: str | None = None,
+    ) -> list[Proposal]:
+        with self._lock:
+            if status is not None:
+                ids = self.proposals_by_status.get(status, set())
+                candidates = [
+                    self._proposals[pid]
+                    for pid in ids
+                    if pid in self._proposals
+                ]
+            else:
+                candidates = list(self._proposals.values())
+            result: list[Proposal] = []
+            for item in candidates:
+                if kind is not None and item.kind != kind:
+                    continue
+                if (
+                    source_scene_id is not None
+                    and item.source_scene_id != source_scene_id
+                ):
+                    continue
+                result.append(item.model_copy(deep=True))
+            result.sort(
+                key=lambda item: (
+                    0 if item.status == "pending" else 1,
+                    -item.created_day,
+                    item.id,
+                )
+            )
+            return result
+
+    def character_last_active_day(self, character_id: str) -> int:
+        with self._lock:
+            event_ids = self.events_by_participant.get(character_id, ())
+            best = 0
+            for eid in event_ids:
+                evt = self._events.get(eid)
+                if evt is not None and evt.day > best:
+                    best = evt.day
+            return best
+
+    def character_scene_appearances(self, character_id: str) -> int:
+        with self._lock:
+            return len(self.scenes_by_participant.get(character_id, ()))
 
     # ------------------------------------------------------------------ 索引查询
     def characters_at_location(self, location_id: str) -> list[Character]:

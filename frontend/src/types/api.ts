@@ -161,6 +161,25 @@ export interface FactionStrength {
   summary: string
 }
 
+export type AgendaStepStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'done'
+  | 'failed'
+  | 'abandoned'
+
+export interface AgendaStep {
+  description: string
+  status: AgendaStepStatus
+}
+
+export interface Agenda {
+  long_term_goal: string
+  current_plan: AgendaStep[]
+  location_intent_id?: string | null
+  travel_days_progress?: number
+}
+
 export interface Faction {
   id: string
   name: string
@@ -169,7 +188,7 @@ export interface Faction {
   members: FactionMember[]
   strength: FactionStrength
   relations: Record<string, FactionRelation>
-  agenda?: string | null
+  agenda?: Agenda | string | null
   tags: string[]
 }
 
@@ -325,6 +344,7 @@ export interface Character {
   acquaintances?: Record<string, Acquaintance>
   memories?: MemoryRef[]
   core_commitments?: string[]
+  agenda?: Agenda | null
 }
 
 export type WorldEventKind =
@@ -572,6 +592,156 @@ export interface DailyBrief {
   bottleneck_locked: boolean
 }
 
+export type ConflictHookKind =
+  | 'co_location'
+  | 'unique_item_contest'
+  | 'hostile_factions'
+  | 'commitment_due'
+
+export interface ConflictHook {
+  id: string
+  kind: ConflictHookKind
+  priority: number
+  title: string
+  location_id?: string | null
+  location_name: string
+  participant_ids: string[]
+  initial_conflict: string
+  suggested_hidden_truth?: string | null
+  related_item_id?: string | null
+  related_faction_ids: string[]
+  created_day: number
+}
+
+export interface FactionSimUpdate {
+  faction_id: string
+  faction_name: string
+  summary: string
+}
+
+export interface SimStats {
+  budget_max_calls: number
+  estimated_calls: number
+  actual_calls: number
+  l0_skipped_ids: string[]
+  l1_simulated_ids: string[]
+  l2_faction_ids: string[]
+  l3_character_ids: string[]
+  degraded_character_ids: string[]
+  filtered_output_count: number
+  proposals_created: number
+  hooks_created: number
+}
+
+export type ProposalKind =
+  | 'death'
+  | 'item_transfer'
+  | 'breakthrough'
+  | 'faction_relation'
+  | 'faction_membership'
+  | 'publicize_fact'
+  | 'evolution'
+
+export type ProposalStatus = 'pending' | 'accepted' | 'rejected'
+export type ProposalSource = 'world_sim' | 'stage_rule' | 'settle' | 'manual'
+
+export interface Proposal {
+  id: string
+  kind: ProposalKind
+  title: string
+  summary: string
+  reason: string
+  payload: Record<string, unknown>
+  source: ProposalSource
+  source_event_id?: string | null
+  source_scene_id?: string | null
+  status: ProposalStatus
+  created_day: number
+  resolved_day?: number | null
+  resolution_note?: string | null
+}
+
+export interface ResolveProposalRequest {
+  decision: 'accept' | 'reject'
+  override_payload?: Record<string, unknown> | null
+  resolution_note?: string | null
+}
+
+export interface ResolveProposalResponse {
+  proposal: Proposal
+  world?: World | null
+  characters: Character[]
+  factions: Faction[]
+  items: Item[]
+  facts: Fact[]
+  event?: WorldEvent | null
+}
+
+export interface TimeskipPreviewRequest {
+  days: number
+  include_character_ids?: string[]
+  exclude_character_ids?: string[]
+  max_calls?: number | null
+}
+
+export interface TimeskipPreviewResponse {
+  days: number
+  blocked_reason?: string | null
+  active_scene_ids: string[]
+  l0_character_ids: string[]
+  l1_character_ids: string[]
+  l1_batches: string[][]
+  l2_faction_ids: string[]
+  l2_batches: string[][]
+  l3_character_ids: string[]
+  degraded_character_ids: string[]
+  estimated_calls: number
+  max_calls: number
+  within_budget: boolean
+}
+
+export interface WorldSimTimeskipRequest {
+  days: number
+  include_character_ids?: string[]
+  exclude_character_ids?: string[]
+  max_calls?: number | null
+}
+
+export interface WorldSimTimeskipPayload {
+  timeline_entry: TimelineEntry
+  world: World
+  characters: Character[]
+  factions: Faction[]
+  scenes: Scene[]
+  triggered_clocks?: ExpiredClockNotice[]
+  conflict_hooks: ConflictHook[]
+  proposals: Proposal[]
+  filtered_warnings: string[]
+  sim_stats: SimStats
+  usage?: UsageSummary | null
+}
+
+export interface SpawnExtraRequest {
+  location_id: string
+  faction_id?: string | null
+  role_hint?: string | null
+  name?: string | null
+  count?: number
+}
+
+export interface SpawnExtraResponse {
+  characters: Character[]
+  faction?: Faction | null
+}
+
+export interface PromoteCharacterRequest {
+  target_tier_level: 'minor' | 'major'
+  core_obsession?: string | null
+  evolving_profile?: EvolvingProfile | null
+  cognitive_card?: CognitiveCard | null
+  agenda?: Agenda | null
+}
+
 export interface TimelineEntry {
   id: string
   start_day: number
@@ -579,6 +749,9 @@ export interface TimelineEntry {
   days_elapsed: number
   time_desc: string
   briefs: DailyBrief[]
+  faction_updates?: FactionSimUpdate[]
+  conflict_hooks?: ConflictHook[]
+  sim_stats?: SimStats | null
   created_at: string
 }
 
@@ -598,6 +771,7 @@ export interface WorldOverview {
   factions?: Faction[]
   items?: Item[]
   facts?: Fact[]
+  proposals?: Proposal[]
   migration_notes?: string[]
 }
 
@@ -777,6 +951,8 @@ export interface CharacterPatch {
   acquaintances?: Record<string, Acquaintance>
   acquaintance_removals?: string[]
   core_commitments?: string[]
+  agenda?: Agenda | null
+  clear_agenda?: boolean
 }
 
 export interface WriterRenderRequest {
@@ -1127,6 +1303,7 @@ export interface CreateCharacterRequest {
   visual?: CharacterVisualPatch | null
   personas?: Persona[]
   acquaintances?: Record<string, Acquaintance>
+  agenda?: Agenda | null
 }
 
 export interface DeleteCharacterResponse {

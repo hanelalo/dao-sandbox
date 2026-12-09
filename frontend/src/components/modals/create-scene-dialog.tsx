@@ -138,16 +138,21 @@ export function CreateSceneDialog() {
   const prefill = useSandboxStore((state) => state.createScenePrefill)
   const closeCreateScene = useSandboxStore((state) => state.closeCreateScene)
   const characters = useSandboxStore((state) => state.characters)
+  const locations = useSandboxStore((state) => state.locations)
+  const addCharacter = useSandboxStore((state) => state.addCharacter)
   const scenePresets = useSandboxStore((state) => state.scenePresets)
   const addScene = useSandboxStore((state) => state.addScene)
   const selectScene = useSandboxStore((state) => state.selectScene)
 
   const [mode, setMode] = useState<SceneMode>('DUNGEON')
   const [location, setLocation] = useState('')
+  const [locationId, setLocationId] = useState<string | null>(null)
   const [participants, setParticipants] = useState<string[]>([])
   const [conflict, setConflict] = useState('')
   const [rules, setRules] = useState('')
   const [hiddenTruth, setHiddenTruth] = useState('')
+  const [spawningExtra, setSpawningExtra] = useState(false)
+  const [extraRoleHint, setExtraRoleHint] = useState('')
   const [secretKeywords, setSecretKeywords] = useState('')
   const [localState, setLocalState] = useState<LocalStateDraft[]>([])
   const [clocks, setClocks] = useState<ClockDraft[]>([])
@@ -186,12 +191,14 @@ export function CreateSceneDialog() {
     )
     setMode(prefill?.mode ?? 'DUNGEON')
     setLocation(fallbackLocation)
+    setLocationId(prefill?.location_id ?? null)
     setParticipants(
       aliveIds && aliveIds.length > 0 ? aliveIds.slice(0, nextMax) : [],
     )
     setConflict(prefill?.initial_conflict ?? '')
     setRules(prefill?.override_rules ?? '')
-    setHiddenTruth('')
+    setHiddenTruth(prefill?.hidden_truth ?? '')
+    setExtraRoleHint('')
     setSecretKeywords('')
     setLocalState([])
     setClocks([])
@@ -379,6 +386,7 @@ export function CreateSceneDialog() {
       const scene = await api.createScene({
         mode,
         location: location.trim(),
+        location_id: locationId,
         participants,
         participant_options: cleanedOptions,
         initial_conflict: conflict.trim(),
@@ -510,10 +518,32 @@ export function CreateSceneDialog() {
 
           <div className="space-y-1.5">
             <Label htmlFor="scene-location">地点</Label>
+            {locations.length > 0 ? (
+              <select
+                value={locationId ?? ''}
+                onChange={(event) => {
+                  const nextId = event.target.value || null
+                  setLocationId(nextId)
+                  const loc = locations.find((item) => item.id === nextId)
+                  if (loc) setLocation(loc.name)
+                }}
+                className="mb-1 h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px]"
+              >
+                <option value="">自由填写地点</option>
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <Input
               id="scene-location"
               value={location}
-              onChange={(event) => setLocation(event.target.value)}
+              onChange={(event) => {
+                setLocation(event.target.value)
+                setLocationId(null)
+              }}
               placeholder="例：封闭石室 / 文华殿偏阁 / 停电主餐厅"
             />
           </div>
@@ -571,6 +601,61 @@ export function CreateSceneDialog() {
                 ? `余韵小剧场允许 1~${participantLimit} 人开演。`
                 : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；勾选参与角色后可使用下方 AI 企划本场。`}
             </p>
+            {locations.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-sm border border-border/50 bg-white/[0.015] p-2">
+                <Input
+                  value={extraRoleHint}
+                  onChange={(e) => setExtraRoleHint(e.target.value)}
+                  placeholder="L4 群演身份（可选，如：茶肆掌柜）"
+                  className="h-7 min-w-[160px] flex-1 text-[10.5px]"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[10.5px]"
+                  disabled={spawningExtra || submitting}
+                  onClick={async () => {
+                    const targetLocId = locationId ?? locations[0]?.id
+                    if (!targetLocId) return
+                    setSpawningExtra(true)
+                    try {
+                      const res = await api.spawnExtras({
+                        location_id: targetLocId,
+                        role_hint: extraRoleHint.trim() || null,
+                        count: 1,
+                      })
+                      for (const extraChar of res.characters) {
+                        addCharacter(extraChar)
+                        setParticipants((prev) =>
+                          prev.includes(extraChar.id) ||
+                          prev.length >= participantLimit
+                            ? prev
+                            : [...prev, extraChar.id],
+                        )
+                      }
+                      setExtraRoleHint('')
+                      toast.success(
+                        `已召唤 L4 群演「${res.characters[0]?.immutable_core.name ?? ''}」并加入本场`,
+                      )
+                    } catch (error) {
+                      toast.error(
+                        error instanceof Error ? error.message : '召唤群演失败',
+                      )
+                    } finally {
+                      setSpawningExtra(false)
+                    }
+                  }}
+                >
+                  {spawningExtra ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <Plus className="size-3" />
+                  )}
+                  召唤路人 (L4)
+                </Button>
+              </div>
+            ) : null}
             {participants.length > 0 ? (
               <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
                 <p className="text-[10px] font-medium text-muted-foreground/75">

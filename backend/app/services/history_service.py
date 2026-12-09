@@ -27,6 +27,7 @@ from app.schemas.chapter import ChapterIndex
 from app.schemas.character import Character
 from app.schemas.common import BRANCH_NAME_RE
 from app.schemas.entities import Faction, Item, Location, PowerSystem
+from app.schemas.events import EventChunk, SummaryNode
 from app.schemas.history import (
     BranchInfo,
     CommitDiffFile,
@@ -39,6 +40,7 @@ from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
 from app.schemas.preset import ScenePresetLibrary
+from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
 from app.schemas.world import World
@@ -722,6 +724,18 @@ class HistoryService:
                     fact = Fact.model_validate_json(payload)
                     if fact.id != Path(path).stem:
                         raise ValueError("事实 ID 与文件名不一致")
+                elif path.startswith("events/"):
+                    chunk = EventChunk.model_validate_json(payload)
+                    if f"chunk_{chunk.chunk_index:06d}" != Path(path).stem:
+                        raise ValueError("事件分块索引与文件名不一致")
+                elif path.startswith("summaries/"):
+                    summary = SummaryNode.model_validate_json(payload)
+                    if summary.id != Path(path).stem:
+                        raise ValueError("摘要 ID 与文件名不一致")
+                elif path.startswith("proposals/"):
+                    proposal = Proposal.model_validate_json(payload)
+                    if proposal.id != Path(path).stem:
+                        raise ValueError("提案 ID 与文件名不一致")
                 elif path.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(path).stem:

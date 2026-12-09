@@ -491,42 +491,51 @@ class Character(StrictModel):
 | :--- | :--- | :--- |
 | L0 | 舞台上的角色 | 不参与快进（快进要求没有进行中的场景，见 §11） |
 | L1 | `protagonist` / `major` | 推进议程：每次调用批量处理至多 `SIM_BATCH_SIZE = 6` 人 |
-| L2 | 势力 | 势力意志：每次调用批量处理至多 4 个势力，推进势力议程 |
-| L3 | `minor` | 不单独调用；由所属势力或所在地点的模拟结果附带描述 |
-| L4 | `extra` / 路人 | 不预先存在；开场时按地点和势力模板按需生成，多次出场后可以晋升为 `minor` |
+| L2 | 势力 | 势力意志：每次调用批量处理至多 `SIM_FACTION_BATCH_SIZE = 4` 个势力，推进势力议程 |
+| L3 | `minor`（及预算降级的 L1） | 不单独调用；由所属势力或同地点 L1 的模拟结果附带描述，无则生成确定性生活描述 |
+| L4 | `extra` / 路人 | 不预先存在；开场时按地点和势力模板按需生成，多次出场后可以晋升为 `minor` / `major` |
 
 ### 10.2 议程
 
 ```python
 class AgendaStep(StrictModel):
     description: NonEmptyStr
-    status: Literal["pending", "in_progress", "done", "failed", "abandoned"]
+    status: Literal["pending", "in_progress", "done", "failed", "abandoned"] = "pending"
 
 class Agenda(StrictModel):
     long_term_goal: NonEmptyStr             # 来自 core_obsession 与当前目标
-    current_plan: list[AgendaStep] = Field(max_length=5)
+    current_plan: list[AgendaStep] = Field(default_factory=list, max_length=5)
     location_intent_id: LocationId | None = None   # 打算前往的地点
+    travel_days_progress: int = Field(default=0, ge=0)
 ```
 
-`Character.agenda`（L1）和 `Faction.agenda`（L2）都使用这个结构。议程本身属于"天道视角"数据，不直接注入其他角色。
+`Character.agenda`（L1）和 `Faction.agenda`（L2）都使用这个结构（兼容读取 V1.7 遗留字符串形式）。议程本身属于“天道视角”数据，不直接注入其他角色。
 
 ### 10.3 快进流水线（`WorldSimService.timeskip(days)`）
 
-1. **确定性阶段（零 LLM）**：推进时钟；传闻过期；轻伤按天数恢复（绝不复活死者）；约定倒计时检查（M23）；按路程天数推进 `location_intent_id` 的移动。
-2. **势力意志（L2）**：按影响力排序批量调用，产出势力层面的事件和提案（结盟、宣战、扩张、悬赏）。
-3. **角色议程（L1）**：按 `protagonist > major`、近期活跃度排序批量调用，产出议程推进、`sim_step` 事件、少量记忆，以及提案（破境、获得 / 失去物品、死亡）。
-4. **冲突检测（零 LLM）**：两个及以上 L1 角色或势力在同一地点、相近时间相交；争夺同一 `unique` 物品；敌对势力的成员相遇；约定到期 → 生成**冲突钩子**（预填参与者、地点、初始冲突、建议的隐藏真相）。
-5. **写回**：低影响的结果（日常、位置变化、议程推进）直接落盘；高影响的结果全部进入 `proposals/`；写入任何角色的记忆或认知之前，按目标角色做观察者安检（ADR-V17-05）。
+1. **确定性阶段（零 LLM）**：推进时钟；传闻过期清理；轻伤（轻伤/微伤/擦伤/疲惫，`days >= 3`）恢复为健康（绝不复活死者、不自动治愈重伤/濒死）；经验累加与瓶颈锁定；约定倒计时检查（M23）；按 `Location.adjacent` 最短路程天数推进 `location_intent_id` 的移动并写 `sim_step` 事件。
+2. **势力意志（L2）**：按实力规模排序批量调用 `sim_faction_batch.j2`（`FAST_MODEL`），产出势力议程更新、`minor` 附带简述、`sim_step` 事件与高影响提案（`faction_relation`、`faction_membership`）；传闻必须经公开传闻安检，不通过则丢弃。
+3. **角色议程（L1）**：按显式纳入 > `protagonist` > `major` > 近期活跃度排序批量调用 `sim_character_batch.j2`（`FAST_MODEL`），产出日常简报、议程推进、`sim_step` / `daily` 事件、主观记忆与高影响提案（`death`、`item_transfer`、`breakthrough`、`publicize_fact`、`evolution`）。
+4. **冲突检测（零 LLM）**：同一 `location_id` 的多位 L1 相交（`co_location`）；争夺同一 `unique` 物品（`unique_item_contest`）；敌对势力成员同地相遇或进入敌对控制区（`hostile_factions`）；约定到期（`commitment_due`）→ 生成**冲突钩子**（`ConflictHook`，预填参与者、地点、初始冲突、建议的隐藏真相）。
+5. **写回**：低影响的结果（日常、位置变化、议程推进）直接落盘；高影响的结果全部进入 `proposals/`；写入任何角色的记忆、认知或对其可见的事件之前，按目标角色做**观察者二次安检**（ADR-V17-05）：未通过的条目一律丢弃，在 `filtered_warnings` 脱敏提示，若定位到未公开 `Fact` 则生成 `publicize_fact` 提案。
 
 ### 10.4 预算与降级
 
-- 预估调用数 = `ceil(L2 数 / 4) + ceil(L1 数 / 6) + 1（钩子）`；超出 `TIMESKIP_MAX_CALLS` 时，按优先级裁剪：先把排名靠后的 L1 角色降为 L3 处理，再合并 L2 批次。
-- 前端快进弹窗在执行前展示预估调用数和降级名单，作者可以手动调整本次参与模拟的角色。
+- 冲突检测为纯确定性（0 次 LLM），预估 LLM 调用数 = `ceil(L2 数 / SIM_FACTION_BATCH_SIZE) + ceil(L1 数 / SIM_BATCH_SIZE)`；超出 `TIMESKIP_MAX_CALLS`（默认 24）时，按优先级裁剪：先把排名靠后的 L1 角色降为 L3 处理，若仍超预算再将 L2 势力合并为不超过预算的批次。
+- 若配置 `TIMESKIP_MAX_COST_USD` 且执行期间达到成本上限，跳过剩余非必需批次并记录降级。
+- 前端快进弹窗在执行前通过 `POST /api/world/sim/preview` 展示预估调用数和降级名单，作者可以手动调整本次参与模拟的角色。
 - 全部调用都记入 usage 账本，`operation = "timeskip_sim"`。
 
-### 10.5 提案队列
+### 10.5 提案队列与 API 契约
 
-`Proposal{id, kind, payload, source_event_id, status: pending/accepted/rejected, created_day}`；kind 包括 `death`、`item_transfer`、`breakthrough`、`faction_relation`、`faction_membership`、`publicize_fact`、`evolution`（沿用 V1.6 蜕变审批）。V1.6 中散落在时间轴卡片和结算弹窗中的审批，统一迁移到提案队列，旧 API 保留兼容。
+- `Proposal`（存盘于 `proposals/prop_*.json`）：`{id, kind, title, summary, reason, payload, source, source_event_id, source_scene_id, status: pending/accepted/rejected, created_day, resolved_day, resolution_note}`；`kind` 包括 `death`、`item_transfer`、`breakthrough`、`faction_relation`、`faction_membership`、`publicize_fact`、`evolution`。
+- `SettleService` 生成的蜕变/破境/公开化建议同步写入 `proposals/`，旧 `SettlePayload` 字段与旧接口保留向后兼容。
+- 模板导出仅在 `include_history=true` 时包含 `pending` 提案，**已处理（`accepted`/`rejected`）提案不进入模板包**。
+- **M21 REST API**：
+  - `POST /api/world/sim/preview`：零 LLM 预估 LOD 分级、批次、降级名单与可用预算；
+  - `POST /api/world/sim/timeskip`：执行 5 阶段分级世界模拟（存在 `ACTIVE` 场景时返回 409）；`POST /api/world/timeskip` 保留 `mode="legacy" | "sim"` 兼容；
+  - `GET /api/proposals`、`GET /api/proposals/{id}`、`POST /api/proposals/{id}/resolve`、`DELETE /api/proposals/{id}`：统一提案队列查询、采纳/驳回与清理；
+  - `POST /api/characters/extras/spawn`、`POST /api/characters/{id}/promote`：L4 群演按需生成与晋升。
 
 ---
 

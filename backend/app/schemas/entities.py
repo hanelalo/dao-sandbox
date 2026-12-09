@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
+from app.schemas.agenda import Agenda, coerce_agenda
 from app.schemas.character import Character, CharacterTier
 from app.schemas.common import (
     CharacterId,
@@ -161,8 +162,13 @@ class Faction(StrictModel):
     members: list[FactionMember] = Field(default_factory=list)
     strength: FactionStrength = Field(default_factory=FactionStrength)
     relations: dict[FactionId, FactionRelation] = Field(default_factory=dict)
-    agenda: TrimmedStr | None = None
+    agenda: Agenda | None = None
     tags: list[NonEmptyStr] = Field(default_factory=list)
+
+    @field_validator("agenda", mode="before")
+    @classmethod
+    def _coerce_faction_agenda(cls, value: Any) -> Any:
+        return coerce_agenda(value)
 
     @model_validator(mode="after")
     def _validate_faction(self) -> Faction:
@@ -242,8 +248,13 @@ class CreateFactionRequest(StrictModel):
     members: list[FactionMember] = Field(default_factory=list)
     strength: FactionStrength = Field(default_factory=FactionStrength)
     relations: dict[FactionId, FactionRelation] = Field(default_factory=dict)
-    agenda: TrimmedStr | None = None
+    agenda: Agenda | None = None
     tags: list[NonEmptyStr] = Field(default_factory=list)
+
+    @field_validator("agenda", mode="before")
+    @classmethod
+    def _coerce_create_agenda(cls, value: Any) -> Any:
+        return coerce_agenda(value)
 
 
 class FactionPatch(StrictModel):
@@ -253,8 +264,14 @@ class FactionPatch(StrictModel):
     members: list[FactionMember] | None = None
     strength: FactionStrength | None = None
     relations: dict[FactionId, FactionRelation] | None = None
-    agenda: TrimmedStr | None = None
+    agenda: Agenda | None = None
+    clear_agenda: bool = False
     tags: list[NonEmptyStr] | None = None
+
+    @field_validator("agenda", mode="before")
+    @classmethod
+    def _coerce_patch_agenda(cls, value: Any) -> Any:
+        return coerce_agenda(value)
 
 
 class DeleteFactionResponse(StrictModel):

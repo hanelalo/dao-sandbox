@@ -27,6 +27,8 @@ PERSONA_ID_RE = re.compile(r"^psn_[A-Za-z0-9_]+$")
 EVENT_ID_RE = re.compile(r"^evt_[A-Za-z0-9_]+$")
 SUMMARY_ID_RE = re.compile(r"^sum_[A-Za-z0-9_]+$")
 ARC_ID_RE = re.compile(r"^arc_[A-Za-z0-9_]+$")
+PROPOSAL_ID_RE = re.compile(r"^prop_[A-Za-z0-9_]+$")
+HOOK_ID_RE = re.compile(r"^hook_[A-Za-z0-9_]+$")
 ENTITY_ID_RE = re.compile(
     r"^(char|loc|fac|item|fact|realm|scene)_[A-Za-z0-9_]+$"
 )
@@ -114,6 +116,14 @@ SummaryId = Annotated[
 ArcId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, pattern=ARC_ID_RE.pattern),
+]
+ProposalId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=PROPOSAL_ID_RE.pattern),
+]
+HookId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=HOOK_ID_RE.pattern),
 ]
 EntityId = Annotated[
     str,

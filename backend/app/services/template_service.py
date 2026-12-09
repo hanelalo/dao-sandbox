@@ -35,6 +35,7 @@ from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
 from app.schemas.preset import ScenePresetLibrary
+from app.schemas.proposals import Proposal
 from app.schemas.scene import Scene
 from app.schemas.template import (
     TemplateCreateRequest,
@@ -205,6 +206,11 @@ class TemplateService:
                     or path.startswith("summaries/")
                 ):
                     files[path] = payload
+                elif path.startswith("proposals/"):
+                    proposal = Proposal.model_validate_json(payload)
+                    # 已处理（accepted / rejected）的提案不进入模板包（docs/07 §5.1）。
+                    if proposal.status == "pending":
+                        files[path] = payload
         return files
 
     def delete(self, template_id: str) -> None:
@@ -709,6 +715,12 @@ class TemplateService:
                         raise TemplateError(
                             f"摘要 ID 与文件名不一致：{relative}"
                         )
+                elif relative.startswith("proposals/"):
+                    proposal = Proposal.model_validate_json(payload)
+                    if proposal.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"提案 ID 与文件名不一致：{relative}"
+                        )
                 elif relative.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(relative).stem:
@@ -796,6 +808,8 @@ def _template_relative_allowed(relative: str) -> bool:
         return name.startswith("chunk_") and name.endswith(".json")
     if directory == "summaries":
         return name.startswith("sum_") and name.endswith(".json")
+    if directory == "proposals":
+        return name.startswith("prop_") and name.endswith(".json")
     if directory == "chapters":
         return name == "index.json" or name.endswith(".md")
     return False

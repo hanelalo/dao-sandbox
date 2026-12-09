@@ -73,6 +73,9 @@ interface InspectorForm {
   goal: string
   relationships: Record<string, Relationship>
   coreCommitments: string
+  agendaGoal: string
+  agendaLocationIntentId: string
+  agendaStepsText: string
   revealedPhrases: string
   privateMemory: string
   accentColor: AccentColor | null
@@ -109,6 +112,11 @@ function toForm(character: Character): InspectorForm {
     goal: character.cognitive_card.current_goal,
     relationships: structuredClone(character.relationships),
     coreCommitments: (character.core_commitments ?? []).join('\n'),
+    agendaGoal: character.agenda?.long_term_goal ?? '',
+    agendaLocationIntentId: character.agenda?.location_intent_id ?? '',
+    agendaStepsText: (character.agenda?.current_plan ?? [])
+      .map((step) => step.description)
+      .join('\n'),
     revealedPhrases: joinPhrases(character.revealed_phrases),
     privateMemory: character.private_memory.join('\n'),
     accentColor: character.visual?.accent_color ?? null,
@@ -178,6 +186,23 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
       .map((item) => item.trim())
       .filter(Boolean)
       .slice(0, 5),
+    agenda: form.agendaGoal.trim()
+      ? {
+          long_term_goal: form.agendaGoal.trim(),
+          location_intent_id: form.agendaLocationIntentId || null,
+          current_plan: form.agendaStepsText
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .slice(0, 5)
+            .map((description) => ({
+              description,
+              status: 'pending' as const,
+            })),
+          travel_days_progress: character.agenda?.travel_days_progress ?? 0,
+        }
+      : null,
+    clear_agenda: !form.agendaGoal.trim(),
     revealed_phrases: splitPhrases(form.revealedPhrases),
     private_memory: form.privateMemory
       .split(/\r?\n/)
@@ -232,6 +257,9 @@ function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
     a.worldview === b.worldview &&
     a.goal === b.goal &&
     a.coreCommitments === b.coreCommitments &&
+    a.agendaGoal === b.agendaGoal &&
+    a.agendaLocationIntentId === b.agendaLocationIntentId &&
+    a.agendaStepsText === b.agendaStepsText &&
     a.revealedPhrases === b.revealedPhrases &&
     a.privateMemory === b.privateMemory &&
     a.accentColor === b.accentColor &&
@@ -319,6 +347,9 @@ function mergeExternal(
     ),
     revealedPhrases: pick('revealedPhrases'),
     coreCommitments: pick('coreCommitments'),
+    agendaGoal: pick('agendaGoal'),
+    agendaLocationIntentId: pick('agendaLocationIntentId'),
+    agendaStepsText: pick('agendaStepsText'),
     privateMemory: pick('privateMemory'),
     accentColor: pick('accentColor'),
     sealText: pick('sealText'),
@@ -766,7 +797,37 @@ function InspectorBody({
           </div>
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1.5">
-              <Label htmlFor="tier-level">角色分级</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="tier-level">角色分级</Label>
+                {character.tier_level === 'extra' ||
+                character.tier_level === 'minor' ? (
+                  <button
+                    type="button"
+                    disabled={busy || saving}
+                    onClick={async () => {
+                      const nextTier =
+                        character.tier_level === 'extra' ? 'minor' : 'major'
+                      try {
+                        const promoted = await api.promoteCharacter(
+                          character.id,
+                          { target_tier_level: nextTier },
+                        )
+                        setCharacter(promoted)
+                        toast.success(
+                          `${promoted.immutable_core.name} 已晋升为 ${nextTier}`,
+                        )
+                      } catch (error) {
+                        toast.error(
+                          error instanceof Error ? error.message : '晋升失败',
+                        )
+                      }
+                    }}
+                    className="text-[10px] text-gold hover:underline disabled:opacity-50"
+                  >
+                    晋升为 {character.tier_level === 'extra' ? 'minor' : 'major'}
+                  </button>
+                ) : null}
+              </div>
               <select
                 id="tier-level"
                 value={form.tierLevel}
@@ -1011,6 +1072,60 @@ function InspectorBody({
               value={form.goal}
               onChange={(event) => update('goal', event.target.value)}
               className="min-h-[56px]"
+            />
+          </div>
+        </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
+              <ScrollText className="size-3" />
+              角色议程 · 天道视角
+            </div>
+            <span className="text-[9px] text-muted-foreground/45">
+              绝不注入他人上下文
+            </span>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="agenda-goal">长期议程目标</Label>
+            <Input
+              id="agenda-goal"
+              value={form.agendaGoal}
+              onChange={(event) => update('agendaGoal', event.target.value)}
+              placeholder="留空表示无独立议程；例：潜入加玛帝都夺取异火"
+              className="h-8 text-[11px]"
+            />
+          </div>
+          {locationEntities.length > 0 ? (
+            <div className="space-y-1">
+              <Label htmlFor="agenda-loc">前往意图地点</Label>
+              <select
+                id="agenda-loc"
+                value={form.agendaLocationIntentId}
+                onChange={(event) =>
+                  update('agendaLocationIntentId', event.target.value)
+                }
+                className="h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px]"
+              >
+                <option value="">暂不移动</option>
+                {locationEntities.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    前往：{loc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <div className="space-y-1">
+            <Label htmlFor="agenda-steps">行动计划（每行一步，最多 5 步）</Label>
+            <Textarea
+              id="agenda-steps"
+              value={form.agendaStepsText}
+              onChange={(event) => update('agendaStepsText', event.target.value)}
+              placeholder="每行一步具体计划……"
+              className="min-h-[54px] text-[11px]"
             />
           </div>
         </section>
