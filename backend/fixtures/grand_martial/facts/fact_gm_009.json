@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_009",
+  "content": "海波东封印受损前曾是灵皇巅峰强手",
+  "subject_ids": [
+    "char_gm_009"
+  ],
+  "secrecy": "restricted",
+  "known_by": [
+    "char_gm_009",
+    "char_gm_006"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "灵皇修为被封"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

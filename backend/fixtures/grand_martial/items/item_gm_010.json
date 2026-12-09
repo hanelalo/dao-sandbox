@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_010",
+  "name": "寒霜冰凰印",
+  "kind": "skill",
+  "grade": "地阶中品",
+  "unique": false,
+  "holder_character_id": "char_gm_012",
+  "location_id": null,
+  "public_description": "寒霜宫镇教高阶斗技。",
+  "effects": [
+    "百丈冰封"
+  ],
+  "provenance_event_ids": []
+}

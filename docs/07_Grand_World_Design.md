@@ -704,10 +704,28 @@ class Thread(StrictModel):                  # 伏笔
 
 ## 14. Milestone 25：量级验收
 
-1. **原创大世界内置剧本**（D-4）：一套"斗破风格"的原创世界，至少包含 10 阶境界、40 个地点、12 个势力、60 个有名有姓的角色（其中 12 个 major）、30 件关键物品、20 条初始秘密 Fact、1 卷 3 条弧线的开局；随 `TemplateService` 的多模板机制发现。
-2. **规模压测**：用 `gen_stress_world.py` 生成 300 角色 / 1000 场景 / 20000 事件的存档，验证 §6.3 的性能预算，并把结果写入本节作为记录。
-3. **一致性审计脚本** `backend/scripts/audit_consistency.py`：引用完整性、`unique` 物品唯一持有、死者无后续行动、单场境界变化合规、化名不泄露真名、secret Fact 未出现在非知情者的记忆和可见事件中；输出报告，供试玩后检查。
-4. **长线试玩**：在内置大世界中连续推演一卷（≥ 50 个场景、≥ 20 次快进、≥ 3 次同时进行的多舞台），审计脚本零硬错误；抽查角色在第 50 场仍能正确引用第 1 场的核心事件。
+1. **原创大世界内置剧本**（D-4）：`backend/scripts/build_grand_martial_fixture.py` 生成《焚天炎域录》（`backend/fixtures/grand_martial` 与 `backend/fixtures/grand_martial_template.json`）：
+   - 10 阶境界（淬体境 → 炎帝境，每境 9 阶，共 90 小阶）；
+   - 42 个层级化地域（1 大陆 + 4 大域 + 7 城池 + 30 据点/遗址，含控制势力与相邻路程天数）；
+   - 12 个宗门/势力（含驻地、成员职位、外交网络与势力议程）；
+   - 60 名角色（2 名 `protagonist`、12 名 `major`、30 名 `minor`、16 名 `extra`，含 2 组非公开化名面具与 `acquaintances`）；
+   - 30 件关键物品（含多枚 `unique=true` 异火与宗门信物）；
+   - 22 条严格隔离的初始秘密/受限 Fact（含 6 条 `critical` 事实）；
+   - 1 卷 3 弧线开局（`narrative/volumes.json`）、3 项世界级约定（含三年演武之约）、3 条初期伏笔与 3 条初始事件；
+   - 由 `TemplateService` 自动发现并设为只读内置模板，激活后可直接通过 `audit_consistency.py`（0 硬错误）。
+2. **规模压测与热点优化**（`backend/scripts/gen_stress_world.py --events 20000 --benchmark`）：
+   - 测试规模：300 角色 / 60 地点 / 20 势力 / 200 物品 / 1000 场景 / 20,000 事件（100 块 × 200 条）。
+   - 优化过程：初测发现全冷/未命中缓存的四路召回在 ② 步对全部 3,136 条相关事件重复调用 `assert_observer_text_safe`（及 `security_spec_for`）导致 `context_build_ms=3539.44ms`；重构为 `ObserverSecuritySpec` 预计算、惰性回退兼容分支、排序后再对 Top-K 做安检截断，以及内部只读 `WorldRepository.events_for_entities(..., copy=False)`，召回与拼装耗时降至 **11.3ms**（提速约 313 倍）。
+   - **最终实测指标**（均满足 §6.3 预算）：
+     - `WorldRepository` 冷启动：`0.4904s`（预算 `<= 3.0s`）
+     - 单角色记忆召回 + 上下文拼装：`11.30ms`（预算 `<= 50.0ms`）
+     - 单轮 `StageService.next_turn` 非 LLM 开销：`108.34ms`（预算 `<= 200.0ms`）
+3. **一致性审计脚本** `backend/scripts/audit_consistency.py`：
+   - 离线全盘审计 6 类硬约束：引用完整性、`unique` 物品唯一持有与命名冲突、死者后续行动（`ACTIVE` 参与者 / 死后轮次 / 死后世界事件）、单场境界跳变超限、化名真名泄露至未识破者、秘密/受限 Fact 泄露至公开面或未授权角色。
+   - 注入 6 类故障均可 100% 检出；内置剧本与长线试玩归档均通过审计（`hard_errors=0`）。
+4. **长线试玩**（`backend/scripts/playtest_volume.py`）：
+   - 从 `grand_martial` 复制至临时沙盒执行一整卷推演（零真实 LLM 调用，`backend/data/` 零改动）：
+   - 实测结果：`scenes_settled=50`（跨卷 3 条弧线 18+17+15 场）、`timeskips=21`（`final_day=106`，触发 `commitment_hooks_fired=6`）、`max_concurrent_active_scenes=3`（3 路并行舞台同时推演与结算）、`scene1_recalled_at_scene50=true`（第 50 场仍可准确召回第 1 场核心记忆）、限知 POV 按弧线成书通过安全校验（`chapter_word_count=50`）、`events_total=1415`、`audit_ok=true`、`audit_hard_errors=0`。
 
 ---
 

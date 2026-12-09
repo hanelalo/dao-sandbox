@@ -1,0 +1,13 @@
+{
+  "id": "loc_reg_south",
+  "name": "南离炽原",
+  "kind": "region",
+  "parent_id": "loc_cont_01",
+  "description": "地火喷涌的火山丘陵，天焚阁与黑石坊市交错其间。",
+  "controlled_by": "fac_04",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "region"
+  ]
+}

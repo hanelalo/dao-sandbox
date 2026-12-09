@@ -1,0 +1,22 @@
+{
+  "id": "fact_gm_008",
+  "content": "墨影剑客实际是萧家二哥萧厉在黑角乱市潜伏的情报身份",
+  "subject_ids": [
+    "char_gm_004",
+    "fac_01"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_001",
+    "char_gm_004"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "墨影实为萧厉"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": "char_gm_004"
+}

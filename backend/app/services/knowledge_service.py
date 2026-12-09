@@ -591,14 +591,19 @@ class KnowledgeService:
         forbidden_private_thoughts: Iterable[str] = (),
         active_audience_only: bool = False,
         include_all_non_public: bool = False,
+        precomputed_spec: ObserverSecuritySpec | None = None,
         location: str = "文本",
     ) -> ObserverSecuritySpec:
-        spec = self.security_spec_for(
-            observer,
-            scene=scene,
-            extra_entity_ids=extra_entity_ids,
-            active_audience_only=active_audience_only,
-            include_all_non_public=include_all_non_public,
+        spec = (
+            precomputed_spec
+            if precomputed_spec is not None
+            else self.security_spec_for(
+                observer,
+                scene=scene,
+                extra_entity_ids=extra_entity_ids,
+                active_audience_only=active_audience_only,
+                include_all_non_public=include_all_non_public,
+            )
         )
         merged_allowed = _dedupe([*allowed_phrases, *spec.allowed_phrases])
         self._assert_phrases_not_leaked(

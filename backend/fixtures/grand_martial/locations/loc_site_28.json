@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_28",
+  "name": "星辰藏书阁",
+  "kind": "building",
+  "parent_id": "loc_city_di",
+  "description": "收录炎域三千年功法卷宗的九层楼。",
+  "controlled_by": "fac_11",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "building"
+  ]
+}

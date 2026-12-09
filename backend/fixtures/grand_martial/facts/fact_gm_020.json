@@ -1,0 +1,22 @@
+{
+  "id": "fact_gm_020",
+  "content": "玄冥骨老偷练禁法需要收集百名大炎师精血重塑骨胎",
+  "subject_ids": [
+    "char_gm_013",
+    "fac_10"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_013",
+    "char_gm_008"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "百师精血骨胎"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

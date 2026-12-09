@@ -1,0 +1,86 @@
+{
+  "id": "char_gm_003",
+  "tier_level": "major",
+  "location": "炎城后山林",
+  "location_id": "loc_site_02",
+  "faction_ids": [
+    "fac_03"
+  ],
+  "item_ids": [
+    "item_gm_002"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "药尘子",
+    "origin": "出自炎城后山林的名门强手（第1号核心角色）",
+    "core_obsession": "维系灵体游师的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "灵体游师",
+    "temperament": "毒舌护短",
+    "abilities": [
+      "骨灵火控"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵尊境·五阶",
+    "realm_id": "realm_08",
+    "stage_index": 4,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固炎城后山林局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_003_true",
+      "display_name": "药尘子",
+      "appearance": null,
+      "cover_story": "灵体游师",
+      "is_true_identity": true
+    },
+    {
+      "id": "psn_char_gm_003_disguise",
+      "display_name": "黑袍药师",
+      "appearance": null,
+      "cover_story": "神秘行踪不定的黑袍人物",
+      "is_true_identity": false
+    }
+  ],
+  "acquaintances": {
+    "char_gm_001": {
+      "persona_id": "psn_char_gm_001_true",
+      "knows_true_identity": true
+    },
+    "char_gm_002": {
+      "persona_id": "psn_char_gm_002_true",
+      "knows_true_identity": true
+    }
+  },
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进炎城后山林事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_site_02",
+    "travel_days_progress": 0
+  }
+}

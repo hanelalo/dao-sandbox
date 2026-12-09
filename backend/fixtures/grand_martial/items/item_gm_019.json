@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_019",
+  "name": "火莲莲子",
+  "kind": "material",
+  "grade": "奇珍",
+  "unique": false,
+  "holder_character_id": null,
+  "location_id": "loc_site_16",
+  "public_description": "地火旁边伴生的赤色莲子。",
+  "effects": [
+    "中和丹毒"
+  ],
+  "provenance_event_ids": []
+}

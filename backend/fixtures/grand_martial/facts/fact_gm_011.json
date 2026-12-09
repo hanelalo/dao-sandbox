@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_011",
+  "content": "炎神古殿遗址的青莲火井下方镇压着九幽炎脉母源",
+  "subject_ids": [
+    "loc_site_15",
+    "item_gm_001"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_003"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "九幽炎脉母源"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

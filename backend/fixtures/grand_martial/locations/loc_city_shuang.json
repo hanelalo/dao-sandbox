@@ -1,0 +1,16 @@
+{
+  "id": "loc_city_shuang",
+  "name": "玄冰壁城",
+  "kind": "city",
+  "parent_id": "loc_reg_north",
+  "description": "抗御极寒兽潮的坚城。",
+  "controlled_by": "fac_08",
+  "adjacent": {
+    "loc_city_di": 11,
+    "loc_site_27": 4
+  },
+  "danger_level": 3,
+  "tags": [
+    "city"
+  ]
+}

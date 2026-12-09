@@ -1,0 +1,23 @@
+{
+  "id": "fact_gm_001",
+  "content": "萧烬纳戒中寄居药尘子残魂并吞噬了其三年炎气",
+  "subject_ids": [
+    "char_gm_001",
+    "char_gm_003"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_001",
+    "char_gm_003"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "药尘子残魂",
+    "纳戒寄居"
+  ],
+  "critical": true,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": "char_gm_003"
+}

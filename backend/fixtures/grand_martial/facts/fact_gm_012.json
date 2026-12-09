@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_012",
+  "content": "万药谷长老会内部已有两人与玄冥教私通倒卖药方",
+  "subject_ids": [
+    "fac_03",
+    "fac_10"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_007"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "药谷内鬼倒方"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

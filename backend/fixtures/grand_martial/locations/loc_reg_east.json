@@ -1,0 +1,13 @@
+{
+  "id": "loc_reg_east",
+  "name": "东荒炎域",
+  "kind": "region",
+  "parent_id": "loc_cont_01",
+  "description": "玄剑宗与加玛诸城所在，灵气中庸却暗藏异火古迹。",
+  "controlled_by": "fac_02",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "region"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_016",
+  "content": "赤沙哨城那半张蛇纹残图实为进入炎神古殿的核心钥匙",
+  "subject_ids": [
+    "item_gm_018",
+    "loc_site_15"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_009"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "蛇图乃古殿钥匙"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

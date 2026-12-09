@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_015",
+  "name": "风极翼残骨",
+  "kind": "material",
+  "grade": "五阶",
+  "unique": false,
+  "holder_character_id": null,
+  "location_id": "loc_site_11",
+  "public_description": "上古风禽所留翼骨。",
+  "effects": [
+    "身法锻造"
+  ],
+  "provenance_event_ids": []
+}

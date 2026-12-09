@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_30",
+  "name": "天枢观星坛",
+  "kind": "site",
+  "parent_id": "loc_city_di",
+  "description": "推演天外秘境开启周期的古老石坛。",
+  "controlled_by": "fac_12",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "site"
+  ]
+}

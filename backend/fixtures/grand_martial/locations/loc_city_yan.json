@@ -1,0 +1,16 @@
+{
+  "id": "loc_city_yan",
+  "name": "乌坦炎城",
+  "kind": "city",
+  "parent_id": "loc_reg_east",
+  "description": "萧氏根基所在边城。",
+  "controlled_by": "fac_01",
+  "adjacent": {
+    "loc_city_jian": 4,
+    "loc_city_yao": 3
+  },
+  "danger_level": 1,
+  "tags": [
+    "city"
+  ]
+}

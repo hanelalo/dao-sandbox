@@ -1,0 +1,70 @@
+{
+  "id": "char_gm_006",
+  "tier_level": "major",
+  "location": "乌坦拍卖场",
+  "location_id": "loc_site_03",
+  "faction_ids": [
+    "fac_09"
+  ],
+  "item_ids": [
+    "item_gm_016"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "雅妃",
+    "origin": "出自乌坦拍卖场的名门强手（第4号核心角色）",
+    "core_obsession": "维系八面玲珑的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "八面玲珑",
+    "temperament": "精明长袖",
+    "abilities": [
+      "鉴宝瞳"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "炎师境·二阶",
+    "realm_id": "realm_03",
+    "stage_index": 1,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固乌坦拍卖场局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_006_true",
+      "display_name": "雅妃",
+      "appearance": null,
+      "cover_story": "八面玲珑",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进乌坦拍卖场事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_site_03",
+    "travel_days_progress": 0
+  }
+}

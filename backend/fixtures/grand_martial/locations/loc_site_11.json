@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_11",
+  "name": "魔兽山脉外围",
+  "kind": "site",
+  "parent_id": "loc_reg_east",
+  "description": "低阶魔核与草药富集的密林地带。",
+  "controlled_by": null,
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "site"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "fac_05",
+  "name": "暗影殿",
+  "description": "隐伏黑角乱市的刺杀与魂道暗桩，专猎灵体与高阶残魂。",
+  "hq_location_id": "loc_city_hei",
+  "members": [
+    {
+      "character_id": "char_gm_008",
+      "rank": "金面堂主",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_019",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_031",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_043",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_08",
+    "size_level": 4,
+    "summary": "镇派强手已达 灵尊境。"
+  },
+  "relations": {
+    "fac_02": "hostile",
+    "fac_11": "hostile",
+    "fac_10": "allied"
+  },
+  "agenda": {
+    "long_term_goal": "暗中搜寻各家古玉印记并抓捕炼药宗师残魂。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_hei",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

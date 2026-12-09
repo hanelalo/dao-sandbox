@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_013",
+  "content": "冰语仙子天生厄难冰体若无六品破厄圣丹三年内必寒毒蚀心",
+  "subject_ids": [
+    "char_gm_012"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_012",
+    "char_gm_007"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "厄难冰体寒毒"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

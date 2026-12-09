@@ -1,0 +1,15 @@
+{
+  "id": "grand_martial",
+  "name": "焚天炎域录",
+  "description": "原创东方玄幻大世界（V2.0 量级内置剧本）：10 重炎阶、42 地域、12 宗门、60 角色、30 异宝、22 秘密事实，1 卷 3 弧线开局。",
+  "schema_version": "2.0.0",
+  "source_app_version": "2.0.0",
+  "created_at": "2026-12-09T00:00:00Z",
+  "tags": [
+    "grand_world",
+    "xianxia",
+    "martial",
+    "builtin"
+  ],
+  "builtin": true
+}

@@ -1,0 +1,15 @@
+{
+  "id": "loc_site_15",
+  "name": "炎神古殿遗址",
+  "kind": "realm_space",
+  "parent_id": "loc_reg_south",
+  "description": "传说镇压青莲地心火的地下岩浆海。",
+  "controlled_by": null,
+  "adjacent": {
+    "loc_city_hei": 2
+  },
+  "danger_level": 5,
+  "tags": [
+    "realm_space"
+  ]
+}

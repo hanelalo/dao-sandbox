@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_06",
+  "name": "青云演武殿",
+  "kind": "building",
+  "parent_id": "loc_city_jian",
+  "description": "玄剑宗举行三年论剑的主殿。",
+  "controlled_by": "fac_02",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "building"
+  ]
+}

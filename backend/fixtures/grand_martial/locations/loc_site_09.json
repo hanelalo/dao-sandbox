@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_09",
+  "name": "百草灵圃",
+  "kind": "site",
+  "parent_id": "loc_city_yao",
+  "description": "培育百年冰灵焰草的药谷。",
+  "controlled_by": "fac_03",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "site"
+  ]
+}

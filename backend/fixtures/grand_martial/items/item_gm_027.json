@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_027",
+  "name": "炎域备战丹匣_07",
+  "kind": "pill",
+  "grade": "三品",
+  "unique": false,
+  "holder_character_id": null,
+  "location_id": "loc_site_08",
+  "public_description": "各宗派储备的疗伤聚气丹匣编号 07。",
+  "effects": [
+    "快速回气"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_reg_central",
+  "name": "中州王城",
+  "kind": "region",
+  "parent_id": "loc_cont_01",
+  "description": "百家宗门朝圣之枢，星辰学院与炎域王庭屹立于此。",
+  "controlled_by": "fac_12",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "region"
+  ]
+}

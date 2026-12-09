@@ -1,0 +1,65 @@
+{
+  "id": "char_gm_029",
+  "tier_level": "minor",
+  "location": "乌坦炎城",
+  "location_id": "loc_city_yan",
+  "faction_ids": [
+    "fac_03"
+  ],
+  "item_ids": [],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "沙之佣兵甲",
+    "origin": "乌坦炎城常驻人物",
+    "core_obsession": "在炎域弱肉强食中求得一线立足之地"
+  },
+  "evolving_profile": {
+    "identity": "宗门中坚弟子",
+    "temperament": "谨慎务实",
+    "abilities": [
+      "基础炎掌"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "灵王境·一阶",
+    "realm_id": "realm_06",
+    "stage_index": 0,
+    "exp_progress": 15,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "打磨基础"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "明哲保身，静待风向。",
+    "current_goal": "安稳度日并留意城中动向。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_029_true",
+      "display_name": "沙之佣兵甲",
+      "appearance": null,
+      "cover_story": "宗门中坚弟子",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "例行巡防",
+    "current_plan": [],
+    "location_intent_id": "loc_city_yan",
+    "travel_days_progress": 0
+  }
+}

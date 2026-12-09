@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_009",
+  "name": "星辰聚气诀",
+  "kind": "technique",
+  "grade": "地阶高品",
+  "unique": false,
+  "holder_character_id": "char_gm_014",
+  "location_id": null,
+  "public_description": "星辰学院核心心法。",
+  "effects": [
+    "提升纳气效率"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_001",
+  "name": "青莲地心炎火种",
+  "kind": "flame",
+  "grade": "天火榜十九",
+  "unique": true,
+  "holder_character_id": null,
+  "location_id": "loc_site_15",
+  "public_description": "孕育于大地岩浆深处的青色莲火，极难驯服。",
+  "effects": [
+    "引燃万火"
+  ],
+  "provenance_event_ids": []
+}

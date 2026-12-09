@@ -1,0 +1,58 @@
+{
+  "id": "char_gm_050",
+  "tier_level": "extra",
+  "location": "乌坦炎城",
+  "location_id": "loc_city_yan",
+  "faction_ids": [],
+  "item_ids": [],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "炎域散修_06",
+    "origin": "乌坦炎城常驻人物",
+    "core_obsession": "在炎域弱肉强食中求得一线立足之地"
+  },
+  "evolving_profile": {
+    "identity": "游方历练武徒",
+    "temperament": "谨慎务实",
+    "abilities": [
+      "基础炎掌"
+    ],
+    "traits": []
+  },
+  "progression": {
+    "tier": "炎师境·一阶",
+    "realm_id": "realm_03",
+    "stage_index": 0,
+    "exp_progress": 15,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "打磨基础"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "明哲保身，静待风向。",
+    "current_goal": "安稳度日并留意城中动向。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_050_true",
+      "display_name": "炎域散修_06",
+      "appearance": null,
+      "cover_story": "游方历练武徒",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": null
+}

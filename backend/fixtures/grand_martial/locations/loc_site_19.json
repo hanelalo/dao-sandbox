@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_19",
+  "name": "黑角暗拍殿",
+  "kind": "building",
+  "parent_id": "loc_city_hei",
+  "description": "黑夜开市的高危黑市大殿。",
+  "controlled_by": "fac_05",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "building"
+  ]
+}

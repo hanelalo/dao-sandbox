@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_25",
+  "name": "极寒冰渊",
+  "kind": "site",
+  "parent_id": "loc_city_shuang",
+  "description": "寒风如刀的绝境冰裂谷。",
+  "controlled_by": "fac_08",
+  "adjacent": {},
+  "danger_level": 5,
+  "tags": [
+    "site"
+  ]
+}

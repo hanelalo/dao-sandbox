@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_018",
+  "content": "玄剑宗云韵宗主昔年曾欠药尘子一位故友救命因果",
+  "subject_ids": [
+    "char_gm_005",
+    "char_gm_003"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_005"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "云韵昔年因果"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

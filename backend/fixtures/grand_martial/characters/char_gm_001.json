@@ -1,0 +1,96 @@
+{
+  "id": "char_gm_001",
+  "tier_level": "protagonist",
+  "location": "乌坦炎城",
+  "location_id": "loc_city_yan",
+  "faction_ids": [
+    "fac_01"
+  ],
+  "item_ids": [
+    "item_gm_005",
+    "item_gm_007"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "萧烬",
+    "origin": "萧氏三少，三年前修为骤跌沦为笑柄，实则心性如铁。",
+    "core_obsession": "三年之约必亲手洗雪退婚之辱"
+  },
+  "evolving_profile": {
+    "identity": "萧家落魄少年",
+    "temperament": "外冷内灼、隐忍筹谋",
+    "abilities": [
+      "八极崩",
+      "吸掌",
+      "炎纹步"
+    ],
+    "traits": [
+      "重情义",
+      "睚眦必报"
+    ]
+  },
+  "progression": {
+    "tier": "聚炎境·三阶",
+    "realm_id": "realm_02",
+    "stage_index": 2,
+    "exp_progress": 35,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "锤炼实战悟破阶机缘"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "黄金配角之首，实力决定话语权。",
+    "current_goal": "重铸根基并于三年之期登临玄剑山门。"
+  },
+  "relationships": {
+    "char_gm_002": {
+      "trust": -65,
+      "impression": "当年悔婚伤我萧门颜面，今日必争高低。"
+    }
+  },
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_001_true",
+      "display_name": "萧烬",
+      "appearance": null,
+      "cover_story": "萧家落魄少年",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {
+    "char_gm_002": {
+      "persona_id": "psn_char_gm_002_true",
+      "knows_true_identity": true
+    },
+    "char_gm_003": {
+      "persona_id": "psn_char_gm_003_true",
+      "knows_true_identity": true
+    }
+  },
+  "memories": [
+    {
+      "event_id": "evt_gm_0001",
+      "note": "三年演武之约是我立身炎域的起点，绝不退缩。",
+      "importance": 5,
+      "pinned": true
+    }
+  ],
+  "core_commitments": [
+    "于三年期满之日亲赴云岚剑都履行演武之约。"
+  ],
+  "agenda": {
+    "long_term_goal": "重铸根基并于三年之期登临玄剑山门。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_yan",
+    "travel_days_progress": 0
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "id": "fac_06",
+  "name": "赤沙佣兵团",
+  "description": "活跃南离大漠与青山裂谷的豪侠团伙，重金求酬讲义气。",
+  "hq_location_id": "loc_city_sha",
+  "members": [
+    {
+      "character_id": "char_gm_009",
+      "rank": "客座供奉",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_020",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_032",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_044",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_05",
+    "size_level": 2,
+    "summary": "镇派强手已达 灵宗境。"
+  },
+  "relations": {
+    "fac_04": "friendly",
+    "fac_09": "friendly",
+    "fac_10": "hostile"
+  },
+  "agenda": {
+    "long_term_goal": "开辟青山至赤沙的新商路并探寻古井宝藏。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_sha",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

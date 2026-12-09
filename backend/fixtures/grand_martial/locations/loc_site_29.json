@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_29",
+  "name": "炎京金銮台",
+  "kind": "building",
+  "parent_id": "loc_city_di",
+  "description": "炎域王庭召见十大宗门使节的高台。",
+  "controlled_by": "fac_12",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "building"
+  ]
+}

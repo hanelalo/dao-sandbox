@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_17",
+  "name": "天焚练气塔",
+  "kind": "building",
+  "parent_id": "loc_city_di",
+  "description": "依靠地底陨落心炎驱动的修炼高塔。",
+  "controlled_by": "fac_11",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "building"
+  ]
+}

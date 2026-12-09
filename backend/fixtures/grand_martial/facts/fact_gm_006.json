@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_006",
+  "content": "天焚炼气塔地底心炎封印已出现三寸裂隙将在年内反扑",
+  "subject_ids": [
+    "fac_11",
+    "loc_site_17"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_014"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "塔底心炎裂隙"
+  ],
+  "critical": true,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

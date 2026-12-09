@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_007",
+  "name": "玄重玄铁尺",
+  "kind": "artifact",
+  "grade": "地阶初品",
+  "unique": true,
+  "holder_character_id": "char_gm_001",
+  "location_id": null,
+  "public_description": "通体黝黑沉重逾千斤的奇门重尺。",
+  "effects": [
+    "压制修为锤体"
+  ],
+  "provenance_event_ids": []
+}

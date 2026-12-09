@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_21",
+  "name": "赤沙驿馆",
+  "kind": "building",
+  "parent_id": "loc_city_sha",
+  "description": "大漠行商休整饮酒的土垒客栈。",
+  "controlled_by": "fac_06",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "building"
+  ]
+}

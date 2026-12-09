@@ -1,0 +1,70 @@
+{
+  "id": "char_gm_012",
+  "tier_level": "major",
+  "location": "玄冰壁城",
+  "location_id": "loc_city_shuang",
+  "faction_ids": [
+    "fac_08"
+  ],
+  "item_ids": [
+    "item_gm_010"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "冰语仙子",
+    "origin": "出自玄冰壁城的名门强手（第10号核心角色）",
+    "core_obsession": "维系冰域传人的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "冰域传人",
+    "temperament": "沉静决绝",
+    "abilities": [
+      "极寒星落"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵皇境·七阶",
+    "realm_id": "realm_07",
+    "stage_index": 6,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固玄冰壁城局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_012_true",
+      "display_name": "冰语仙子",
+      "appearance": null,
+      "cover_story": "冰域传人",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进玄冰壁城事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_city_shuang",
+    "travel_days_progress": 0
+  }
+}

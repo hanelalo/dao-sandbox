@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_008",
+  "name": "天工皇级战傀图谱",
+  "kind": "technique",
+  "grade": "地阶中品",
+  "unique": true,
+  "holder_character_id": "char_gm_011",
+  "location_id": null,
+  "public_description": "记载古傀核心阵纹的金属卷轴。",
+  "effects": [
+    "推演高阶傀儡"
+  ],
+  "provenance_event_ids": []
+}

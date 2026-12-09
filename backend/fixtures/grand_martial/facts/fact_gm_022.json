@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_022",
+  "content": "天焚阁少阁主炎烈身怀远古火灵战体尚未彻底觉醒",
+  "subject_ids": [
+    "char_gm_010",
+    "fac_04"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_010"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "火灵战体未觉"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

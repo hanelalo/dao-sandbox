@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_23",
+  "name": "天焚总舵",
+  "kind": "building",
+  "parent_id": "loc_reg_south",
+  "description": "天焚阁操控南离火道商路的高楼。",
+  "controlled_by": "fac_04",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "building"
+  ]
+}

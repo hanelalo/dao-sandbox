@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_02",
+  "name": "炎城后山林",
+  "kind": "site",
+  "parent_id": "loc_city_yan",
+  "description": "少年主角秘密修习禁诀的山涧密林。",
+  "controlled_by": "fac_01",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "site"
+  ]
+}

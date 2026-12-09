@@ -1,0 +1,92 @@
+{
+  "id": "char_gm_002",
+  "tier_level": "protagonist",
+  "location": "云岚剑都",
+  "location_id": "loc_city_jian",
+  "faction_ids": [
+    "fac_02"
+  ],
+  "item_ids": [
+    "item_gm_006"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "纳兰璃",
+    "origin": "玄剑宗首席亲传女徒，天赋绝伦，受宗门长老寄予厚望。",
+    "core_obsession": "不甘沦为门阀联姻棋子，欲凭剑道自定终身"
+  },
+  "evolving_profile": {
+    "identity": "玄剑宗少宗主候选",
+    "temperament": "孤高冷傲、外疏内坚",
+    "abilities": [
+      "玄风剑诀",
+      "御风破"
+    ],
+    "traits": [
+      "骄傲",
+      "果决"
+    ]
+  },
+  "progression": {
+    "tier": "炎师境·七阶",
+    "realm_id": "realm_03",
+    "stage_index": 6,
+    "exp_progress": 35,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "锤炼实战悟破阶机缘"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "强者自掌命运，宗门清誉重于儿女私情。",
+    "current_goal": "在三年论剑前突破大炎师境。"
+  },
+  "relationships": {
+    "char_gm_001": {
+      "trust": -30,
+      "impression": "萧家少年的傲气颇为棘手，不可小觑。"
+    }
+  },
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_002_true",
+      "display_name": "纳兰璃",
+      "appearance": null,
+      "cover_story": "玄剑宗少宗主候选",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {
+    "char_gm_001": {
+      "persona_id": "psn_char_gm_001_true",
+      "knows_true_identity": true
+    },
+    "char_gm_003": {
+      "persona_id": "psn_char_gm_003_disguise",
+      "knows_true_identity": false
+    }
+  },
+  "memories": [
+    {
+      "event_id": "evt_gm_0001",
+      "note": "此约关乎玄剑宗体面，三年后必当全力以赴。",
+      "importance": 5,
+      "pinned": true
+    }
+  ],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "在三年论剑前突破大炎师境。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_jian",
+    "travel_days_progress": 0
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_12",
+  "name": "青山裂谷",
+  "kind": "site",
+  "parent_id": "loc_reg_east",
+  "description": "佣兵护送与偷袭频发的深渊峡谷。",
+  "controlled_by": "fac_06",
+  "adjacent": {},
+  "danger_level": 4,
+  "tags": [
+    "site"
+  ]
+}

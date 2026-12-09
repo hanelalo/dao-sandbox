@@ -1,0 +1,16 @@
+{
+  "id": "cmt_01",
+  "title": "三年演武之约",
+  "party_ids": [
+    "char_gm_001",
+    "char_gm_002"
+  ],
+  "deadline_day": 90,
+  "warn_days_before": 10,
+  "stakes": "输家须公开认输退步，胜者将重塑东荒年轻一辈名次。",
+  "location_id": "loc_site_06",
+  "secrecy_fact_id": null,
+  "status": "pending",
+  "warned_pre_due": false,
+  "created_day": 1
+}

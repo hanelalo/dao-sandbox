@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_005",
+  "name": "纳戒古环",
+  "kind": "artifact",
+  "grade": "无品阶古宝",
+  "unique": true,
+  "holder_character_id": "char_gm_001",
+  "location_id": null,
+  "public_description": "表面看似普通黑铁的纳戒。",
+  "effects": [
+    "储物一立方"
+  ],
+  "provenance_event_ids": []
+}

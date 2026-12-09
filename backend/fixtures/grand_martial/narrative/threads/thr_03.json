@@ -1,0 +1,11 @@
+{
+  "id": "thr_03",
+  "title": "边城少年骤跌之谜",
+  "description": "昔日少年三年功力停滞的真正根源尚待大白于天下。",
+  "planted_event_id": "evt_gm_0001",
+  "hint_event_ids": [],
+  "payoff_event_id": null,
+  "arc_id": "arc_01",
+  "secrecy_fact_id": "fact_gm_001",
+  "status": "planted"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_08",
+  "name": "万药鼎阁",
+  "kind": "building",
+  "parent_id": "loc_city_yao",
+  "description": "炼药大比专用百鼎金阶。",
+  "controlled_by": "fac_03",
+  "adjacent": {},
+  "danger_level": 1,
+  "tags": [
+    "building"
+  ]
+}

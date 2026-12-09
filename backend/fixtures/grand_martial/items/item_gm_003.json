@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_003",
+  "name": "陨落心炎幼种",
+  "kind": "flame",
+  "grade": "天火榜十四",
+  "unique": true,
+  "holder_character_id": null,
+  "location_id": "loc_site_17",
+  "public_description": "封印于天焚塔底的无形心火。",
+  "effects": [
+    "加速淬体"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,17 @@
+{
+  "id": "loc_city_yao",
+  "name": "百草药都",
+  "kind": "city",
+  "parent_id": "loc_reg_east",
+  "description": "丹香千里的炼药重城。",
+  "controlled_by": "fac_03",
+  "adjacent": {
+    "loc_city_yan": 3,
+    "loc_city_jian": 2,
+    "loc_city_sha": 6
+  },
+  "danger_level": 1,
+  "tags": [
+    "city"
+  ]
+}

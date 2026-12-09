@@ -1,0 +1,42 @@
+{
+  "id": "fac_10",
+  "name": "玄冥教",
+  "description": "南离黑域邪宗，驱使怨魂傀儡掠夺丹药矿脉。",
+  "hq_location_id": "loc_site_20",
+  "members": [
+    {
+      "character_id": "char_gm_013",
+      "rank": "左护法",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_024",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_036",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_07",
+    "size_level": 3,
+    "summary": "镇派强手已达 灵皇境。"
+  },
+  "relations": {
+    "fac_05": "allied",
+    "fac_03": "hostile",
+    "fac_08": "hostile"
+  },
+  "agenda": {
+    "long_term_goal": "伏击百草药队并抢夺紫晶源脉。",
+    "current_plan": [],
+    "location_intent_id": "loc_site_20",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

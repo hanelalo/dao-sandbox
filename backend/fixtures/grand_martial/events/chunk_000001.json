@@ -1,0 +1,55 @@
+{
+  "chunk_index": 1,
+  "events": [
+    {
+      "id": "evt_gm_0001",
+      "day": 1,
+      "kind": "scene_summary",
+      "summary": "三年前纳兰璃赴乌坦炎城当众立下三年之约，萧烬于演武场立誓登门洗雪前耻。",
+      "location_id": "loc_site_01",
+      "participant_ids": [
+        "char_gm_001",
+        "char_gm_002"
+      ],
+      "entity_tags": [],
+      "importance": 3,
+      "visible_to": null,
+      "fact_ids": [],
+      "source_scene_id": null,
+      "arc_id": null
+    },
+    {
+      "id": "evt_gm_0002",
+      "day": 1,
+      "kind": "sim_step",
+      "summary": "萧烬在后山林苦修不辍，修为重回聚炎境初阶并准备南下历练。",
+      "location_id": "loc_site_02",
+      "participant_ids": [
+        "char_gm_001"
+      ],
+      "entity_tags": [],
+      "importance": 3,
+      "visible_to": null,
+      "fact_ids": [],
+      "source_scene_id": null,
+      "arc_id": null
+    },
+    {
+      "id": "evt_gm_0003",
+      "day": 1,
+      "kind": "sim_step",
+      "summary": "百草药都筹备新一届炼药大比，聚宝商盟放出赤沙古殿流火传闻。",
+      "location_id": "loc_city_yao",
+      "participant_ids": [
+        "char_gm_006",
+        "char_gm_007"
+      ],
+      "entity_tags": [],
+      "importance": 3,
+      "visible_to": null,
+      "fact_ids": [],
+      "source_scene_id": null,
+      "arc_id": null
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_05",
+  "name": "玄剑山门",
+  "kind": "site",
+  "parent_id": "loc_city_jian",
+  "description": "云雾缭绕的三千级登天石阶。",
+  "controlled_by": "fac_02",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "site"
+  ]
+}

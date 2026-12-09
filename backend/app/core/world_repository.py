@@ -1151,13 +1151,23 @@ class WorldRepository:
                 result.append(event.model_copy(deep=True))
             return result
 
-    def events_for_entities(self, entity_ids: Iterable[str]) -> list[WorldEvent]:
+    def events_for_entities(
+        self, entity_ids: Iterable[str], *, copy: bool = True
+    ) -> list[WorldEvent]:
         with self._lock:
             matched: set[str] = set()
             for eid in entity_ids:
                 matched.update(self.events_by_entity.get(eid, ()))
+            if not matched:
+                return []
+            if copy:
+                return [
+                    self._events[eid].model_copy(deep=True)
+                    for eid in self._event_order
+                    if eid in matched and eid in self._events
+                ]
             return [
-                self._events[eid].model_copy(deep=True)
+                self._events[eid]
                 for eid in self._event_order
                 if eid in matched and eid in self._events
             ]

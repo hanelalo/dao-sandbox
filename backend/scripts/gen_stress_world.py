@@ -93,6 +93,7 @@ def generate_stress_world(
     faction_count: int = 20,
     item_count: int = 200,
     scene_count: int = 1000,
+    event_count: int = 0,
 ) -> dict[str, int]:
     """确定性生成符合 V1.7 Schema 的大规模合成存档（不进内置模板）。"""
     rng = random.Random(seed)
@@ -425,25 +426,268 @@ def generate_stress_world(
             scene.model_dump(mode="json"),
         )
 
-    return {
+    if event_count > 0:
+        _populate_events_facts_and_narrative(
+            output_dir,
+            rng=rng,
+            character_count=character_count,
+            location_count=location_count,
+            event_count=event_count,
+        )
+
+    result = {
         "characters": character_count,
         "locations": location_count,
         "factions": faction_count,
         "items": item_count,
         "scenes": scene_count,
     }
+    if event_count > 0:
+        result["events"] = event_count
+    return result
+
+
+def _populate_events_facts_and_narrative(
+    output_dir: Path,
+    *,
+    rng: random.Random,
+    character_count: int,
+    location_count: int,
+    event_count: int,
+) -> None:
+    from app.schemas.character import Character
+    from app.schemas.events import (
+        MAX_EVENTS_PER_CHUNK,
+        EventChunk,
+        MemoryRef,
+        WorldEvent,
+    )
+    from app.schemas.knowledge import Fact
+    from app.schemas.narrative import Arc, Volume, VolumeLibrary
+
+    char_ids = [f"char_{i:03d}" for i in range(character_count)]
+    loc_ids = [f"loc_{i:03d}" for i in range(max(1, location_count))]
+    mem_refs_by_char: dict[str, list[MemoryRef]] = {cid: [] for cid in char_ids}
+
+    chunk_events: list[WorldEvent] = []
+    chunk_index = 1
+    for idx in range(event_count):
+        c1 = char_ids[idx % character_count]
+        c2 = char_ids[(idx * 7 + 3) % character_count]
+        participants = [c1] if c1 == c2 else [c1, c2]
+        loc_id = loc_ids[idx % len(loc_ids)]
+        evt_id = f"evt_{idx + 1:06d}"
+        day = 1 + (idx // 40)
+        evt = WorldEvent(
+            id=evt_id,
+            day=day,
+            kind="sim_step" if idx % 3 else "scene_summary",
+            summary=(
+                f"第{day}天 {c1} 与 {c2} 在 {loc_id} 交汇历练"
+                f"（历史事件 #{idx + 1}）。"
+            ),
+            location_id=loc_id,
+            participant_ids=participants,
+            entity_tags=[loc_id],
+            importance=5 if idx < 100 else (1 + (idx % 4)),
+            fact_ids=[],
+        )
+        chunk_events.append(evt)
+        for cid in participants:
+            refs = mem_refs_by_char[cid]
+            if len(refs) < 24:
+                refs.append(
+                    MemoryRef(
+                        event_id=evt_id,
+                        note=f"经历过 {loc_id} 事件 #{idx + 1} 的余波。",
+                        importance=evt.importance,
+                        pinned=len(refs) < 3,
+                    )
+                )
+        if len(chunk_events) == MAX_EVENTS_PER_CHUNK:
+            chunk = EventChunk(chunk_index=chunk_index, events=chunk_events)
+            _dump_json(
+                output_dir / "events" / f"chunk_{chunk_index:06d}.json",
+                chunk.model_dump(mode="json"),
+            )
+            chunk_events = []
+            chunk_index += 1
+    if chunk_events:
+        chunk = EventChunk(chunk_index=chunk_index, events=chunk_events)
+        _dump_json(
+            output_dir / "events" / f"chunk_{chunk_index:06d}.json",
+            chunk.model_dump(mode="json"),
+        )
+
+    for cid, refs in mem_refs_by_char.items():
+        if not refs:
+            continue
+        cpath = output_dir / "characters" / f"{cid}.json"
+        if not cpath.exists():
+            continue
+        char = Character.model_validate_json(cpath.read_bytes())
+        char.memories = refs
+        _dump_json(cpath, char.model_dump(mode="json"))
+
+    for idx in range(20):
+        fid = f"fact_{idx + 1:04d}"
+        knower = char_ids[idx % character_count]
+        subject = char_ids[(idx + 5) % character_count]
+        fact = Fact(
+            id=fid,
+            secrecy="secret",
+            content=f"秘密秘闻_{idx + 1:04d}：涉及 {subject} 的隐秘往事",
+            subject_ids=[subject],
+            known_by=[knower],
+            keywords=[f"绝密暗语_{idx + 1:04d}"],
+            critical=idx < 5,
+        )
+        _dump_json(output_dir / "facts" / f"{fid}.json", fact.model_dump(mode="json"))
+
+    volumes = VolumeLibrary(
+        volumes=[
+            Volume(
+                id="vol_stress_01",
+                title="压力测试第一卷",
+                arcs=[
+                    Arc(id="arc_stress_01", title="第一弧线"),
+                    Arc(id="arc_stress_02", title="第二弧线"),
+                    Arc(id="arc_stress_03", title="第三弧线"),
+                ],
+            )
+        ]
+    )
+    _dump_json(
+        output_dir / "narrative" / "volumes.json",
+        volumes.model_dump(mode="json"),
+    )
+
+
+async def run_scale_benchmark(data_dir: Path) -> dict[str, float]:
+    """测量 300 角色 / 1000 场景 / 20k 事件下的冷启动、上下文召回与单轮开销。"""
+    import asyncio
+    import time
+
+    from app.core.state_manager import StateManager
+    from app.schemas.agent_io import (
+        CharacterActionOutput,
+        PickActorOutput,
+        RefereeOutput,
+        RefereeStateDiff,
+    )
+    from app.services.runtime import build_services
+    from tests.fakes import FakeGateway
+
+    # 清除派生缓存确保测量真实冷启动
+    cache_dir = data_dir / ".cache"
+    if cache_dir.exists():
+        import shutil
+
+        shutil.rmtree(cache_dir)
+
+    picked_actor = ["char_000"]
+    t0 = time.perf_counter()
+    state = StateManager(data_dir)
+    state.ensure_dirs()
+    state.ensure_manifest()
+    gateway = FakeGateway(
+        {
+            PickActorOutput: lambda _m: PickActorOutput(
+                actor_id=picked_actor[0],
+            ),
+            CharacterActionOutput: lambda _m: CharacterActionOutput(
+                thought="先稳住阵脚观察局势。",
+                action_intent="微微颔首戒备四周",
+                speech="诸位且慢，此事仍需从长计议。",
+            ),
+            RefereeOutput: lambda _m: RefereeOutput(
+                referee_result="场中气机微沉，众人暂且按兵不动。",
+                state_diff=RefereeStateDiff(),
+            ),
+        }
+    )
+    services = build_services(state=state, gateway=gateway)
+    cold_start_s = time.perf_counter() - t0
+
+    assert services.repo is not None
+    scenes = services.repo.list_scenes()
+    active_scene = next(sc for sc in scenes if sc.status == "ACTIVE")
+    target_cid = active_scene.participants[0]
+    picked_actor[0] = target_cid
+    world = services.repo.get_world()
+    target_char = services.repo.get_character(target_cid)
+
+    # 测量单个角色召回 + 上下文拼装耗时（每次清空场景级回忆缓存测真成本）
+    t_ctx0 = time.perf_counter()
+    for _ in range(5):
+        services.memory.invalidate_scene_cache(active_scene.scene_id)
+        recalled = services.memory.recall(
+            target_char,
+            active_scene,
+            current_day=world.clock.current_day,
+        )
+        services.context.build_character_messages(
+            world,
+            target_char,
+            active_scene,
+            memory_block_override=recalled.text,
+        )
+    context_build_ms = ((time.perf_counter() - t_ctx0) / 5.0) * 1000.0
+
+    # 测量单轮 next_turn 非 LLM 综合耗时（使用 FakeGateway）
+    await asyncio.sleep(0)
+    t_turn0 = time.perf_counter()
+    async for _ev in services.stage.next_turn(active_scene.scene_id):
+        pass
+    next_turn_ms = (time.perf_counter() - t_turn0) * 1000.0
+
+    return {
+        "cold_start_s": round(cold_start_s, 4),
+        "context_build_ms": round(context_build_ms, 2),
+        "next_turn_ms": round(next_turn_ms, 2),
+    }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="生成 V1.7 规模压测存档")
-    parser.add_argument("--output", required=True, type=Path, help="输出目录")
+    import asyncio
+    import tempfile
+
+    parser = argparse.ArgumentParser(description="生成 V1.7 / V2.0 规模压测存档")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="输出目录（搭配 --benchmark 省略时自动用临时目录）",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--characters", type=int, default=300)
     parser.add_argument("--locations", type=int, default=60)
     parser.add_argument("--factions", type=int, default=20)
     parser.add_argument("--items", type=int, default=200)
     parser.add_argument("--scenes", type=int, default=1000)
+    parser.add_argument("--events", type=int, default=20000)
+    parser.add_argument("--benchmark", action="store_true")
     args = parser.parse_args()
+
+    if args.output is None and not args.benchmark:
+        parser.error("未传 --benchmark 时必须指定 --output")
+
+    if args.output is None:
+        with tempfile.TemporaryDirectory(prefix="dao_bench_") as tmp:
+            out_dir = Path(tmp) / "data"
+            stats = generate_stress_world(
+                out_dir,
+                seed=args.seed,
+                character_count=args.characters,
+                location_count=args.locations,
+                faction_count=args.factions,
+                item_count=args.items,
+                scene_count=args.scenes,
+                event_count=args.events,
+            )
+            metrics = asyncio.run(run_scale_benchmark(out_dir))
+            print(f"基准统计 stats={stats} metrics={metrics}")
+        return
 
     stats = generate_stress_world(
         args.output,
@@ -453,8 +697,12 @@ def main() -> None:
         faction_count=args.factions,
         item_count=args.items,
         scene_count=args.scenes,
+        event_count=args.events,
     )
     print(f"已生成压测存档：{args.output} -> {stats}")
+    if args.benchmark:
+        metrics = asyncio.run(run_scale_benchmark(args.output))
+        print(f"基准耗时：{metrics}")
 
 
 if __name__ == "__main__":

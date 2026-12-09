@@ -1,0 +1,13 @@
+{
+  "id": "loc_reg_north",
+  "name": "极北玄霜",
+  "kind": "region",
+  "parent_id": "loc_cont_01",
+  "description": "万年冰封的北荒雪原，寒霜宫镇守极寒灵脉。",
+  "controlled_by": "fac_08",
+  "adjacent": {},
+  "danger_level": 4,
+  "tags": [
+    "region"
+  ]
+}

@@ -225,7 +225,7 @@
 
 ---
 
-## V2.0：活世界（当前焦点，M21–M25）
+## V2.0：活世界（已完成，M21–M25）
 
 **核心目标**：让镜头外的世界自行运转、多条线并行推进、叙事有卷与弧线的骨架，并以一套原创“斗破风格”大世界完成量级验收。
 
@@ -259,10 +259,11 @@
 - **完成记录（2026-12-09）**：细化 `docs/07_Grand_World_Design.md` §13 契约；新增 `schemas/workbench.py`、`schemas/lore_import.py`、`services/workbench_service.py`、`services/import_service.py`、`api/workbench.py` 与 `assist_import.j2`（已注册 `prompts.json` 并更新 `test_prompt_api` 16 项校验）；扩展 `ProposalService.batch_resolve`、`POST /api/proposals/batch-resolve` 及 `config.py`（`import_max_calls=12`、`import_chunk_chars=4000`）；实现 6 类实体统一索引与双向引用、地点层级舆图、势力外交格局、300 角色高密度关系子图筛选、收件箱冲突钩子汇聚及分块预算抽取→交叉去重复用→引用解析→秘密安全路由→单事务落盘与时光机整批撤销；前端新增 `WorldWorkbenchDialog`（实体浏览器 / 地点舆图 / 势力格局图 / 人物关系图谱 / 叙事脉络 / AI 设定导入 6 大 Tab），升级 `ProposalsDialog`（多选批量审批与冲突钩子一键预填开台）并接入 `TopBar` 与 `SystemMenu`。验证：后端 `pytest -q` **390 passed**（含新增 `tests/test_v20_m24_workbench_import.py` 2 项）、`ruff check app tests scripts`、`mypy app`（82 源文件）、前端 `npm run build`（`vite build && tsc --noEmit`）以及三个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline`）全部零报错通过，`backend/data/` 未被测试污染。
 
 ### Milestone 25：量级验收
-- [ ] **原创大世界内置剧本**：≥ 10 阶境界、40 地点、12 势力、60 名角色（12 名 major）、30 件关键物品、20 条初始秘密、1 卷 3 弧线开局。
-- [ ] **规模压测与一致性审计**：压测记录写回 `docs/07` §14；`scripts/audit_consistency.py` 检查引用完整性、物品唯一、死者行动、境界跳变、化名与秘密泄露。
-- [ ] **长线试玩**：连续推演一卷（≥ 50 场景、≥ 20 次快进、≥ 3 次多舞台并行），审计零硬错误。
+- [x] **原创大世界内置剧本**：≥ 10 阶境界、40 地点、12 势力、60 名角色（12 名 major）、30 件关键物品、20 条初始秘密、1 卷 3 弧线开局。
+- [x] **规模压测与一致性审计**：压测记录写回 `docs/07` §14；`scripts/audit_consistency.py` 检查引用完整性、物品唯一、死者行动、境界跳变、化名与秘密泄露。
+- [x] **长线试玩**：连续推演一卷（≥ 50 场景、≥ 20 次快进、≥ 3 次多舞台并行），审计零硬错误。
 - **验收标准（DoD）**：以上全部完成并记录。
+- **完成记录（2026-12-09）**：通过 `scripts/build_grand_martial_fixture.py` 生成原创东方玄幻大世界内置剧本《焚天炎域录》（`backend/fixtures/grand_martial` 与 `grand_martial_template.json`：10 重境界 × 9 阶、42 地点、12 势力、60 角色含 2 名主角与 12 名 `major`、30 件关键物品、22 条秘密/受限事实、1 卷 3 弧线 + 3 项约定 + 3 条伏笔 + 3 条初始事件），接入 `TemplateService` 只读发现与激活；新增 `scripts/audit_consistency.py` 审计 6 类硬约束并验证可 100% 检出注入故障；升级 `scripts/gen_stress_world.py`（支持 20,000 事件与 `--benchmark`），同时定位并优化了 `MemoryService.recall` 未命中缓存时对 3,136 条关联事件重复安全校验及 `WorldRepository.events_for_entities(..., copy=False)` 的热点（召回与拼装从 `3539.44ms` 降至 `11.30ms`），300 角色 / 1000 场景 / 20,000 事件实测冷启动 `0.4904s`（≤3s）、单角色上下文 `11.30ms`（≤50ms）、单轮非 LLM 开销 `108.34ms`（≤200ms）；新增 `scripts/playtest_volume.py` 完成一卷长线试玩（50 场结算、21 次快进至第 106 天、6 次约定钩子、3 路并行舞台同时推演、第 50 场成功召回第 1 场核心事件、限知 POV 按弧线成书、全盘审计 `audit_ok=True` / 0 硬错误），结果已写入 `docs/07_Grand_World_Design.md` §14。验证：后端 `pytest -v` **394 passed**（含新增 `tests/test_v20_m25_scale_acceptance.py` 4 项）、`ruff check app tests scripts`、`mypy app`（82 源文件）、前端 `npm run build`（`vite build && tsc --noEmit`）以及 5 个离线脚本（`demo_flow` / `demo_http_flow` / `playtest --offline` / `audit_consistency` / `playtest_volume`）全部零报错通过，`backend/data/` 未被任何测试或脚本污染，**V2.0 正式收口**。
 
 ### 🚫 V2.0 明确不做（Out of Scope）
 - ❌ 数据库、向量库（向量召回作为 V2.x 之后的可选增强再评估）

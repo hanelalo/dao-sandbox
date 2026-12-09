@@ -1,0 +1,71 @@
+{
+  "id": "char_gm_011",
+  "tier_level": "major",
+  "location": "天工锻炉",
+  "location_id": "loc_site_10",
+  "faction_ids": [
+    "fac_07"
+  ],
+  "item_ids": [
+    "item_gm_008",
+    "item_gm_020"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "鲁大师",
+    "origin": "出自天工锻炉的名门强手（第9号核心角色）",
+    "core_obsession": "维系器道怪才的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "器道怪才",
+    "temperament": "痴迷造物",
+    "abilities": [
+      "千机锻"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵宗境·六阶",
+    "realm_id": "realm_05",
+    "stage_index": 5,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固天工锻炉局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_011_true",
+      "display_name": "鲁大师",
+      "appearance": null,
+      "cover_story": "器道怪才",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进天工锻炉事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_site_10",
+    "travel_days_progress": 0
+  }
+}

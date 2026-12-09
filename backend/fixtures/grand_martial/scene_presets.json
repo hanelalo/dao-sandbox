@@ -1,0 +1,44 @@
+{
+  "presets": [
+    {
+      "id": "preset_gm_01",
+      "name": "坊市争药",
+      "description": "萧烬与玄剑宗外门弟子在聚宝商盟分楼竞拍同一株灵草。",
+      "mode": "NORMAL",
+      "location": "乌坦拍卖场",
+      "participant_ids": [
+        "char_gm_001",
+        "char_gm_006",
+        "char_gm_015"
+      ],
+      "initial_conflict": "一株稀缺紫灵芝现世，多方买家针锋相对。",
+      "override_rules": null,
+      "hidden_truth": null,
+      "secret_keywords": [],
+      "local_state": {},
+      "ticking_clocks": [],
+      "hidden_opportunities": []
+    },
+    {
+      "id": "preset_gm_02",
+      "name": "塔戈尔古井探幽",
+      "description": "赤沙荒漠地热骤升，几方人马于废井前对峙。",
+      "mode": "DUNGEON",
+      "location": "青莲火井",
+      "participant_ids": [
+        "char_gm_001",
+        "char_gm_009",
+        "char_gm_010"
+      ],
+      "initial_conflict": "地下炙流随时喷发，谁先探井成为焦点。",
+      "override_rules": null,
+      "hidden_truth": "地底九幽火脉即将短暂苏醒。",
+      "secret_keywords": [
+        "九幽炎脉母源"
+      ],
+      "local_state": {},
+      "ticking_clocks": [],
+      "hidden_opportunities": []
+    }
+  ]
+}

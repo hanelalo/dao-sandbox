@@ -1,0 +1,71 @@
+{
+  "id": "char_gm_007",
+  "tier_level": "major",
+  "location": "百草药都",
+  "location_id": "loc_city_yao",
+  "faction_ids": [
+    "fac_03"
+  ],
+  "item_ids": [
+    "item_gm_011",
+    "item_gm_012"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "法犸大师",
+    "origin": "出自百草药都的名门强手（第5号核心角色）",
+    "core_obsession": "维系五品丹宗的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "五品丹宗",
+    "temperament": "慈祥睿智",
+    "abilities": [
+      "百草融火"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵王境·四阶",
+    "realm_id": "realm_06",
+    "stage_index": 3,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固百草药都局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_007_true",
+      "display_name": "法犸大师",
+      "appearance": null,
+      "cover_story": "五品丹宗",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进百草药都事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_city_yao",
+    "travel_days_progress": 0
+  }
+}

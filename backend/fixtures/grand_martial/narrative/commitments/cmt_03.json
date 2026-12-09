@@ -1,0 +1,16 @@
+{
+  "id": "cmt_03",
+  "title": "黑角乱市密约",
+  "party_ids": [
+    "char_gm_001",
+    "char_gm_004"
+  ],
+  "deadline_day": 60,
+  "warn_days_before": 7,
+  "stakes": "清剿乌坦周边可疑密探，查明暗影殿动向。",
+  "location_id": "loc_city_hei",
+  "secrecy_fact_id": "fact_gm_017",
+  "status": "pending",
+  "warned_pre_due": false,
+  "created_day": 1
+}

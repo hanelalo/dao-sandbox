@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_002",
+  "name": "骨灵冷火",
+  "kind": "flame",
+  "grade": "天火榜十一",
+  "unique": true,
+  "holder_character_id": "char_gm_003",
+  "location_id": null,
+  "public_description": "极寒与极热并存的白色幽炎，传自上古药宗。",
+  "effects": [
+    "冰火双炼"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_006",
+  "name": "玄剑古佩",
+  "kind": "artifact",
+  "grade": "玄阶高品",
+  "unique": true,
+  "holder_character_id": "char_gm_002",
+  "location_id": null,
+  "public_description": "玄剑宗亲传弟子腰间剑佩。",
+  "effects": [
+    "聚风御剑"
+  ],
+  "provenance_event_ids": []
+}

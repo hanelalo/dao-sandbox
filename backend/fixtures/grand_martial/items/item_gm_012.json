@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_012",
+  "name": "破厄圣丹",
+  "kind": "pill",
+  "grade": "六品",
+  "unique": true,
+  "holder_character_id": "char_gm_007",
+  "location_id": null,
+  "public_description": "可助灵王冲击灵皇瓶颈的绝世珍丹。",
+  "effects": [
+    "破壁晋皇"
+  ],
+  "provenance_event_ids": []
+}

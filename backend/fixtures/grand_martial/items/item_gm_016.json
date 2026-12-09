@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_016",
+  "name": "拍卖行金卡",
+  "kind": "treasure",
+  "grade": "商会信物",
+  "unique": false,
+  "holder_character_id": "char_gm_006",
+  "location_id": null,
+  "public_description": "聚宝商盟最高贵宾凭证。",
+  "effects": [
+    "免除鉴宝手续费"
+  ],
+  "provenance_event_ids": []
+}

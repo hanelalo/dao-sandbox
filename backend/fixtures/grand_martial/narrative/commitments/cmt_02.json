@@ -1,0 +1,16 @@
+{
+  "id": "cmt_02",
+  "title": "万药鼎阁论丹约",
+  "party_ids": [
+    "char_gm_007",
+    "fac_03"
+  ],
+  "deadline_day": 45,
+  "warn_days_before": 7,
+  "stakes": "胜出者可借五品聚灵丹与古炉炼丹名额。",
+  "location_id": "loc_site_08",
+  "secrecy_fact_id": null,
+  "status": "pending",
+  "warned_pre_due": false,
+  "created_day": 1
+}

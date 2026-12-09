@@ -1,0 +1,42 @@
+{
+  "id": "fac_09",
+  "name": "聚宝商盟",
+  "description": "遍布四域的金字拍卖商会，与诸侯皇室皆有交易。",
+  "hq_location_id": "loc_site_03",
+  "members": [
+    {
+      "character_id": "char_gm_006",
+      "rank": "首席拍卖师",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_023",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_035",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_06",
+    "size_level": 4,
+    "summary": "镇派强手已达 灵王境。"
+  },
+  "relations": {
+    "fac_01": "friendly",
+    "fac_03": "allied",
+    "fac_07": "allied"
+  },
+  "agenda": {
+    "long_term_goal": "垄断异火线索拍卖权并拓展极北冰原商线。",
+    "current_plan": [],
+    "location_intent_id": "loc_site_03",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

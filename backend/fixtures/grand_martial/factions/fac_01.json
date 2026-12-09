@@ -1,0 +1,52 @@
+{
+  "id": "fac_01",
+  "name": "萧氏宗族",
+  "description": "昔年风光今沦落边城的武道世家，仍存祖传古玉血脉。",
+  "hq_location_id": "loc_city_yan",
+  "members": [
+    {
+      "character_id": "char_gm_001",
+      "rank": "旁系少爷",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_004",
+      "rank": "外派执事",
+      "public": false
+    },
+    {
+      "character_id": "char_gm_015",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_027",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_039",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_04",
+    "size_level": 2,
+    "summary": "镇派强手已达 大炎师。"
+  },
+  "relations": {
+    "fac_02": "hostile",
+    "fac_09": "friendly",
+    "fac_03": "friendly"
+  },
+  "agenda": {
+    "long_term_goal": "守住家族基业并查清古玉来历。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_yan",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "loc_city_sha",
+  "name": "赤沙哨城",
+  "kind": "city",
+  "parent_id": "loc_reg_south",
+  "description": "大漠商道咽喉与佣兵集散地。",
+  "controlled_by": "fac_06",
+  "adjacent": {
+    "loc_city_yao": 6,
+    "loc_city_hei": 5,
+    "loc_site_22": 3
+  },
+  "danger_level": 3,
+  "tags": [
+    "city"
+  ]
+}

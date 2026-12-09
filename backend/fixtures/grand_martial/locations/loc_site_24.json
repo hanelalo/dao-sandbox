@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_24",
+  "name": "熔火铸兵殿",
+  "kind": "building",
+  "parent_id": "loc_reg_south",
+  "description": "借助火山地脉炼制皇级战傀的工坊。",
+  "controlled_by": "fac_07",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "building"
+  ]
+}

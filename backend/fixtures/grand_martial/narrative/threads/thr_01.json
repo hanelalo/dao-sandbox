@@ -1,0 +1,11 @@
+{
+  "id": "thr_01",
+  "title": "三年之约的真正起因",
+  "description": "表面退婚羞辱背后究竟是谁在推动玄剑宗施压。",
+  "planted_event_id": "evt_gm_0001",
+  "hint_event_ids": [],
+  "payoff_event_id": null,
+  "arc_id": "arc_01",
+  "secrecy_fact_id": "fact_gm_005",
+  "status": "planted"
+}

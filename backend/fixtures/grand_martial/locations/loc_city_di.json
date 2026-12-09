@@ -1,0 +1,16 @@
+{
+  "id": "loc_city_di",
+  "name": "炎京帝城",
+  "kind": "city",
+  "parent_id": "loc_reg_central",
+  "description": "炎域最高学府与王庭都会。",
+  "controlled_by": "fac_12",
+  "adjacent": {
+    "loc_city_jian": 9,
+    "loc_city_shuang": 11
+  },
+  "danger_level": 2,
+  "tags": [
+    "city"
+  ]
+}

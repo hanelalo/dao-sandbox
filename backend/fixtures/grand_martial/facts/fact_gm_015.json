@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_015",
+  "content": "古墓雪窟深处沉睡着十万年前斗圣残躯遗骸",
+  "subject_ids": [
+    "loc_site_27"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_012",
+    "char_gm_014"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "雪窟古圣遗骸"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_cont_01",
+  "name": "焚天大陆",
+  "kind": "continent",
+  "parent_id": null,
+  "description": "炎气纵横的无垠大陆，宗门皇朝与荒古禁地并存。",
+  "controlled_by": null,
+  "adjacent": {},
+  "danger_level": 1,
+  "tags": [
+    "continent"
+  ]
+}

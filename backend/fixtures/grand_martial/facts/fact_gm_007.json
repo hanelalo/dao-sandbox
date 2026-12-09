@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_007",
+  "content": "黑袍药师的真正身份正是当年名震大陆的药尘子",
+  "subject_ids": [
+    "char_gm_003"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_001",
+    "char_gm_003"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "黑袍真身药尘"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": "char_gm_003"
+}

@@ -1,0 +1,68 @@
+{
+  "id": "char_gm_013",
+  "tier_level": "major",
+  "location": "玄冥鬼窟",
+  "location_id": "loc_site_20",
+  "faction_ids": [
+    "fac_10"
+  ],
+  "item_ids": [],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "幽冥骨老",
+    "origin": "出自玄冥鬼窟的名门强手（第11号核心角色）",
+    "core_obsession": "维系邪宗宿老的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "邪宗宿老",
+    "temperament": "狠辣多疑",
+    "abilities": [
+      "万魂啸"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵皇境·五阶",
+    "realm_id": "realm_07",
+    "stage_index": 4,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固玄冥鬼窟局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_013_true",
+      "display_name": "幽冥骨老",
+      "appearance": null,
+      "cover_story": "邪宗宿老",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进玄冥鬼窟事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_site_20",
+    "travel_days_progress": 0
+  }
+}

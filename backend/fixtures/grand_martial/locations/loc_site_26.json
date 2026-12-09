@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_26",
+  "name": "寒霜圣池",
+  "kind": "building",
+  "parent_id": "loc_city_shuang",
+  "description": "寒霜宫圣女闭关淬炼冰心的灵池。",
+  "controlled_by": "fac_08",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "building"
+  ]
+}

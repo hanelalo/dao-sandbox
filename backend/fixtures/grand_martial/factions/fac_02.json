@@ -1,0 +1,52 @@
+{
+  "id": "fac_02",
+  "name": "玄剑宗",
+  "description": "东荒第一剑道大宗，宗门弟子傲骨铮铮，近期力推三年之约。",
+  "hq_location_id": "loc_city_jian",
+  "members": [
+    {
+      "character_id": "char_gm_002",
+      "rank": "首席少宗",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_005",
+      "rank": "剑宗宗主",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_016",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_028",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_040",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_07",
+    "size_level": 4,
+    "summary": "镇派强手已达 灵皇境。"
+  },
+  "relations": {
+    "fac_01": "hostile",
+    "fac_05": "hostile",
+    "fac_12": "allied"
+  },
+  "agenda": {
+    "long_term_goal": "以三年之约立威东荒并清剿暗影势力。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_jian",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

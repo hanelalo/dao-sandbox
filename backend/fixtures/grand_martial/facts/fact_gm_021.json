@@ -1,0 +1,21 @@
+{
+  "id": "fact_gm_021",
+  "content": "炎京王庭皇室其实握有一道可暂时镇压天焚心炎的皇极金印",
+  "subject_ids": [
+    "fac_12",
+    "fac_11"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_014"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "皇极金印镇火"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

@@ -1,0 +1,75 @@
+{
+  "id": "char_gm_004",
+  "tier_level": "major",
+  "location": "黑角乱市",
+  "location_id": "loc_city_hei",
+  "faction_ids": [
+    "fac_01"
+  ],
+  "item_ids": [],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "萧厉",
+    "origin": "出自黑角乱市的名门强手（第2号核心角色）",
+    "core_obsession": "维系铁血二哥的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "铁血二哥",
+    "temperament": "冷狠寡言",
+    "abilities": [
+      "雷霆斩"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "大炎师·六阶",
+    "realm_id": "realm_04",
+    "stage_index": 5,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固黑角乱市局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_004_true",
+      "display_name": "萧厉",
+      "appearance": null,
+      "cover_story": "铁血二哥",
+      "is_true_identity": true
+    },
+    {
+      "id": "psn_char_gm_004_disguise",
+      "display_name": "墨影剑客",
+      "appearance": null,
+      "cover_story": "神秘行踪不定的黑袍人物",
+      "is_true_identity": false
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进黑角乱市事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_city_hei",
+    "travel_days_progress": 0
+  }
+}

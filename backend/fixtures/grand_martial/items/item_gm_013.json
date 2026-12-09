@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_013",
+  "name": "紫晶源精",
+  "kind": "material",
+  "grade": "五阶",
+  "unique": false,
+  "holder_character_id": null,
+  "location_id": "loc_site_13",
+  "public_description": "蕴含狂暴火毒与精纯能量的晶核。",
+  "effects": [
+    "炼丹辅材"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,70 @@
+{
+  "id": "char_gm_008",
+  "tier_level": "major",
+  "location": "黑角乱市",
+  "location_id": "loc_city_hei",
+  "faction_ids": [
+    "fac_05"
+  ],
+  "item_ids": [
+    "item_gm_017"
+  ],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "墨锋",
+    "origin": "出自黑角乱市的名门强手（第6号核心角色）",
+    "core_obsession": "维系暗影首徒的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "暗影首徒",
+    "temperament": "阴骘果断",
+    "abilities": [
+      "锁魂链"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵宗境·八阶",
+    "realm_id": "realm_05",
+    "stage_index": 7,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固黑角乱市局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_008_true",
+      "display_name": "墨锋",
+      "appearance": null,
+      "cover_story": "暗影首徒",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进黑角乱市事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_city_hei",
+    "travel_days_progress": 0
+  }
+}

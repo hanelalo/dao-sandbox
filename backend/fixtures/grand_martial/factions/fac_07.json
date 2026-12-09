@@ -1,0 +1,41 @@
+{
+  "id": "fac_07",
+  "name": "天工坊",
+  "description": "以炼制魔核战傀与玄阶甲兵闻名的奇技宗门。",
+  "hq_location_id": "loc_site_10",
+  "members": [
+    {
+      "character_id": "char_gm_011",
+      "rank": "首席匠师",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_021",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_033",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_06",
+    "size_level": 3,
+    "summary": "镇派强手已达 灵王境。"
+  },
+  "relations": {
+    "fac_03": "allied",
+    "fac_09": "allied"
+  },
+  "agenda": {
+    "long_term_goal": "锻造能抵御灵皇级威压的炎纹战傀。",
+    "current_plan": [],
+    "location_intent_id": "loc_site_10",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

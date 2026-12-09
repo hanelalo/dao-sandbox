@@ -1,0 +1,17 @@
+{
+  "id": "loc_city_jian",
+  "name": "云岚剑都",
+  "kind": "city",
+  "parent_id": "loc_reg_east",
+  "description": "玄剑宗外山重镇。",
+  "controlled_by": "fac_02",
+  "adjacent": {
+    "loc_city_yan": 4,
+    "loc_city_yao": 2,
+    "loc_city_di": 9
+  },
+  "danger_level": 2,
+  "tags": [
+    "city"
+  ]
+}

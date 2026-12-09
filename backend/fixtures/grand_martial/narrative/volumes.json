@@ -1,0 +1,36 @@
+{
+  "volumes": [
+    {
+      "id": "vol_01",
+      "title": "第一卷·炎城风起",
+      "synopsis": "三年之约倒计时下，少年自边城崛起，遍历丹会荒漠终赴玄剑山巅。",
+      "arcs": [
+        {
+          "id": "arc_01",
+          "title": "一、边城淬火",
+          "status": "active",
+          "synopsis": "乌坦炎城风云初动，萧烬重铸根基并于后山、商行筹措丹药资粮。",
+          "scene_ids": [],
+          "summary_id": null
+        },
+        {
+          "id": "arc_02",
+          "title": "二、炽原寻炎",
+          "status": "planned",
+          "synopsis": "南离赤沙与百草药都双线交织，各派齐聚炎神古殿争夺地心青莲火。",
+          "scene_ids": [],
+          "summary_id": null
+        },
+        {
+          "id": "arc_03",
+          "title": "三、三年论剑",
+          "status": "planned",
+          "synopsis": "期满登临云岚剑都青云演武殿，新仇旧怨与暗影阴谋一朝清算。",
+          "scene_ids": [],
+          "summary_id": null
+        }
+      ],
+      "summary_id": null
+    }
+  ]
+}

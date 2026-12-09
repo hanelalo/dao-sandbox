@@ -1,0 +1,42 @@
+{
+  "id": "fac_11",
+  "name": "星辰学院",
+  "description": "立于中州之巅的无国界强校，内院天焚塔镇压陨落心炎。",
+  "hq_location_id": "loc_city_di",
+  "members": [
+    {
+      "character_id": "char_gm_014",
+      "rank": "内院大长老",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_025",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_037",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_09",
+    "size_level": 5,
+    "summary": "镇派强手已达 半圣境。"
+  },
+  "relations": {
+    "fac_08": "friendly",
+    "fac_05": "hostile",
+    "fac_12": "friendly"
+  },
+  "agenda": {
+    "long_term_goal": "选拔新一届强榜弟子并稳固天焚炼气塔火封。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_di",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

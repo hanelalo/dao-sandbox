@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_004",
+  "name": "海心炎残印",
+  "kind": "flame",
+  "grade": "天火榜十五",
+  "unique": true,
+  "holder_character_id": null,
+  "location_id": "loc_site_22",
+  "public_description": "大漠深井中遗留的一缕碧海神火余烬。",
+  "effects": [
+    "御水破邪"
+  ],
+  "provenance_event_ids": []
+}

@@ -1,0 +1,20 @@
+{
+  "id": "fact_gm_019",
+  "content": "紫晶矿洞深处的紫火并非凡火而是地脉灵萃孕育的伴生火晶",
+  "subject_ids": [
+    "loc_site_13"
+  ],
+  "secrecy": "restricted",
+  "known_by": [
+    "char_gm_010"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "洞底伴生火晶"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

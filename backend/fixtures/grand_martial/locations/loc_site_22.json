@@ -1,0 +1,15 @@
+{
+  "id": "loc_site_22",
+  "name": "青莲火井",
+  "kind": "site",
+  "parent_id": "loc_city_sha",
+  "description": "青色莲座灵火余波喷涌的废井。",
+  "controlled_by": null,
+  "adjacent": {
+    "loc_city_sha": 3
+  },
+  "danger_level": 5,
+  "tags": [
+    "site"
+  ]
+}

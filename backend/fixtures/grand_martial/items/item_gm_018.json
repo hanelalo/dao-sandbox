@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_018",
+  "name": "大漠蛇纹残图",
+  "kind": "treasure",
+  "grade": "残片",
+  "unique": true,
+  "holder_character_id": "char_gm_009",
+  "location_id": null,
+  "public_description": "标记赤沙古殿入口的羊皮卷半张。",
+  "effects": [
+    "定位古井"
+  ],
+  "provenance_event_ids": []
+}

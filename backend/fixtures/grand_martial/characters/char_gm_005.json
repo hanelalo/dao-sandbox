@@ -1,0 +1,68 @@
+{
+  "id": "char_gm_005",
+  "tier_level": "major",
+  "location": "云岚剑都",
+  "location_id": "loc_city_jian",
+  "faction_ids": [
+    "fac_02"
+  ],
+  "item_ids": [],
+  "status": {
+    "hp": "健康",
+    "alive": true,
+    "debuffs": []
+  },
+  "inventory": [],
+  "immutable_core": {
+    "name": "云韵长老",
+    "origin": "出自云岚剑都的名门强手（第3号核心角色）",
+    "core_obsession": "维系绝代剑宗的信念与未竞之愿"
+  },
+  "evolving_profile": {
+    "identity": "绝代剑宗",
+    "temperament": "外冷内柔",
+    "abilities": [
+      "风神吟"
+    ],
+    "traits": [
+      "老辣",
+      "审时度势"
+    ]
+  },
+  "progression": {
+    "tier": "灵皇境·三阶",
+    "realm_id": "realm_07",
+    "stage_index": 2,
+    "exp_progress": 40,
+    "bottleneck": {
+      "locked": false,
+      "requirement": "寻找破境契机"
+    }
+  },
+  "cognitive_card": {
+    "subjective_worldview": "宗门兴衰皆系一念抉择。",
+    "current_goal": "稳固云岚剑都局势并关注异火传闻。"
+  },
+  "relationships": {},
+  "private_memory": [],
+  "revealed_phrases": [],
+  "visual": null,
+  "personas": [
+    {
+      "id": "psn_char_gm_005_true",
+      "display_name": "云韵长老",
+      "appearance": null,
+      "cover_story": "绝代剑宗",
+      "is_true_identity": true
+    }
+  ],
+  "acquaintances": {},
+  "memories": [],
+  "core_commitments": [],
+  "agenda": {
+    "long_term_goal": "推进云岚剑都事务与宗门筹备",
+    "current_plan": [],
+    "location_intent_id": "loc_city_jian",
+    "travel_days_progress": 0
+  }
+}

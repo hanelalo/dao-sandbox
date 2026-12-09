@@ -1,0 +1,52 @@
+{
+  "id": "fac_03",
+  "name": "万药谷",
+  "description": "汇聚全炎域七成炼药师的圣地，丹药通商诸国。",
+  "hq_location_id": "loc_city_yao",
+  "members": [
+    {
+      "character_id": "char_gm_003",
+      "rank": "太上客卿",
+      "public": false
+    },
+    {
+      "character_id": "char_gm_007",
+      "rank": "药会会长",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_017",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_029",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_041",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_07",
+    "size_level": 4,
+    "summary": "镇派强手已达 灵皇境。"
+  },
+  "relations": {
+    "fac_01": "friendly",
+    "fac_09": "allied",
+    "fac_10": "hostile"
+  },
+  "agenda": {
+    "long_term_goal": "筹办九洲炼药大会并寻觅异火火种。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_yao",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

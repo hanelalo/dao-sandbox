@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_14",
+  "name": "塔戈尔流沙",
+  "kind": "site",
+  "parent_id": "loc_reg_south",
+  "description": "终年炽热且暗藏蛇人秘殿的荒漠。",
+  "controlled_by": null,
+  "adjacent": {},
+  "danger_level": 4,
+  "tags": [
+    "site"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_03",
+  "name": "乌坦拍卖场",
+  "kind": "building",
+  "parent_id": "loc_city_yan",
+  "description": "聚宝商盟在边城的金字招牌行。",
+  "controlled_by": "fac_09",
+  "adjacent": {},
+  "danger_level": 1,
+  "tags": [
+    "building"
+  ]
+}

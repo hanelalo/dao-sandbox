@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_07",
+  "name": "剑冢外谷",
+  "kind": "site",
+  "parent_id": "loc_city_jian",
+  "description": "残剑插满山壁的历练剑谷。",
+  "controlled_by": "fac_02",
+  "adjacent": {},
+  "danger_level": 3,
+  "tags": [
+    "site"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_20",
+  "name": "玄冥鬼窟",
+  "kind": "site",
+  "parent_id": "loc_city_hei",
+  "description": "玄冥教祭炼魂幡的幽暗石窟。",
+  "controlled_by": "fac_10",
+  "adjacent": {},
+  "danger_level": 5,
+  "tags": [
+    "site"
+  ]
+}

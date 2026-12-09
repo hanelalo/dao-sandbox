@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_01",
+  "name": "萧氏演武场",
+  "kind": "building",
+  "parent_id": "loc_city_yan",
+  "description": "宗族少年测验斗气的青石校场。",
+  "controlled_by": "fac_01",
+  "adjacent": {},
+  "danger_level": 1,
+  "tags": [
+    "building"
+  ]
+}

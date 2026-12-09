@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_020",
+  "name": "百炼铁锤",
+  "kind": "artifact",
+  "grade": "玄阶",
+  "unique": false,
+  "holder_character_id": "char_gm_011",
+  "location_id": null,
+  "public_description": "天工匠师打磨奇兵的特制工具。",
+  "effects": [
+    "提升锻兵成色"
+  ],
+  "provenance_event_ids": []
+}

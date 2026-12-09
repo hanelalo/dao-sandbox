@@ -1,0 +1,63 @@
+{
+  "entries": [
+    {
+      "id": "lore_gm_01",
+      "title": "炎域十重境界纲要",
+      "keywords": [
+        "淬体境",
+        "聚炎境",
+        "大炎师",
+        "灵宗",
+        "灵皇",
+        "炎帝"
+      ],
+      "content": "焚天大陆以炎阶十重定尊卑，每重细分为一至九阶，灵宗方可踏空。",
+      "priority": 0,
+      "enabled": true,
+      "visibility": "public",
+      "tags": [
+        "规则"
+      ],
+      "created_day": null,
+      "updated_at": null
+    },
+    {
+      "id": "lore_gm_02",
+      "title": "东荒乌坦与三年约",
+      "keywords": [
+        "乌坦炎城",
+        "萧氏",
+        "玄剑宗",
+        "三年之约"
+      ],
+      "content": "玄剑宗名满东荒，数年前与边城萧氏解除婚约后立下三年演武之期。",
+      "priority": 0,
+      "enabled": true,
+      "visibility": "public",
+      "tags": [
+        "风物"
+      ],
+      "created_day": null,
+      "updated_at": null
+    },
+    {
+      "id": "lore_gm_03",
+      "title": "天火榜传说",
+      "keywords": [
+        "天火榜",
+        "异火",
+        "青莲地心炎",
+        "陨落心炎"
+      ],
+      "content": "天地孕育奇火二十三种，炼药师若得一缕火种便足以脱胎换骨。",
+      "priority": 0,
+      "enabled": true,
+      "visibility": "public",
+      "tags": [
+        "奇物"
+      ],
+      "created_day": null,
+      "updated_at": null
+    }
+  ]
+}

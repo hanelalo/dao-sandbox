@@ -33,7 +33,7 @@ from app.schemas.events import (
 )
 from app.schemas.scene import Scene
 from app.schemas.world import World
-from app.services.knowledge_service import KnowledgeService
+from app.services.knowledge_service import KnowledgeService, ObserverSecuritySpec
 
 if TYPE_CHECKING:
     from app.core.world_repository import WorldRepository
@@ -261,6 +261,8 @@ class MemoryService:
         character: Character,
         scene: Scene | None,
         allowed_phrases: Sequence[str],
+        *,
+        precomputed_spec: ObserverSecuritySpec | None = None,
     ) -> bool:
         try:
             self._knowledge.assert_observer_text_safe(
@@ -268,6 +270,7 @@ class MemoryService:
                 character,
                 scene=scene,
                 allowed_phrases=allowed_phrases,
+                precomputed_spec=precomputed_spec,
                 location="记忆召回条目",
             )
             return True
@@ -343,35 +346,35 @@ class MemoryService:
 
         # 若既无事件库记忆/承诺/摘要，也无相关事件，回落兼容 V1.6 private_memory 窗口
         relevant = self._knowledge.relevant_entity_ids(character, scene=scene)
-        entity_events = (
-            self._repo.events_for_entities(relevant)
-            if self._repo is not None
-            else [
-                evt
-                for evt in self._state.list_events()
-                if set(evt.entity_tags) & relevant
-                or set(evt.participant_ids) & relevant
-                or (evt.location_id is not None and evt.location_id in relevant)
-                or evt.source_scene_id in relevant
-            ]
-        )
-        visible_entity_events = [
-            evt
-            for evt in entity_events
-            if self._event_visible_to(evt, character.id)
-        ]
-
+        visible_entity_events: list[WorldEvent] | None = None
         if (
             not character.memories
             and not character.core_commitments
             and not summaries
-            and not visible_entity_events
         ):
-            legacy = character.private_memory[-MEMORY_WINDOW:]
-            legacy_text = "\n".join(legacy) if legacy else "（暂无）"
-            result = RecallResult(text=legacy_text, recalled_event_ids=())
-            self._recall_cache[cache_key] = result
-            return result
+            entity_events = (
+                self._repo.events_for_entities(relevant, copy=False)
+                if self._repo is not None
+                else [
+                    evt
+                    for evt in self._state.list_events()
+                    if set(evt.entity_tags) & relevant
+                    or set(evt.participant_ids) & relevant
+                    or (evt.location_id is not None and evt.location_id in relevant)
+                    or evt.source_scene_id in relevant
+                ]
+            )
+            visible_entity_events = [
+                evt
+                for evt in entity_events
+                if self._event_visible_to(evt, character.id)
+            ]
+            if not visible_entity_events:
+                legacy = character.private_memory[-MEMORY_WINDOW:]
+                legacy_text = "\n".join(legacy) if legacy else "（暂无）"
+                result = RecallResult(text=legacy_text, recalled_event_ids=())
+                self._recall_cache[cache_key] = result
+                return result
 
         used_event_ids: set[str] = set()
         used_summary_ids: set[str] = set()
@@ -380,7 +383,9 @@ class MemoryService:
         commitments = [
             item
             for item in character.core_commitments
-            if self._is_entry_observer_safe(item, character, scene, allowed)
+            if self._is_entry_observer_safe(
+                item, character, scene, allowed, precomputed_spec=spec
+            )
         ]
         pinned_lines: list[tuple[str, str]] = []
         for mem in character.memories:
@@ -391,7 +396,9 @@ class MemoryService:
             evt = self._get_event_safe(mem.event_id)
             day_prefix = f"[第{evt.day}天] " if evt is not None else ""
             entry = f"{day_prefix}{mem.note}"
-            if self._is_entry_observer_safe(entry, character, scene, allowed):
+            if self._is_entry_observer_safe(
+                entry, character, scene, allowed, precomputed_spec=spec
+            ):
                 pinned_lines.append((mem.event_id, entry))
                 used_event_ids.add(mem.event_id)
 
@@ -415,7 +422,7 @@ class MemoryService:
                     f"{node.content}"
                 )
                 if self._is_entry_observer_safe(
-                    entry, character, scene, allowed
+                    entry, character, scene, allowed, precomputed_spec=spec
                 ):
                     summary_lines.append((node.id, entry))
                     used_summary_ids.add(node.id)
@@ -423,21 +430,34 @@ class MemoryService:
         # ② 实体触发召回（top 10）：以非自身的相关实体命中为主（地点/物品/势力/对手），
         # 避免“仅因主角自己出场”把近期无关事件全部塞进 ② 而挤掉 ③ 近期记忆或远期核心往事
         non_self_relevant = relevant - {character.id}
-        trigger_events = (
-            self._repo.events_for_entities(non_self_relevant)
-            if self._repo is not None
-            else [
+        if self._repo is not None:
+            trigger_events = self._repo.events_for_entities(
+                non_self_relevant, copy=False
+            )
+        else:
+            fallback_events = (
+                visible_entity_events
+                if visible_entity_events is not None
+                else [
+                    evt
+                    for evt in self._state.list_events()
+                    if self._event_visible_to(evt, character.id)
+                ]
+            )
+            trigger_events = [
                 evt
-                for evt in visible_entity_events
-                if (
-                    set(evt.entity_tags)
-                    | set(evt.participant_ids)
-                    | ({evt.location_id} if evt.location_id else set())
-                    | ({evt.source_scene_id} if evt.source_scene_id else set())
+                for evt in fallback_events
+                if any(
+                    x in non_self_relevant
+                    for x in (
+                        *evt.entity_tags,
+                        *evt.participant_ids,
+                        evt.location_id,
+                        evt.source_scene_id,
+                    )
+                    if x is not None
                 )
-                & non_self_relevant
             ]
-        )
         scored_candidates: list[tuple[int, float, int, WorldEvent, str]] = []
         for evt in trigger_events:
             if not self._event_visible_to(evt, character.id):
@@ -446,13 +466,17 @@ class MemoryService:
                 continue
             if evt.kind == "summary" and evt.id not in mem_by_event:
                 continue
-            evt_entities = (
-                set(evt.entity_tags)
-                | set(evt.participant_ids)
-                | ({evt.location_id} if evt.location_id else set())
-                | ({evt.source_scene_id} if evt.source_scene_id else set())
-            )
-            overlap = len(evt_entities & non_self_relevant)
+            overlap_ids = {
+                x
+                for x in (
+                    *evt.entity_tags,
+                    *evt.participant_ids,
+                    evt.location_id,
+                    evt.source_scene_id,
+                )
+                if x is not None and x in non_self_relevant
+            }
+            overlap = len(overlap_ids)
             if overlap == 0:
                 continue
             ref = mem_by_event.get(evt.id)
@@ -465,8 +489,6 @@ class MemoryService:
             )
             body = ref.note if ref is not None else evt.summary
             entry = f"[第{evt.day}天·{evt.kind}] {body}"
-            if not self._is_entry_observer_safe(entry, character, scene, allowed):
-                continue
             scored_candidates.append(
                 (1 if ref is not None else 0, score, evt.day, evt, entry)
             )
@@ -474,11 +496,17 @@ class MemoryService:
             key=lambda item: (item[0], item[1], item[2]), reverse=True
         )
         entity_lines: list[tuple[str, str]] = []
-        for _, _, _, evt, entry in scored_candidates[:10]:
+        for _, _, _, evt, entry in scored_candidates:
             if evt.id in used_event_ids:
+                continue
+            if not self._is_entry_observer_safe(
+                entry, character, scene, allowed, precomputed_spec=spec
+            ):
                 continue
             entity_lines.append((evt.id, entry))
             used_event_ids.add(evt.id)
+            if len(entity_lines) >= 10:
+                break
 
         # ③ 近期记忆（未被摘要覆盖的最近 6 条）
         recent_lines: list[tuple[str, str]] = []
@@ -488,7 +516,9 @@ class MemoryService:
             evt = self._get_event_safe(mem.event_id)
             day_prefix = f"[第{evt.day}天] " if evt is not None else ""
             entry = f"{day_prefix}{mem.note}"
-            if not self._is_entry_observer_safe(entry, character, scene, allowed):
+            if not self._is_entry_observer_safe(
+                entry, character, scene, allowed, precomputed_spec=spec
+            ):
                 continue
             recent_lines.append((mem.event_id, entry))
             used_event_ids.add(mem.event_id)

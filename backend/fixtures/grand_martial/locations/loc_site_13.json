@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_13",
+  "name": "紫晶矿洞",
+  "kind": "site",
+  "parent_id": "loc_reg_east",
+  "description": "四阶魔兽伴生紫晶源脉的洞窟。",
+  "controlled_by": null,
+  "adjacent": {},
+  "danger_level": 4,
+  "tags": [
+    "site"
+  ]
+}

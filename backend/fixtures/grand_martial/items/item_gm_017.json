@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_017",
+  "name": "血炼暗印牌",
+  "kind": "artifact",
+  "grade": "玄阶",
+  "unique": false,
+  "holder_character_id": "char_gm_008",
+  "location_id": null,
+  "public_description": "暗影殿调遣死士的黑玉牌。",
+  "effects": [
+    "传讯暗桩"
+  ],
+  "provenance_event_ids": []
+}

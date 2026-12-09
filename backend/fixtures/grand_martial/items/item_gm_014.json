@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_014",
+  "name": "玄冰龙髓",
+  "kind": "material",
+  "grade": "六阶",
+  "unique": false,
+  "holder_character_id": null,
+  "location_id": "loc_site_25",
+  "public_description": "极寒冰渊深处析出的晶莹龙髓。",
+  "effects": [
+    "冰系淬炼"
+  ],
+  "provenance_event_ids": []
+}

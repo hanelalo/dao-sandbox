@@ -1,0 +1,22 @@
+{
+  "id": "fact_gm_005",
+  "content": "纳兰璃当年退婚部分源于暗影殿对玄剑宗施加的暗中要挟",
+  "subject_ids": [
+    "char_gm_002",
+    "fac_02",
+    "fac_05"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_005"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "暗影要挟退婚"
+  ],
+  "critical": true,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

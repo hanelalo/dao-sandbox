@@ -1,0 +1,36 @@
+{
+  "id": "fac_12",
+  "name": "炎域王庭",
+  "description": "名义统辖东荒至中州诸邦的皇族共主，讲究制衡。",
+  "hq_location_id": "loc_city_di",
+  "members": [
+    {
+      "character_id": "char_gm_026",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_038",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_09",
+    "size_level": 5,
+    "summary": "镇派强手已达 半圣境。"
+  },
+  "relations": {
+    "fac_02": "allied",
+    "fac_11": "friendly"
+  },
+  "agenda": {
+    "long_term_goal": "借十宗大比平衡玄剑宗与星辰学院势力。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_di",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

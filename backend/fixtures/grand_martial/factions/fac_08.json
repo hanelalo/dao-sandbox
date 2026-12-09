@@ -1,0 +1,42 @@
+{
+  "id": "fac_08",
+  "name": "寒霜宫",
+  "description": "极北雪原冰系古教，女修清冷孤高，护短极深。",
+  "hq_location_id": "loc_city_shuang",
+  "members": [
+    {
+      "character_id": "char_gm_012",
+      "rank": "圣女",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_022",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_034",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_08",
+    "size_level": 4,
+    "summary": "镇派强手已达 灵尊境。"
+  },
+  "relations": {
+    "fac_04": "rival",
+    "fac_11": "friendly",
+    "fac_10": "hostile"
+  },
+  "agenda": {
+    "long_term_goal": "查明极北古墓异动并守护圣池寒脉。",
+    "current_plan": [],
+    "location_intent_id": "loc_city_shuang",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}

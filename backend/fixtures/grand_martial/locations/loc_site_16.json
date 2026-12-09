@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_16",
+  "name": "地底岩浆河",
+  "kind": "site",
+  "parent_id": "loc_city_hei",
+  "description": "双头火灵蛇盘踞的炽热火脉。",
+  "controlled_by": null,
+  "adjacent": {},
+  "danger_level": 5,
+  "tags": [
+    "site"
+  ]
+}

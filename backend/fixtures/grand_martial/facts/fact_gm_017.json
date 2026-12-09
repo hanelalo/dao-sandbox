@@ -1,0 +1,22 @@
+{
+  "id": "fact_gm_017",
+  "content": "暗影殿已在乌坦炎城周边潜伏三名大炎师密探监视萧家",
+  "subject_ids": [
+    "fac_05",
+    "fac_01"
+  ],
+  "secrecy": "secret",
+  "known_by": [
+    "char_gm_008",
+    "char_gm_004"
+  ],
+  "known_by_factions": [],
+  "scope_scene_id": null,
+  "keywords": [
+    "乌坦三名暗探"
+  ],
+  "critical": false,
+  "origin_event_ids": [],
+  "revealed_event_ids": [],
+  "identity_target_character_id": null
+}

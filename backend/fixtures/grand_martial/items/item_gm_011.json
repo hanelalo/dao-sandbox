@@ -1,0 +1,14 @@
+{
+  "id": "item_gm_011",
+  "name": "青莲聚灵丹",
+  "kind": "pill",
+  "grade": "五品",
+  "unique": false,
+  "holder_character_id": "char_gm_007",
+  "location_id": null,
+  "public_description": "助大炎师稳固破境灵丹。",
+  "effects": [
+    "灵漩扩张"
+  ],
+  "provenance_event_ids": []
+}

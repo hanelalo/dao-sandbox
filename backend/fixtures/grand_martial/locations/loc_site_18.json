@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_18",
+  "name": "暗影地牢",
+  "kind": "building",
+  "parent_id": "loc_city_hei",
+  "description": "暗影殿关押强敌与抽取残魂的秘所。",
+  "controlled_by": "fac_05",
+  "adjacent": {},
+  "danger_level": 4,
+  "tags": [
+    "building"
+  ]
+}

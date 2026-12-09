@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_10",
+  "name": "天工锻炉",
+  "kind": "building",
+  "parent_id": "loc_city_yao",
+  "description": "天工坊铸造玄器重甲的巨炉。",
+  "controlled_by": "fac_07",
+  "adjacent": {},
+  "danger_level": 2,
+  "tags": [
+    "building"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "loc_site_27",
+  "name": "古墓雪窟",
+  "kind": "site",
+  "parent_id": "loc_reg_north",
+  "description": "远古圣者遗留残魂与骨灵火的雪窟。",
+  "controlled_by": null,
+  "adjacent": {
+    "loc_city_shuang": 4
+  },
+  "danger_level": 5,
+  "tags": [
+    "site"
+  ]
+}

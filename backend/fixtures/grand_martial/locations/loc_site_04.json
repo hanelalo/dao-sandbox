@@ -1,0 +1,13 @@
+{
+  "id": "loc_site_04",
+  "name": "米特尔分楼",
+  "kind": "building",
+  "parent_id": "loc_city_yan",
+  "description": "珍稀功法与药材拍卖柜台。",
+  "controlled_by": "fac_09",
+  "adjacent": {},
+  "danger_level": 1,
+  "tags": [
+    "building"
+  ]
+}

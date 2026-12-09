@@ -1,0 +1,47 @@
+{
+  "id": "fac_04",
+  "name": "天焚阁",
+  "description": "南离炽原火系宗门，擅控地火阵法与火属战技。",
+  "hq_location_id": "loc_site_23",
+  "members": [
+    {
+      "character_id": "char_gm_010",
+      "rank": "少阁主",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_018",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_030",
+      "rank": "内门骨干",
+      "public": true
+    },
+    {
+      "character_id": "char_gm_042",
+      "rank": "内门骨干",
+      "public": true
+    }
+  ],
+  "strength": {
+    "top_realm_id": "realm_06",
+    "size_level": 3,
+    "summary": "镇派强手已达 灵王境。"
+  },
+  "relations": {
+    "fac_06": "friendly",
+    "fac_08": "rival",
+    "fac_05": "hostile"
+  },
+  "agenda": {
+    "long_term_goal": "勘探炎神古殿以图收服青莲地心火。",
+    "current_plan": [],
+    "location_intent_id": "loc_site_23",
+    "travel_days_progress": 0
+  },
+  "tags": [
+    "builtin"
+  ]
+}
