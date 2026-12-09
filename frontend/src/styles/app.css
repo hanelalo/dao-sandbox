@@ -4,35 +4,42 @@
 
 @layer base {
   :root {
-    --background: 30 12% 4%;
-    --foreground: 38 22% 86%;
-    --card: 30 10% 7%;
-    --card-foreground: 38 22% 86%;
-    --popover: 30 10% 8%;
-    --popover-foreground: 38 22% 86%;
-    --primary: 38 55% 58%;
-    --primary-foreground: 30 14% 6%;
-    --secondary: 32 8% 13%;
-    --secondary-foreground: 38 16% 82%;
-    --muted: 32 8% 12%;
-    --muted-foreground: 36 9% 55%;
-    --accent: 38 30% 16%;
-    --accent-foreground: 38 30% 88%;
-    --destructive: 4 62% 47%;
-    --destructive-foreground: 38 22% 92%;
-    --border: 34 10% 16%;
-    --input: 34 10% 18%;
-    --ring: 38 55% 58%;
-    --radius: 2px;
+    /* 素卷护眼浅色：柔和暖宣纸底色，无纯白眩光，清晰层级 */
+    --background: 42 29% 94%;
+    --foreground: 28 18% 17%;
+    --card: 42 36% 97.5%;
+    --card-foreground: 28 18% 17%;
+    --popover: 42 38% 98.5%;
+    --popover-foreground: 28 18% 17%;
+    --primary: 34 62% 36%;
+    --primary-foreground: 42 40% 98%;
+    --secondary: 38 22% 89%;
+    --secondary-foreground: 28 16% 24%;
+    --muted: 40 20% 90%;
+    --muted-foreground: 30 12% 38%;
+    --accent: 38 30% 88%;
+    --accent-foreground: 28 24% 20%;
+    --destructive: 6 58% 43%;
+    --destructive-foreground: 42 40% 98%;
+    --border: 36 18% 82%;
+    --input: 36 18% 75%;
+    --ring: 34 62% 36%;
+    --radius: 4px;
 
-    --gold: 39 56% 58%;
-    --gold-dim: 36 42% 40%;
-    --cinnabar: 4 60% 45%;
-    --cinnabar-bright: 8 66% 68%;
-    --jade: 152 28% 52%;
-    --ink-900: 30 14% 3.5%;
-    --ink-800: 30 10% 6.5%;
-    --ink-700: 32 9% 11%;
+    --surface: 42 35% 97%;
+    --gold: 34 62% 36%;
+    --gold-dim: 34 40% 52%;
+    --cinnabar: 6 56% 42%;
+    --cinnabar-bright: 6 60% 39%;
+    --jade: 158 46% 31%;
+    --ink-950: 40 24% 91%;
+    --ink-900: 42 30% 96%;
+    --ink-800: 40 22% 91.5%;
+    --ink-700: 38 18% 85%;
+
+    --shadow-panel: 0 18px 44px -26px hsl(30 20% 20% / 0.16),
+      0 2px 8px -2px hsl(30 20% 20% / 0.06);
+    --shadow-gold: 0 6px 18px -6px hsl(34 62% 36% / 0.32);
 
     --font-display: 'Songti SC', 'Noto Serif SC', 'STSong', 'SimSun', serif;
     --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
@@ -40,45 +47,78 @@
     --font-mono: 'SFMono-Regular', 'JetBrains Mono', 'Menlo', monospace;
   }
 
+  .dark {
+    /* 青墨舒适深色：提亮底色告别死黑与浑浊棕黄，大幅提升次级文字对比度 */
+    --background: 220 14% 11%;
+    --foreground: 40 20% 90%;
+    --card: 220 13% 14.5%;
+    --card-foreground: 40 20% 90%;
+    --popover: 220 13% 16%;
+    --popover-foreground: 40 20% 90%;
+    --primary: 38 56% 64%;
+    --primary-foreground: 220 18% 11%;
+    --secondary: 220 11% 20%;
+    --secondary-foreground: 40 16% 86%;
+    --muted: 220 11% 18%;
+    --muted-foreground: 36 10% 70%;
+    --accent: 220 14% 21%;
+    --accent-foreground: 40 22% 92%;
+    --destructive: 6 60% 54%;
+    --destructive-foreground: 40 22% 95%;
+    --border: 220 11% 24%;
+    --input: 220 11% 28%;
+    --ring: 38 56% 64%;
+
+    --surface: 220 13% 15.5%;
+    --gold: 38 56% 64%;
+    --gold-dim: 36 38% 48%;
+    --cinnabar: 6 60% 56%;
+    --cinnabar-bright: 8 72% 72%;
+    --jade: 158 42% 58%;
+    --ink-950: 220 15% 9%;
+    --ink-900: 220 14% 12.5%;
+    --ink-800: 220 12% 17%;
+    --ink-700: 220 11% 23%;
+
+    --shadow-panel: 0 24px 60px -32px rgba(0, 0, 0, 0.72);
+    --shadow-gold: 0 0 20px -6px hsl(38 56% 64% / 0.35);
+  }
+
   * {
     @apply border-border;
   }
 
   html {
+    color-scheme: light;
+  }
+
+  html.dark {
     color-scheme: dark;
   }
 
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
-    background-image:
-      radial-gradient(
-        ellipse 80% 55% at 72% -10%,
-        hsl(38 42% 18% / 0.32),
-        transparent 60%
-      ),
-      radial-gradient(
-        ellipse 60% 45% at 8% 100%,
-        hsl(4 40% 18% / 0.2),
-        transparent 62%
-      ),
-      linear-gradient(180deg, hsl(30 14% 4%), hsl(30 14% 3%));
+    background-image: linear-gradient(
+      180deg,
+      hsl(42 30% 94.5%),
+      hsl(40 26% 93%)
+    );
     background-attachment: fixed;
   }
 
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    opacity: 0.28;
-    mix-blend-mode: soft-light;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  html.dark body {
+    background-image:
+      radial-gradient(
+        ellipse 80% 50% at 72% -10%,
+        hsl(215 28% 18% / 0.35),
+        transparent 60%
+      ),
+      linear-gradient(180deg, hsl(220 14% 11.5%), hsl(220 14% 10%));
   }
 
   ::selection {
-    background: hsl(var(--gold) / 0.25);
+    background: hsl(var(--gold) / 0.22);
     color: hsl(var(--foreground));
   }
 
@@ -97,7 +137,7 @@
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--gold-dim) / 0.55);
+    background: hsl(var(--muted-foreground) / 0.5);
   }
 
   input[type='range'] {
@@ -107,11 +147,8 @@
 
 @layer components {
   .panel-surface {
-    background:
-      linear-gradient(180deg, hsl(30 10% 7% / 0.92), hsl(30 12% 5% / 0.94));
-    box-shadow:
-      inset 0 1px 0 hsl(38 30% 30% / 0.12),
-      0 24px 60px -40px hsl(0 0% 0% / 0.95);
+    background: hsl(var(--card));
+    box-shadow: var(--shadow-panel);
   }
 
   .hairline {
@@ -147,31 +184,26 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid hsl(var(--cinnabar) / 0.6);
+    border: 1px solid hsl(var(--cinnabar) / 0.55);
     color: hsl(var(--cinnabar-bright));
     font-family: var(--font-display);
     letter-spacing: 0.28em;
     writing-mode: vertical-rl;
     text-orientation: upright;
-    background: hsl(var(--cinnabar) / 0.1);
+    background: hsl(var(--cinnabar) / 0.08);
   }
 
   .gold-banner {
     position: relative;
     overflow: hidden;
-    border: 1px solid hsl(var(--gold) / 0.45);
-    background:
-      linear-gradient(
-        100deg,
-        hsl(38 40% 12% / 0.85),
-        hsl(38 50% 20% / 0.55),
-        hsl(38 40% 12% / 0.85)
-      );
-    background-size: 200% 100%;
-    animation: shimmer 5.5s linear infinite;
-    box-shadow:
-      inset 0 0 24px hsl(var(--gold) / 0.12),
-      0 0 18px -6px hsl(var(--gold) / 0.35);
+    border: 1px solid hsl(var(--gold) / 0.42);
+    background: hsl(38 46% 91%);
+    box-shadow: inset 0 0 18px hsl(var(--gold) / 0.08);
+  }
+
+  html.dark .gold-banner {
+    background: hsl(38 26% 17% / 0.92);
+    box-shadow: inset 0 0 22px hsl(var(--gold) / 0.1);
   }
 
   .gold-banner::before {
@@ -183,7 +215,7 @@
     font-family: var(--font-display);
     font-size: 1.6rem;
     letter-spacing: 0.2em;
-    color: hsl(var(--gold) / 0.1);
+    color: hsl(var(--gold) / 0.12);
     pointer-events: none;
   }
 
@@ -192,13 +224,13 @@
     font-size: 15px;
     line-height: 2.1;
     white-space: pre-wrap;
-    color: hsl(var(--foreground) / 0.9);
+    color: hsl(var(--foreground));
   }
 
   .stage-grid {
     background-image:
-      linear-gradient(hsl(34 10% 16% / 0.18) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(34 10% 16% / 0.14) 1px, transparent 1px);
+      linear-gradient(hsl(var(--border) / 0.45) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / 0.45) 1px, transparent 1px);
     background-size: 32px 32px;
     mask-image: linear-gradient(
       180deg,
@@ -241,7 +273,11 @@
 
 @layer utilities {
   .text-shadow-gold {
-    text-shadow: 0 0 18px hsl(var(--gold) / 0.28);
+    text-shadow: none;
+  }
+
+  html.dark .text-shadow-gold {
+    text-shadow: 0 0 14px hsl(var(--gold) / 0.22);
   }
 
   .no-scrollbar::-webkit-scrollbar {

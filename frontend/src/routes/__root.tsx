@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { Toaster } from '@/components/ui/sonner'
+import { THEME_INIT_SCRIPT } from '@/lib/theme'
 import appCss from '@/styles/app.css?url'
 
 export const Route = createRootRoute({
@@ -34,9 +35,10 @@ export const Route = createRootRoute({
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang="zh-CN" className="dark">
+    <html lang="zh-CN" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen overflow-hidden bg-background font-sans antialiased">
         <div className="relative z-10">{children}</div>

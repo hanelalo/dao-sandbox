@@ -88,7 +88,7 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
               )}
               <span>① 设定世界观 / 选剧本</span>
             </div>
-            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
               当前世界：{world?.meta.title ?? '未配置'}。可切换内置权谋/悬疑剧本或 AI 从零创世。
             </p>
           </div>
@@ -132,7 +132,7 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
               )}
               <span>② 准备至少 2 名角色</span>
             </div>
-            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
               当前角色：{characters.length} 人。支持手写或一句话灵感让 AI 自动补齐内核与初始关系。
             </p>
           </div>
@@ -167,7 +167,7 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
               )}
               <span>③ 立即开演或快进日常</span>
             </div>
-            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
               直接选用剧本预设开启第一幕副本，或先推进 7 天让角色在世界里攒够经历。
             </p>
           </div>

@@ -52,10 +52,12 @@ export default {
         cinnabar: 'hsl(var(--cinnabar))',
         jade: 'hsl(var(--jade))',
         ink: {
+          950: 'hsl(var(--ink-950))',
           900: 'hsl(var(--ink-900))',
           800: 'hsl(var(--ink-800))',
           700: 'hsl(var(--ink-700))',
         },
+        surface: 'hsl(var(--surface))',
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -68,8 +70,8 @@ export default {
         mono: ['var(--font-mono)'],
       },
       boxShadow: {
-        panel: '0 24px 60px -32px rgba(0, 0, 0, 0.9)',
-        gold: '0 0 24px -4px hsl(var(--gold) / 0.45)',
+        panel: 'var(--shadow-panel)',
+        gold: 'var(--shadow-gold)',
       },
       keyframes: {
         'accordion-down': {

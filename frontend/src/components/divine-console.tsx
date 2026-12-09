@@ -200,7 +200,7 @@ export function DivineConsole({
               <Hourglass className="size-3" />
               天道操作台 · 宏观
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/55">
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/85">
               推进时间，按 LOD 分级推演镜头外世界。当前第{' '}
               <span className="font-mono text-gold/80">
                 {world?.clock.current_day ?? '—'}
@@ -258,7 +258,7 @@ export function DivineConsole({
                 disabled={macroBusy}
                 onClick={() => void runTimeskip(7)}
                 title="兼容 V1 逐人简报快进（不启用势力模拟）"
-                className="text-[10.5px] text-muted-foreground/70"
+                className="text-[10.5px] text-muted-foreground"
               >
                 经典 +7d
               </Button>
@@ -317,7 +317,7 @@ export function DivineConsole({
           </Button>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[9.5px] uppercase tracking-[0.16em] text-muted-foreground/45">
+            <span className="text-[9.5px] uppercase tracking-[0.16em] text-muted-foreground/85">
               指定发言
             </span>
             <Select
@@ -346,7 +346,7 @@ export function DivineConsole({
             </Select>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground/80">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground">
             <input
               type="checkbox"
               checked={useFateDice}
@@ -409,7 +409,7 @@ export function DivineConsole({
               <button
                 type="button"
                 onClick={() => scene && setSceneError(scene.scene_id, null)}
-                className="text-[10px] text-muted-foreground/70 hover:text-foreground"
+                className="text-[10px] text-muted-foreground hover:text-foreground"
               >
                 取消
               </button>
@@ -570,7 +570,7 @@ export function DivineConsole({
                 placeholder="如：养蛊场、残缺剑意石碑（、分隔）"
                 className="mt-1 h-8 text-[11px]"
               />
-              <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground/40">
+              <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground/85">
                 未在此声明且命中世界真相/秘密关键词的事件会被 422 拒绝；短语必须出现在事件正文中。
               </p>
             </div>
@@ -644,7 +644,7 @@ export function DivineConsole({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <div className="text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/50">
+            <div className="text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/85">
               强制质变蜕变（可选）
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -673,7 +673,7 @@ export function DivineConsole({
                 )
               })}
             </div>
-            <p className="text-[10px] leading-relaxed text-muted-foreground/50">
+            <p className="text-[10px] leading-relaxed text-muted-foreground/85">
               未勾选时默认不生成蜕变建议单；若角色本场解锁硬瓶颈，仍会生成破境建议单等待审批。
             </p>
           </div>

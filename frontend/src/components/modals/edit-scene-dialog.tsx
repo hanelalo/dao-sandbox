@@ -288,7 +288,7 @@ export function EditSceneDialog() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label>当前在场角色（勾选为在场，取消为退场）</Label>
-              <span className="font-mono text-[10px] text-muted-foreground/50">
+              <span className="font-mono text-[10px] text-muted-foreground/85">
                 {activeIds.length} / 8
               </span>
             </div>
@@ -319,7 +319,7 @@ export function EditSceneDialog() {
                       className={cn(
                         'flex size-3.5 items-center justify-center rounded-[2px] border',
                         active
-                          ? 'border-gold bg-gold text-ink-900'
+                          ? 'border-gold bg-gold text-primary-foreground'
                           : 'border-border',
                       )}
                     >
@@ -353,7 +353,7 @@ export function EditSceneDialog() {
                           </Badge>
                         ) : null}
                       </span>
-                      <span className="block text-[9px] tracking-wide text-muted-foreground/50">
+                      <span className="block text-[9px] tracking-wide text-muted-foreground/85">
                         {character.progression.tier} · {character.status.hp}
                       </span>
                     </span>
@@ -398,7 +398,7 @@ export function EditSceneDialog() {
               </Button>
             </div>
             {localRows.length === 0 ? (
-              <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+              <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                 暂无局部布景
               </p>
             ) : (
@@ -431,7 +431,7 @@ export function EditSceneDialog() {
                         )
                       }
                     >
-                      <Trash2 className="size-3 text-muted-foreground/60" />
+                      <Trash2 className="size-3 text-muted-foreground" />
                     </Button>
                   </div>
                   <Input
@@ -481,7 +481,7 @@ export function EditSceneDialog() {
               </Button>
             </div>
             {clockRows.length === 0 ? (
-              <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+              <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                 本场暂无倒计时
               </p>
             ) : (
@@ -521,7 +521,7 @@ export function EditSceneDialog() {
                       title="剩余小时"
                       className="h-8 w-14 text-center font-mono text-[11px]"
                     />
-                    <span className="text-[10px] text-muted-foreground/50">
+                    <span className="text-[10px] text-muted-foreground/85">
                       h
                     </span>
                     <Input
@@ -540,7 +540,7 @@ export function EditSceneDialog() {
                       title="每轮自动扣减小时（0 表示仅快进或裁判扣减）"
                       className="h-8 w-14 text-center font-mono text-[11px]"
                     />
-                    <span className="text-[10px] text-muted-foreground/50">
+                    <span className="text-[10px] text-muted-foreground/85">
                       h/轮
                     </span>
                     <Button
@@ -552,7 +552,7 @@ export function EditSceneDialog() {
                         )
                       }
                     >
-                      <Trash2 className="size-3 text-muted-foreground/60" />
+                      <Trash2 className="size-3 text-muted-foreground" />
                     </Button>
                   </div>
                   <Input
@@ -622,7 +622,7 @@ export function EditSceneDialog() {
             {oppRows.map((row) => (
               <div
                 key={row.id}
-                className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5"
+                className="space-y-1.5 rounded-sm border border-border/60 bg-surface p-2.5"
               >
                 <div className="flex items-center justify-between">
                   <Badge
@@ -642,7 +642,7 @@ export function EditSceneDialog() {
                         )
                       }
                     >
-                      <Trash2 className="size-3 text-muted-foreground/60" />
+                      <Trash2 className="size-3 text-muted-foreground" />
                     </Button>
                   ) : null}
                 </div>

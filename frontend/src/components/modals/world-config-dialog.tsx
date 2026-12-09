@@ -371,10 +371,10 @@ export function WorldConfigDialog() {
               <RotateCcw className="size-3.5" />
               以当前表单设定创立全新世界《{title.trim() || '未命名'}》？
             </div>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
               会清空旧的场景、时间轴与章节，并按下方选项决定是否清空角色/词条/预设；系统将先自动备份到 backups 并提交时光机。
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-4 text-[10.5px] text-muted-foreground/75">
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-[10.5px] text-muted-foreground">
               <label className="flex items-center gap-1.5">
                 <Switch
                   checked={clearCharacters}
@@ -510,7 +510,7 @@ export function WorldConfigDialog() {
                   className="min-h-[150px] text-[12px]"
                   placeholder="低魔修仙界……"
                 />
-                <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+                <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                   贯穿全作的慢变量，交给裁判作为物理与规则裁决依据；
                   本场隐藏真相不写在这里。
                 </p>
@@ -546,7 +546,7 @@ export function WorldConfigDialog() {
                   className="min-h-[90px] text-[12px]"
                   placeholder="提炼给所有角色的常识（如修炼境界划分、通用禁忌等；严禁写入任何秘密）"
                 />
-                <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+                <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                   会注入角色 System Prompt，确保角色掌握基本世界观常识，同时经过观察者信息隔离安检。
                 </p>
               </div>
@@ -574,7 +574,7 @@ export function WorldConfigDialog() {
                   />
                 </div>
               </div>
-              <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] leading-relaxed text-muted-foreground/45">
+              <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] leading-relaxed text-muted-foreground/85">
                 副本倒计时不再属于世界时钟。请在「开启新场景 / 副本」时填写
                 ticking_clocks，它们只在本场生效，喊卡结算后随场景封存。
               </p>
@@ -590,7 +590,7 @@ export function WorldConfigDialog() {
                 onChange={setFactions}
               />
               <Separator className="bg-border/60" />
-              <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 势力格局只在天道面板展示，不会自动注入角色 Prompt；
                 需要让角色知道的公开消息请写入「公开传闻」。
               </p>
@@ -605,7 +605,7 @@ export function WorldConfigDialog() {
                 className="min-h-[220px] text-[12px]"
                 placeholder="三日前，落日山脉异象频发……"
               />
-              <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 每行一条；已有传闻保留原 id 与剩余天数，新增行默认有效 14 天。
                 含场景隐藏真相、未公开机缘或他人内心的传闻会被后端 422 拒绝；
                 合法揭示请走 inject.reveal_phrases。逐条管理请用左侧「市井传闻」面板。
@@ -697,7 +697,7 @@ function PairEditor({
         </Button>
       </div>
       {rows.length === 0 ? (
-        <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/45">
+        <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/85">
           暂无记录。
         </p>
       ) : (
@@ -740,7 +740,7 @@ function PairEditor({
               onClick={() => onChange(rows.filter((item) => item.key !== row.key))}
               title={`删除${label}`}
             >
-              <Trash2 className="size-3 text-muted-foreground/60" />
+              <Trash2 className="size-3 text-muted-foreground" />
             </Button>
           </div>
         ))

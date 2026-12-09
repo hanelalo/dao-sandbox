@@ -61,14 +61,14 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-end justify-between gap-4 border-b border-border/70 bg-ink-900/40 px-6 py-4">
         <div>
-          <div className="flex items-center gap-2 text-[9.5px] uppercase tracking-[0.28em] text-muted-foreground/50">
+          <div className="flex items-center gap-2 text-[9.5px] uppercase tracking-[0.28em] text-muted-foreground/85">
             <ScrollText className="size-3" />
             Macro Chronicle
           </div>
           <h2 className="mt-1 font-display text-xl tracking-[0.14em] text-foreground/90">
             山河流光 · 日常时间轴
           </h2>
-          <p className="mt-0.5 text-[11px] text-muted-foreground/55">
+          <p className="mt-0.5 text-[11px] text-muted-foreground/85">
             {world?.meta.tone ?? '冷峻写实'} · 每次快进都会让全体角色自行生活
           </p>
           {timeskipUsage ? (
@@ -83,7 +83,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
             <div className="font-mono text-2xl tabular-nums text-gold/85">
               {timeline.length}
             </div>
-            <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/40">
+            <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
               chronicles
             </div>
           </div>
@@ -124,7 +124,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
             <h3 className="mt-5 font-display text-lg tracking-[0.14em] text-foreground/75">
               时间尚未流动
             </h3>
-            <p className="mt-2 max-w-sm text-[12px] leading-relaxed text-muted-foreground/55">
+            <p className="mt-2 max-w-sm text-[12px] leading-relaxed text-muted-foreground/85">
               在底部操作台点击「推进 7 天」或「推进 30 天」，让角色在世界里自行活过一段日子，再决定把谁推上舞台。
             </p>
           </div>
@@ -144,7 +144,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                       'absolute left-0 top-3 flex size-8 items-center justify-center rounded-full border bg-ink-900 md:size-10',
                       entryIndex === 0
                         ? 'border-gold/50 text-gold shadow-gold'
-                        : 'border-border/80 text-muted-foreground/50',
+                        : 'border-border/80 text-muted-foreground/85',
                     )}
                   >
                     <CalendarDays className="size-3.5 md:size-4" />
@@ -163,16 +163,16 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                           模拟 {entry.sim_stats.actual_calls}/{entry.sim_stats.budget_max_calls} 次
                         </Badge>
                       ) : null}
-                      <span className="text-[10px] text-muted-foreground/50">
+                      <span className="text-[10px] text-muted-foreground/85">
                         {entry.time_desc}
                       </span>
-                      <span className="ml-auto font-mono text-[9px] text-muted-foreground/30">
+                      <span className="ml-auto font-mono text-[9px] text-muted-foreground/85">
                         {formatDate(entry.created_at)}
                       </span>
                     </div>
 
                     {entry.faction_updates && entry.faction_updates.length > 0 ? (
-                      <div className="mt-3 space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+                      <div className="mt-3 space-y-1.5 rounded-sm border border-border/60 bg-surface p-2.5">
                         <div className="text-[9.5px] uppercase tracking-[0.2em] text-gold/75">
                           势力意志动向（L2）
                         </div>
@@ -212,11 +212,11 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                                   P{hook.priority}
                                 </Badge>
                               </div>
-                              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/80">
+                              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                                 {hook.initial_conflict}
                               </p>
                               <div className="mt-2 flex items-center justify-between">
-                                <span className="text-[10px] text-muted-foreground/55">
+                                <span className="text-[10px] text-muted-foreground/85">
                                   {hook.location_name} · {hook.participant_ids.length} 人
                                 </span>
                                 <Button
@@ -247,7 +247,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                         return (
                           <div
                             key={brief.character_id}
-                            className="group rounded-sm border border-border/60 bg-white/[0.015] p-3 transition-colors hover:border-gold/25"
+                            className="group rounded-sm border border-border/60 bg-surface p-3 transition-colors hover:border-gold/25"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
@@ -267,11 +267,11 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                                   </Badge>
                                 ) : null}
                               </div>
-                              <span className="font-mono text-[10px] text-muted-foreground/50">
+                              <span className="font-mono text-[10px] text-muted-foreground/85">
                                 {brief.exp_progress}%
                               </span>
                             </div>
-                            <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground/75">
+                            <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
                               {brief.brief}
                             </p>
                             <div className="mt-2 flex items-center gap-2">
@@ -284,7 +284,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
                               </span>
                             </div>
                             <div className="mt-2 flex items-center justify-between">
-                              <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/35">
+                              <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/85">
                                 {character?.progression.tier ?? '修为未知'}
                               </span>
                               <button
@@ -307,7 +307,7 @@ export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
             </div>
 
             <div className="mt-8 flex justify-center">
-              <span className="flex items-center gap-2 text-[9px] uppercase tracking-[0.26em] text-muted-foreground/30">
+              <span className="flex items-center gap-2 text-[9px] uppercase tracking-[0.26em] text-muted-foreground/85">
                 <span className="h-px w-8 bg-border" />
                 更早的时光已封存
                 <span className="h-px w-8 bg-border" />

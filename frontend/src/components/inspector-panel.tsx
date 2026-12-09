@@ -366,7 +366,7 @@ export function InspectorPanel() {
       <aside className="hidden w-11 shrink-0 flex-col items-center border-l border-border/80 bg-ink-900/60 py-4 lg:flex">
         <Eye className="size-3.5 text-gold/50" />
         <span
-          className="mt-3 font-display text-[10px] tracking-[0.3em] text-muted-foreground/50"
+          className="mt-3 font-display text-[10px] tracking-[0.3em] text-muted-foreground/85"
           style={{ writingMode: 'vertical-rl' }}
         >
           X 光透视
@@ -568,18 +568,18 @@ function InspectorBody({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+        className="fixed inset-0 z-40 bg-black/30 dark:bg-black/60 backdrop-blur-xs lg:hidden"
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="fixed inset-y-0 right-0 z-50 flex w-[340px] max-w-[92vw] shrink-0 flex-col border-l border-border/80 bg-ink-900/95 shadow-[-20px_0_60px_-40px_rgba(0,0,0,0.9)] backdrop-blur-xl lg:static lg:z-auto lg:bg-ink-900/70">
+      <aside className="fixed inset-y-0 right-0 z-50 flex w-[340px] max-w-[92vw] shrink-0 flex-col border-l border-border/80 bg-ink-900/95 shadow-panel backdrop-blur-xl lg:static lg:z-auto lg:bg-ink-900/70">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-border/60 px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <CharacterAvatar character={character} size="md" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <Eye className="size-3.5 text-gold/70" />
-                <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/60">
+                <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
                   X-Ray
                 </span>
               </div>
@@ -599,14 +599,14 @@ function InspectorBody({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          <section className="mb-4 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+          <section className="mb-4 rounded-sm border border-border/70 bg-surface p-3">
             <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/75">
               <Palette className="size-3" />
               视觉辨识度 · 色标 / 印章 / 头像
             </div>
             <div className="space-y-2.5">
               <div>
-                <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground/70">
+                <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
                   <span>主题色标</span>
                   <button
                     type="button"
@@ -615,7 +615,7 @@ function InspectorBody({
                       'rounded-[2px] px-1.5 py-0.5 text-[9.5px] transition-colors',
                       form.accentColor === null
                         ? 'bg-gold/15 text-gold'
-                        : 'text-muted-foreground/60 hover:text-foreground',
+                        : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     自动哈希
@@ -633,7 +633,7 @@ function InspectorBody({
                           'flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[10px] transition-colors',
                           active
                             ? cn(option.border, option.bg, option.text)
-                            : 'border-border/60 text-muted-foreground/70 hover:border-border hover:text-foreground',
+                            : 'border-border/60 text-muted-foreground hover:border-border hover:text-foreground',
                         )}
                       >
                         <span
@@ -689,7 +689,7 @@ function InspectorBody({
                       size="sm"
                       disabled={busy || avatarBusy || saving}
                       onClick={() => void handleAvatarDelete()}
-                      className="h-8 px-2 text-[10.5px] text-muted-foreground/70 hover:text-cinnabar"
+                      className="h-8 px-2 text-[10.5px] text-muted-foreground hover:text-cinnabar"
                       title="清除本地头像"
                     >
                       清除
@@ -735,7 +735,7 @@ function InspectorBody({
               />
             </div>
           </div>
-          <p className="mt-2 text-[9px] leading-relaxed text-muted-foreground/45">
+          <p className="mt-2 text-[9px] leading-relaxed text-muted-foreground/85">
             修改会覆写角色底层设定，属于天道特权；普通结算与 Agent 路径不会触碰此区。
           </p>
         </section>
@@ -919,7 +919,7 @@ function InspectorBody({
           </div>
           <div className="space-y-2 rounded-sm border border-border/60 p-2.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-muted-foreground/70">修为进度</span>
+              <span className="text-muted-foreground">修为进度</span>
               <span className="font-mono text-gold">
                 {form.expProgress}%
               </span>
@@ -939,7 +939,7 @@ function InspectorBody({
                     update('bottleneckLocked', value)
                   }
                 />
-                <span className="text-[11px] text-muted-foreground/70">
+                <span className="text-[11px] text-muted-foreground">
                   瓶颈锁定
                 </span>
               </div>
@@ -980,7 +980,7 @@ function InspectorBody({
               placeholder="例：青云宗护身玉佩（可抵挡一次致命物理攻击）"
               className="min-h-[56px]"
             />
-            <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+            <p className="text-[9px] leading-relaxed text-muted-foreground/85">
               随角色移动的底牌；场内容易消耗或易主，裁判每轮可通过
               inventory_add / inventory_remove 增删。
             </p>
@@ -1012,8 +1012,8 @@ function InspectorBody({
               onChange={(event) => update('location', event.target.value)}
             />
           </div>
-          <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2">
-            <div className="text-[10px] text-muted-foreground/70">
+          <div className="space-y-1.5 rounded-sm border border-border/60 bg-surface p-2">
+            <div className="text-[10px] text-muted-foreground">
               所属势力与关键物品（单一事实来源，在世界设定中编辑）
             </div>
             <div className="flex flex-wrap gap-1">
@@ -1035,7 +1035,7 @@ function InspectorBody({
               })}
               {(character.faction_ids ?? []).length === 0 &&
               (character.item_ids ?? []).length === 0 ? (
-                <span className="text-[10px] text-muted-foreground/45">
+                <span className="text-[10px] text-muted-foreground/85">
                   暂无绑定势力或关键物品
                 </span>
               ) : null}
@@ -1078,7 +1078,7 @@ function InspectorBody({
               <ScrollText className="size-3" />
               角色议程 · 天道视角
             </div>
-            <span className="text-[9px] text-muted-foreground/45">
+            <span className="text-[9px] text-muted-foreground/85">
               绝不注入他人上下文
             </span>
           </div>
@@ -1131,7 +1131,7 @@ function InspectorBody({
             <Link2 className="size-3" />
             关系网
           </div>
-          <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+          <p className="text-[9px] leading-relaxed text-muted-foreground/85">
             信任归零且印象留空，保存时会删除该条关系。
           </p>
           {otherCharacters.map((other) => {
@@ -1196,7 +1196,7 @@ function InspectorBody({
               <Pin className="size-3" />
               核心承诺（最多 5 条）
             </div>
-            <span className="text-[9px] text-muted-foreground/45">
+            <span className="text-[9px] text-muted-foreground/85">
               每行一条 · 永驻上下文
             </span>
           </div>
@@ -1235,7 +1235,7 @@ function InspectorBody({
               <ScrollText className="size-3" />
               私有记忆
             </div>
-            <span className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground/40">
+            <span className="text-[9px] uppercase tracking-[0.16em] text-muted-foreground/85">
               每行一条
             </span>
           </div>
@@ -1245,7 +1245,7 @@ function InspectorBody({
             placeholder="每行一条私有记忆……"
             className="min-h-[150px] text-[11px]"
           />
-          <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground/45">
+          <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground/85">
             仅该角色自己可见；复盘、日常快进与 inject.reveal_phrases 会追加新内容。
           </p>
         </section>
@@ -1257,7 +1257,7 @@ function InspectorBody({
             <p className="text-[11px] font-medium text-[hsl(var(--cinnabar-bright))]">
               永久删除「{character.immutable_core.name}」？
             </p>
-            <p className="mt-1 text-[9.5px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-1 text-[9.5px] leading-relaxed text-muted-foreground">
               将删除该角色档案并清理其他角色指向其的关系网；历史已结算场景保持原貌，误删可在时光机中回滚恢复。
             </p>
             <div className="mt-2 flex items-center gap-1.5">
@@ -1328,12 +1328,12 @@ function InspectorBody({
                 ? '该角色正在进行中的场景中，请先喊卡结算后再删除'
                 : '删除该角色（误删可通过时光机恢复）'
             }
-            className="text-muted-foreground/60 hover:bg-cinnabar/10 hover:text-cinnabar"
+            className="text-muted-foreground hover:bg-cinnabar/10 hover:text-cinnabar"
           >
             <Trash2 className="size-3.5" />
           </Button>
         </div>
-        <p className="mt-1.5 text-center text-[9px] tracking-wide text-muted-foreground/40">
+        <p className="mt-1.5 text-center text-[9px] tracking-wide text-muted-foreground/85">
           {busy
             ? '推演 / 结算进行中：未编辑字段自动合并最新状态，本轮落盘后可保存'
             : '保存后下一轮推演立即生效 · 直接写回本地 JSON'}
@@ -1452,12 +1452,12 @@ function CharacterKnowledgeSection({
           身份面具 & 他知道什么
         </div>
         {loadingKnowledge ? (
-          <Loader2 className="size-3 animate-spin text-muted-foreground/60" />
+          <Loader2 className="size-3 animate-spin text-muted-foreground" />
         ) : null}
       </div>
 
-      <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
-        <p className="text-[10px] font-medium text-muted-foreground/75">
+      <div className="space-y-1.5 rounded-sm border border-border/60 bg-surface p-2.5">
+        <p className="text-[10px] font-medium text-muted-foreground">
           身份面具（Personas）
         </p>
         <div className="space-y-1">
@@ -1480,7 +1480,7 @@ function CharacterKnowledgeSection({
                   </Badge>
                 )}
                 {persona.appearance ? (
-                  <span className="ml-1.5 text-[10px] text-muted-foreground/60">
+                  <span className="ml-1.5 text-[10px] text-muted-foreground">
                     {persona.appearance}
                   </span>
                 ) : null}
@@ -1493,7 +1493,7 @@ function CharacterKnowledgeSection({
                   onClick={() => void removePersona(persona.id)}
                   title="移除此化名"
                 >
-                  <Trash2 className="size-3 text-muted-foreground/60 hover:text-cinnabar" />
+                  <Trash2 className="size-3 text-muted-foreground hover:text-cinnabar" />
                 </Button>
               ) : null}
             </div>
@@ -1526,12 +1526,12 @@ function CharacterKnowledgeSection({
       </div>
 
       {knowledge ? (
-        <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
-          <p className="text-[10px] font-medium text-muted-foreground/75">
+        <div className="space-y-2 rounded-sm border border-border/60 bg-surface p-2.5">
+          <p className="text-[10px] font-medium text-muted-foreground">
             已知事实（{knowledge.known_facts.length}）
           </p>
           {knowledge.known_facts.length === 0 ? (
-            <p className="text-[10.5px] text-muted-foreground/50">
+            <p className="text-[10.5px] text-muted-foreground/85">
               尚未获知任何已登记事实。
             </p>
           ) : (
@@ -1553,11 +1553,11 @@ function CharacterKnowledgeSection({
             </div>
           )}
 
-          <p className="pt-1 text-[10px] font-medium text-muted-foreground/75">
+          <p className="pt-1 text-[10px] font-medium text-muted-foreground">
             相识面具（{knowledge.acquaintances.length}）
           </p>
           {knowledge.acquaintances.length === 0 ? (
-            <p className="text-[10.5px] text-muted-foreground/50">
+            <p className="text-[10.5px] text-muted-foreground/85">
               暂无相识记录。
             </p>
           ) : (
@@ -1659,14 +1659,14 @@ function CharacterMemoriesSection({
             </Badge>
           ) : null}
           {loading ? (
-            <Loader2 className="size-3 animate-spin text-muted-foreground/60" />
+            <Loader2 className="size-3 animate-spin text-muted-foreground" />
           ) : null}
         </div>
       </div>
 
-      <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+      <div className="space-y-2 rounded-sm border border-border/60 bg-surface p-2.5">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[10px] font-medium text-muted-foreground/75">
+          <p className="text-[10px] font-medium text-muted-foreground">
             主观记忆指针（{data?.memories.length ?? 0}）
           </p>
           <Button
@@ -1687,7 +1687,7 @@ function CharacterMemoriesSection({
         </div>
 
         {!data || data.memories.length === 0 ? (
-          <p className="text-[10.5px] text-muted-foreground/50">
+          <p className="text-[10.5px] text-muted-foreground/85">
             尚无事件库记忆指针（结算、快进或易主/破境后自动生成）。
           </p>
         ) : (
@@ -1731,7 +1731,7 @@ function CharacterMemoriesSection({
                   {mem.pinned ? (
                     <Pin className="size-3 text-gold" />
                   ) : (
-                    <PinOff className="size-3 text-muted-foreground/50" />
+                    <PinOff className="size-3 text-muted-foreground/85" />
                   )}
                 </Button>
               </div>
@@ -1741,7 +1741,7 @@ function CharacterMemoriesSection({
 
         {data && data.summaries.length > 0 ? (
           <div className="space-y-1 border-t border-border/50 pt-2">
-            <p className="text-[10px] font-medium text-muted-foreground/75">
+            <p className="text-[10px] font-medium text-muted-foreground">
               阶段脉络摘要（{data.summaries.length}）
             </p>
             {data.summaries.map((node) => (
@@ -1753,7 +1753,7 @@ function CharacterMemoriesSection({
                   <Badge variant="jade" className="text-[9px]">
                     第{node.day_start}~{node.day_end}天
                   </Badge>
-                  <span className="text-[9.5px] text-muted-foreground/60">
+                  <span className="text-[9.5px] text-muted-foreground">
                     覆盖 {node.covered_event_ids.length} 条记忆
                   </span>
                 </div>

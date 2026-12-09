@@ -163,7 +163,7 @@ export function UsageDialog() {
             ))}
           </div>
           {loading ? (
-            <span className="flex items-center gap-1 text-[10px] text-muted-foreground/50">
+            <span className="flex items-center gap-1 text-[10px] text-muted-foreground/85">
               <RefreshCw className="size-3 animate-spin" />
               统计中
             </span>
@@ -220,17 +220,17 @@ export function UsageDialog() {
             <h3 className="font-display text-[13px] tracking-[0.12em] text-foreground/80">
               分组明细
             </h3>
-            <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/40">
+            <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/85">
               {GROUPS.find((item) => item.value === groupBy)?.label}
             </span>
           </div>
           {groupEntries.length === 0 ? (
-            <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/50">
+            <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/85">
               该时间段内还没有调用记录。
             </p>
           ) : (
             <div className="overflow-hidden rounded-sm border border-border/70">
-              <div className="grid grid-cols-[1fr_70px_100px_100px_90px] gap-2 border-b border-border/60 bg-ink-900/50 px-3 py-1.5 text-[9px] uppercase tracking-[0.18em] text-muted-foreground/45">
+              <div className="grid grid-cols-[1fr_70px_100px_100px_90px] gap-2 border-b border-border/60 bg-ink-900/50 px-3 py-1.5 text-[9px] uppercase tracking-[0.18em] text-muted-foreground/85">
                 <span>键</span>
                 <span className="text-right">调用</span>
                 <span className="text-right">Token</span>
@@ -246,13 +246,13 @@ export function UsageDialog() {
                     <span className="truncate text-foreground/80">
                       {groupBy === 'operation' ? operationLabel(key) : key}
                     </span>
-                    <span className="text-right font-mono text-muted-foreground/70">
+                    <span className="text-right font-mono text-muted-foreground">
                       {formatTokens(bucket.calls)}
                     </span>
-                    <span className="text-right font-mono text-muted-foreground/70">
+                    <span className="text-right font-mono text-muted-foreground">
                       {formatTokens(bucket.total_tokens)}
                     </span>
-                    <span className="text-right font-mono text-muted-foreground/60">
+                    <span className="text-right font-mono text-muted-foreground">
                       {formatPercent(
                         bucket.prompt_tokens > 0
                           ? bucket.cached_tokens / bucket.prompt_tokens
@@ -274,12 +274,12 @@ export function UsageDialog() {
             <h3 className="font-display text-[13px] tracking-[0.12em] text-foreground/80">
               最近调用
             </h3>
-            <span className="text-[9px] text-muted-foreground/40">
+            <span className="text-[9px] text-muted-foreground/85">
               最多保留 200 条
             </span>
           </div>
           {recent.length === 0 ? (
-            <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/50">
+            <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/85">
               尚无最近调用。
             </p>
           ) : (
@@ -289,23 +289,23 @@ export function UsageDialog() {
                   key={record.id}
                   className="grid grid-cols-[110px_1fr_110px_90px_80px] items-center gap-2 border-b border-border/40 px-3 py-1.5 text-[10.5px] last:border-b-0"
                 >
-                  <span className="font-mono text-muted-foreground/45">
+                  <span className="font-mono text-muted-foreground/85">
                     {formatDate(record.timestamp)}
                   </span>
                   <span className="min-w-0 truncate">
                     <span className="text-foreground/80">
                       {operationLabel(record.operation)}
                     </span>
-                    <span className="ml-1.5 text-muted-foreground/45">
+                    <span className="ml-1.5 text-muted-foreground/85">
                       {record.model}
                     </span>
                   </span>
-                  <span className="text-right font-mono text-muted-foreground/65">
+                  <span className="text-right font-mono text-muted-foreground">
                     {record.usage_available
                       ? `${formatTokens(record.total_tokens)} tok`
                       : 'usage 不可用'}
                   </span>
-                  <span className="text-right font-mono text-muted-foreground/55">
+                  <span className="text-right font-mono text-muted-foreground/85">
                     {record.usage_available
                       ? `缓存 ${formatPercent(record.cache_hit_rate)}`
                       : formatDuration(record.duration_ms)}
@@ -322,12 +322,12 @@ export function UsageDialog() {
         </section>
 
         {pricing ? (
-          <section className="rounded-sm border border-border/60 bg-ink-900/40 px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground/55">
+          <section className="rounded-sm border border-border/60 bg-ink-900/40 px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground/85">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[9px] uppercase tracking-[0.2em] text-gold/60">
                 pricing.json
               </span>
-              <span className="font-mono text-muted-foreground/45">
+              <span className="font-mono text-muted-foreground/85">
                 {pricing.path || '未指定'}
               </span>
               <Badge
@@ -342,7 +342,7 @@ export function UsageDialog() {
                 {pricing.models.map((model) => (
                   <span
                     key={model.name}
-                    className="rounded-sm border border-border/70 px-1.5 py-0.5 font-mono text-[9.5px] text-muted-foreground/60"
+                    className="rounded-sm border border-border/70 px-1.5 py-0.5 font-mono text-[9.5px] text-muted-foreground"
                   >
                     {model.name} · in {model.input_per_1m}/ cached{' '}
                     {model.cached_input_per_1m}/ out {model.output_per_1m} /
@@ -376,14 +376,14 @@ function Metric({
 }) {
   return (
     <div className="rounded-sm border border-border/70 panel-surface p-3">
-      <div className="flex items-center gap-1.5 text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+      <div className="flex items-center gap-1.5 text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
         <Icon className="size-3 text-gold/60" />
         {label}
       </div>
       <div className="mt-1.5 font-mono text-xl tabular-nums text-foreground/90">
         {value}
       </div>
-      <div className="mt-0.5 text-[9.5px] text-muted-foreground/45">
+      <div className="mt-0.5 text-[9.5px] text-muted-foreground/85">
         {hint}
       </div>
     </div>

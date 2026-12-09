@@ -40,9 +40,9 @@ const ALERT_STYLES: Record<
 > = {
   NOTE: {
     label: '说明',
-    border: 'border-sky-400/50',
-    bg: 'bg-sky-500/[0.06]',
-    badge: 'text-sky-300',
+    border: 'border-sky-600/40 dark:border-sky-400/50',
+    bg: 'bg-sky-600/[0.07] dark:bg-sky-500/[0.08]',
+    badge: 'text-sky-700 dark:text-sky-300',
   },
   TIP: {
     label: '提示',
@@ -58,9 +58,9 @@ const ALERT_STYLES: Record<
   },
   WARNING: {
     label: '注意',
-    border: 'border-amber-400/60',
-    bg: 'bg-amber-500/[0.07]',
-    badge: 'text-amber-300',
+    border: 'border-amber-600/45 dark:border-amber-400/60',
+    bg: 'bg-amber-600/[0.08] dark:bg-amber-500/[0.08]',
+    badge: 'text-amber-800 dark:text-amber-300',
   },
   CAUTION: {
     label: '警告',
@@ -237,7 +237,7 @@ export function MarkdownReader({
                   ) : null}
                 </button>
                 {block.alt ? (
-                  <figcaption className="border-t border-border/50 px-3 py-1.5 text-center text-[11.5px] text-muted-foreground/75">
+                  <figcaption className="border-t border-border/50 px-3 py-1.5 text-center text-[11.5px] text-muted-foreground">
                     {block.alt}
                   </figcaption>
                 ) : null}
@@ -271,7 +271,7 @@ export function MarkdownReader({
                     {block.rows.map((row, rIdx) => (
                       <tr
                         key={rIdx}
-                        className="border-b border-border/45 last:border-b-0 hover:bg-white/[0.02]"
+                        className="border-b border-border/45 last:border-b-0 hover:bg-muted/60"
                       >
                         {block.headers.map((_, cIdx) => (
                           <td
@@ -687,7 +687,7 @@ function renderInline(
       )
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
-        <del key={key} className="text-muted-foreground/55 line-through">
+        <del key={key} className="text-muted-foreground/85 line-through">
           {token.slice(2, -2)}
         </del>,
       )

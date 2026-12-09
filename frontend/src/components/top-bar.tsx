@@ -8,15 +8,18 @@ import {
   Hourglass,
   Inbox,
   Keyboard,
+  Moon,
   PanelLeft,
   RefreshCw,
   ScrollText,
+  Sun,
   Swords,
 } from 'lucide-react'
 import { SystemMenu } from '@/components/system-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { useTheme } from '@/hooks/use-theme'
 import { urgencyLevel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -58,6 +61,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const currentScene = useSandboxStore(selectCurrentScene)
   const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const { theme, toggleTheme } = useTheme()
   // 任意舞台长请求或快进期间禁止刷新与开作家室，避免读半提交状态。
   const busy = anySceneBusy || isTimeskipping
 
@@ -99,11 +103,11 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
             <h1 className="truncate font-display text-[17px] tracking-[0.14em] text-foreground">
               {world?.meta.title ?? '天道沙盒'}
             </h1>
-            <span className="hidden text-[10px] uppercase tracking-[0.24em] text-muted-foreground/50 lg:inline">
+            <span className="hidden text-[10px] uppercase tracking-[0.24em] text-muted-foreground/85 lg:inline">
               天机阁
             </span>
           </div>
-          <p className="truncate text-[10.5px] tracking-wide text-muted-foreground/70">
+          <p className="truncate text-[10.5px] tracking-wide text-muted-foreground">
             {world?.meta.theme ?? '本地多 Agent 故事推演'}
           </p>
         </div>
@@ -117,7 +121,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
           <div className="font-mono text-[13px] tracking-wide text-foreground/90">
             {world?.clock.time_desc ?? '—'}
           </div>
-          <div className="text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground/60">
+          <div className="text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground">
             day {world?.clock.current_day ?? '—'}
           </div>
         </div>
@@ -154,7 +158,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
           )
         })}
         {clocks.length === 0 && urgentCommitments.length === 0 ? (
-          <span className="text-[11px] tracking-wide text-muted-foreground/50">
+          <span className="text-[11px] tracking-wide text-muted-foreground/85">
             无倒计时 · 山河暂安
           </span>
         ) : null}
@@ -198,7 +202,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         {suspendedScenes.length > 0 ? (
           <Badge
             variant="secondary"
-            className="hidden normal-case tracking-normal text-amber-300 lg:inline-flex"
+            className="hidden normal-case tracking-normal text-amber-700 dark:text-amber-300 lg:inline-flex"
           >
             {suspendedScenes.length} 场挂起
           </Badge>
@@ -287,6 +291,28 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         <Button
           variant="ghost"
           size="icon-sm"
+          onClick={toggleTheme}
+          title={
+            theme === 'dark'
+              ? '切换浅色模式（素卷护眼）'
+              : '切换深色模式（青墨）'
+          }
+          aria-label={
+            theme === 'dark'
+              ? '切换浅色模式（素卷护眼）'
+              : '切换深色模式（青墨）'
+          }
+        >
+          {theme === 'dark' ? (
+            <Sun className="size-3.5 text-gold" />
+          ) : (
+            <Moon className="size-3.5" />
+          )}
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
           onClick={() => setHotkeysOpen(true)}
           title="快捷键速查（?）"
         >
@@ -327,7 +353,7 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
                 : 'bg-cinnabar',
             )}
           />
-          <span className="hidden text-[9px] uppercase tracking-[0.2em] text-muted-foreground/60 xl:inline">
+          <span className="hidden text-[9px] uppercase tracking-[0.2em] text-muted-foreground xl:inline">
             {world ? 'linked' : 'offline'}
           </span>
         </div>

@@ -70,7 +70,7 @@ export function Workbench() {
           <p className="font-display text-lg tracking-[0.3em] text-gold/70">
             推演天道
           </p>
-          <p className="mt-2 flex items-center justify-center gap-2 text-[10px] uppercase tracking-[0.24em] text-muted-foreground/40">
+          <p className="mt-2 flex items-center justify-center gap-2 text-[10px] uppercase tracking-[0.24em] text-muted-foreground/85">
             <Loader2 className="size-3 animate-spin" />
             connecting to local archive
           </p>
@@ -89,7 +89,7 @@ export function Workbench() {
               天机中断
             </h1>
           </div>
-          <pre className="mt-3 whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-muted-foreground/75">
+          <pre className="mt-3 whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-muted-foreground">
             {loadError}
           </pre>
           <Button

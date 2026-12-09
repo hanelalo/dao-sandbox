@@ -38,7 +38,7 @@ export function HotkeysDialog() {
           {HOTKEY_ITEMS.map((item) => (
             <div
               key={item.label}
-              className="flex items-center justify-between gap-3 rounded-sm border border-border/60 bg-white/[0.02] px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded-sm border border-border/60 bg-surface px-3 py-2"
             >
               <span className="text-[12px] text-foreground/85">{item.label}</span>
               <div className="flex shrink-0 items-center gap-1">

@@ -202,7 +202,7 @@ export function TemplateDialog() {
                 ? `激活模板《${confirm.template.name}》？`
                 : `删除模板《${confirm.template.name}》？`}
             </div>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
               {confirm.kind === 'activate'
                 ? '会覆盖当前世界、角色、场景、时间轴与 Lorebook；系统会先自动备份并提交 Git，可通过时光机恢复。若存在进行中的场景，必须先喊卡。'
                 : '只删除模板目录，不影响当前故事状态；该操作不可撤销。'}
@@ -274,7 +274,7 @@ export function TemplateDialog() {
                 <Download className="size-3" />
                 导出当前存档
               </Button>
-              <span className="text-[10px] text-muted-foreground/45">
+              <span className="text-[10px] text-muted-foreground/85">
                 导出 zip 会写入 `backend/data/exports/current.zip`。
               </span>
             </div>
@@ -319,14 +319,14 @@ export function TemplateDialog() {
                 />
               </div>
               <div className="flex flex-wrap items-center gap-5">
-                <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground/65">
+                <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
                   <Switch
                     checked={includeHistory}
                     onCheckedChange={setIncludeHistory}
                   />
                   包含时间轴 / 场景 / 章节
                 </label>
-                <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground/65">
+                <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
                   <Switch
                     checked={overwrite}
                     onCheckedChange={setOverwrite}
@@ -355,12 +355,12 @@ export function TemplateDialog() {
             className="min-h-0 space-y-2 overflow-y-auto pr-1"
           >
             {loading ? (
-              <div className="flex items-center gap-1.5 px-2 py-4 text-[10px] text-muted-foreground/50">
+              <div className="flex items-center gap-1.5 px-2 py-4 text-[10px] text-muted-foreground/85">
                 <Loader2 className="size-3 animate-spin" />
                 读取模板
               </div>
             ) : templates.length === 0 ? (
-              <p className="rounded-sm border border-dashed border-border/60 px-3 py-5 text-[11px] text-muted-foreground/45">
+              <p className="rounded-sm border border-dashed border-border/60 px-3 py-5 text-[11px] text-muted-foreground/85">
                 暂无模板。
               </p>
             ) : (
@@ -373,7 +373,7 @@ export function TemplateDialog() {
                     <span className="font-display text-[14px] tracking-wide text-foreground/90">
                       {template.name}
                     </span>
-                    <span className="font-mono text-[9px] text-muted-foreground/40">
+                    <span className="font-mono text-[9px] text-muted-foreground/85">
                       {template.id}
                     </span>
                     {template.builtin ? (
@@ -381,14 +381,14 @@ export function TemplateDialog() {
                         内置只读
                       </Badge>
                     ) : null}
-                    <span className="ml-auto text-[9px] text-muted-foreground/35">
+                    <span className="ml-auto text-[9px] text-muted-foreground/85">
                       {formatDate(template.created_at)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/55">
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/85">
                     {template.description || '（无描述）'}
                   </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[9px] text-muted-foreground/40">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[9px] text-muted-foreground/85">
                     <span>{template.character_count} 角色</span>
                     <span>·</span>
                     <span>{template.scene_count} 场景</span>
@@ -397,7 +397,7 @@ export function TemplateDialog() {
                     {template.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-sm bg-white/[0.04] px-1 py-0 text-[8.5px]"
+                        className="rounded-sm bg-muted/70 px-1 py-0 text-[8.5px]"
                       >
                         {tag}
                       </span>
@@ -448,7 +448,7 @@ export function TemplateDialog() {
             className="min-h-0 space-y-3 overflow-y-auto pr-1"
           >
             <div className="rounded-sm border border-dashed border-border/60 px-4 py-5">
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground/65">
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                 <FileArchive className="size-4 text-gold/55" />
                 选择模板 zip（≤ 50MB；仅 .json / .md；最多 500 个文件）
               </div>
@@ -458,9 +458,9 @@ export function TemplateDialog() {
                 onChange={(event) =>
                   setImportFile(event.target.files?.[0] ?? null)
                 }
-                className="mt-3 block w-full text-[11px] text-muted-foreground/60 file:mr-2 file:rounded-sm file:border file:border-border file:bg-ink-900/60 file:px-2.5 file:py-1 file:text-[10.5px] file:text-foreground/70"
+                className="mt-3 block w-full text-[11px] text-muted-foreground file:mr-2 file:rounded-sm file:border file:border-border file:bg-ink-900/60 file:px-2.5 file:py-1 file:text-[10.5px] file:text-foreground/70"
               />
-              <label className="mt-3 flex items-center gap-2 text-[10.5px] text-muted-foreground/65">
+              <label className="mt-3 flex items-center gap-2 text-[10.5px] text-muted-foreground">
                 <Switch
                   checked={importOverwrite}
                   onCheckedChange={setImportOverwrite}
@@ -482,14 +482,14 @@ export function TemplateDialog() {
                 校验并导入
               </Button>
             </div>
-            <p className="text-[9.5px] leading-relaxed text-muted-foreground/40">
+            <p className="text-[9.5px] leading-relaxed text-muted-foreground/85">
               导入会拒绝路径穿越、绝对路径、符号链接、非 json/md 文件与高于当前 schema 的版本；全部校验通过后才写入 `data/templates/`。
             </p>
           </TabsContent>
         </Tabs>
 
         {busy ? (
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/50">
+          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/85">
             <Loader2 className="size-3 animate-spin" />
             推演 / 结算 / 注入 / 快进进行中，模板写操作已暂停
           </div>
@@ -506,7 +506,7 @@ function SummaryTile({ label, value }: { label: string; value: string }) {
         'rounded-sm border border-border/70 bg-ink-900/40 px-3 py-2',
       )}
     >
-      <div className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/40">
+      <div className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/85">
         {label}
       </div>
       <div className="mt-0.5 truncate font-display text-[13px] tracking-wide text-foreground/85">

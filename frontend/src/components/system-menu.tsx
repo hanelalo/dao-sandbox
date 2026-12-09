@@ -132,7 +132,7 @@ export function SystemMenu() {
           role="menu"
           className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-sm border border-border bg-popover shadow-panel"
         >
-          <div className="border-b border-border/60 px-3 py-2 text-[9px] uppercase tracking-[0.26em] text-muted-foreground/50">
+          <div className="border-b border-border/60 px-3 py-2 text-[9px] uppercase tracking-[0.26em] text-muted-foreground/85">
             System
           </div>
           <div className="p-1">
@@ -154,7 +154,7 @@ export function SystemMenu() {
                     <span className="block text-[12.5px] text-foreground/90">
                       {item.label}
                     </span>
-                    <span className="block text-[9.5px] tracking-wide text-muted-foreground/50">
+                    <span className="block text-[9.5px] tracking-wide text-muted-foreground/85">
                       {item.hint}
                     </span>
                   </span>

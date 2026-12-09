@@ -254,7 +254,7 @@ export function HistoryDialog() {
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[230px_1fr_260px]">
           <div className="flex min-h-0 flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/45">
+              <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/85">
                 Branches
               </span>
             </div>
@@ -274,7 +274,7 @@ export function HistoryDialog() {
                     <span className="min-w-0 flex-1 truncate text-[11.5px] text-foreground/85">
                       {branch.name}
                     </span>
-                    <span className="font-mono text-[9px] text-muted-foreground/40">
+                    <span className="font-mono text-[9px] text-muted-foreground/85">
                       {branch.short_sha}
                     </span>
                   </div>
@@ -347,10 +347,10 @@ export function HistoryDialog() {
 
           <div className="flex min-h-0 flex-col">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/45">
+              <span className="text-[9px] uppercase tracking-[0.22em] text-muted-foreground/85">
                 Commits
               </span>
-              <span className="text-[9px] text-muted-foreground/35">
+              <span className="text-[9px] text-muted-foreground/85">
                 {overview?.commits.length ?? 0} 条
               </span>
             </div>
@@ -364,7 +364,7 @@ export function HistoryDialog() {
                 />
               ))}
               {overview && overview.commits.length === 0 ? (
-                <p className="px-3 py-6 text-center text-[11px] text-muted-foreground/45">
+                <p className="px-3 py-6 text-center text-[11px] text-muted-foreground/85">
                   暂无提交。
                 </p>
               ) : null}
@@ -372,7 +372,7 @@ export function HistoryDialog() {
           </div>
 
           <div className="flex min-h-0 flex-col">
-            <span className="mb-1 text-[9px] uppercase tracking-[0.22em] text-muted-foreground/45">
+            <span className="mb-1 text-[9px] uppercase tracking-[0.22em] text-muted-foreground/85">
               Detail
             </span>
             <div className="min-h-0 flex-1 overflow-y-auto rounded-sm border border-border/60 p-3">
@@ -382,7 +382,7 @@ export function HistoryDialog() {
                     <div className="font-display text-[13px] tracking-wide text-foreground/90">
                       {commit.summary || commit.operation}
                     </div>
-                    <div className="mt-1 font-mono text-[9.5px] text-muted-foreground/45">
+                    <div className="mt-1 font-mono text-[9.5px] text-muted-foreground/85">
                       {commit.sha}
                     </div>
                   </div>
@@ -408,7 +408,7 @@ export function HistoryDialog() {
                   </div>
                   <Separator className="bg-border/50" />
                   <div className="space-y-1">
-                    <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/40">
+                    <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                       Changed files
                     </div>
                     {diff && diff.files.length > 0 ? (
@@ -420,7 +420,7 @@ export function HistoryDialog() {
                           <span className="w-4 font-mono text-gold/60">
                             {file.status}
                           </span>
-                          <span className="min-w-0 flex-1 truncate text-muted-foreground/70">
+                          <span className="min-w-0 flex-1 truncate text-muted-foreground">
                             {file.path}
                           </span>
                           <span className="font-mono text-[9px] text-jade/60">
@@ -432,7 +432,7 @@ export function HistoryDialog() {
                         </div>
                       ))
                     ) : (
-                      <p className="text-[10px] text-muted-foreground/40">
+                      <p className="text-[10px] text-muted-foreground/85">
                         无文件变更或无法读取 diff。
                       </p>
                     )}
@@ -453,12 +453,12 @@ export function HistoryDialog() {
                     <RotateCcw className="size-3" />
                     回滚到此
                   </Button>
-                  <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+                  <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                     回滚会先自动提交当前状态，再通过事务写入故事树；失败自动回滚。Prompt 覆盖不会被改动。
                   </p>
                 </div>
               ) : (
-                <p className="py-6 text-center text-[11px] text-muted-foreground/45">
+                <p className="py-6 text-center text-[11px] text-muted-foreground/85">
                   选择一个提交查看详情。
                 </p>
               )}
@@ -467,7 +467,7 @@ export function HistoryDialog() {
         </div>
 
         {busy ? (
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/50">
+          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/85">
             <Loader2 className="size-3 animate-spin" />
             推演 / 结算 / 注入 / 快进进行中，时光机写操作已暂停
           </div>
@@ -510,7 +510,7 @@ function CommitRow({
             {OPERATION_LABELS[commit.operation] ?? commit.operation}
           </Badge>
           {commit.day !== null ? (
-            <span className="font-mono text-[9px] text-muted-foreground/40">
+            <span className="font-mono text-[9px] text-muted-foreground/85">
               d{commit.day}
             </span>
           ) : null}
@@ -518,7 +518,7 @@ function CommitRow({
         <span className="mt-0.5 block truncate text-[11px] text-foreground/80">
           {commit.summary || '（无摘要）'}
         </span>
-        <span className="mt-0.5 block text-[9px] text-muted-foreground/35">
+        <span className="mt-0.5 block text-[9px] text-muted-foreground/85">
           {formatDate(commit.committed_at)}
         </span>
       </span>
@@ -529,10 +529,10 @@ function CommitRow({
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/35">
+      <div className="text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/85">
         {label}
       </div>
-      <div className="truncate font-mono text-[10px] text-muted-foreground/70">
+      <div className="truncate font-mono text-[10px] text-muted-foreground">
         {value}
       </div>
     </div>
@@ -568,7 +568,7 @@ function ConfirmPanel({
         <GitFork className="size-3.5" />
         {title}
       </div>
-      <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+      <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
         {body}
       </p>
       <div className="mt-2 flex items-center gap-2">

@@ -329,7 +329,7 @@ export function ProposalsDialog() {
             </div>
 
             {selectablePending.length > 0 ? (
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-sm border border-border/60 bg-white/[0.02] px-2.5 py-1.5">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-sm border border-border/60 bg-surface px-2.5 py-1.5">
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   <Button
                     type="button"
@@ -377,7 +377,7 @@ export function ProposalsDialog() {
 
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
               {filtered.length === 0 ? (
-                <div className="py-12 text-center text-[12px] text-muted-foreground/55">
+                <div className="py-12 text-center text-[12px] text-muted-foreground/85">
                   当前筛选条件下暂无提案记录
                 </div>
               ) : (
@@ -393,7 +393,7 @@ export function ProposalsDialog() {
                     <div
                       key={prop.id}
                       className={cn(
-                        'rounded-sm border bg-white/[0.02] p-3',
+                        'rounded-sm border bg-surface p-3',
                         checked ? 'border-gold/50 bg-gold/[0.04]' : 'border-border/75',
                       )}
                     >
@@ -413,7 +413,7 @@ export function ProposalsDialog() {
                         <Badge variant="secondary" className="text-[9.5px]">
                           {prop.source}
                         </Badge>
-                        <span className="font-mono text-[10px] text-muted-foreground/50">
+                        <span className="font-mono text-[10px] text-muted-foreground/85">
                           第 {prop.created_day} 天 · {prop.id}
                         </span>
                         <span
@@ -423,7 +423,7 @@ export function ProposalsDialog() {
                               ? 'text-gold'
                               : prop.status === 'accepted'
                                 ? 'text-jade'
-                                : 'text-muted-foreground/50',
+                                : 'text-muted-foreground/85',
                           )}
                         >
                           {prop.status === 'pending'
@@ -437,11 +437,11 @@ export function ProposalsDialog() {
                       <div className="mt-1.5 text-[13px] font-medium text-foreground/90">
                         {prop.title}
                       </div>
-                      <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground/80">
+                      <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
                         {prop.summary}
                       </p>
                       {prop.reason ? (
-                        <p className="mt-1 text-[10.5px] text-muted-foreground/60">
+                        <p className="mt-1 text-[10.5px] text-muted-foreground">
                           缘由：{prop.reason}
                         </p>
                       ) : null}
@@ -498,7 +498,7 @@ export function ProposalsDialog() {
                             size="sm"
                             disabled={isBusy}
                             onClick={() => void handleDelete(prop)}
-                            className="text-muted-foreground/60 hover:text-cinnabar"
+                            className="text-muted-foreground hover:text-cinnabar"
                           >
                             <Trash2 className="size-3" />
                             清理
@@ -522,7 +522,7 @@ export function ProposalsDialog() {
                 正在加载冲突钩子...
               </div>
             ) : inboxHooks.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-muted-foreground/55">
+              <div className="py-12 text-center text-[12px] text-muted-foreground/85">
                 暂无尚未开台的冲突钩子，快进世界模拟或创建近期约定后将在此汇聚。
               </div>
             ) : (
@@ -531,7 +531,7 @@ export function ProposalsDialog() {
                 return (
                   <div
                     key={`${item.entry_id}-${hook.id}`}
-                    className="rounded-sm border border-border/75 bg-white/[0.02] p-3"
+                    className="rounded-sm border border-border/75 bg-surface p-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
@@ -543,14 +543,14 @@ export function ProposalsDialog() {
                       <Badge variant="outline" className="text-[10px]">
                         {hook.kind}
                       </Badge>
-                      <span className="font-mono text-[10px] text-muted-foreground/60">
+                      <span className="font-mono text-[10px] text-muted-foreground">
                         第 {hook.created_day} 天 · {hook.location_name || '未定地点'}
                       </span>
                     </div>
                     <div className="mt-1.5 text-[13px] font-medium text-foreground/90">
                       {hook.title}
                     </div>
-                    <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/80">
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
                       {hook.initial_conflict}
                     </p>
                     {hook.participant_ids.length > 0 ? (

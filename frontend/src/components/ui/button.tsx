@@ -10,13 +10,13 @@ const buttonVariants = cva(
       variant: {
         default:
           'border border-gold/40 bg-gold/10 text-gold hover:border-gold/70 hover:bg-gold/20',
-        gold: 'border border-gold bg-gold text-ink-900 hover:bg-gold/90 shadow-gold',
+        gold: 'border border-gold bg-gold text-primary-foreground hover:bg-gold/90 shadow-gold',
         secondary:
           'border border-border bg-secondary text-secondary-foreground hover:border-foreground/25 hover:bg-secondary/80',
         outline:
-          'border border-border bg-transparent text-foreground/80 hover:border-gold/40 hover:text-gold',
+          'border border-border bg-transparent text-foreground/90 hover:border-gold/40 hover:text-gold',
         ghost:
-          'border border-transparent text-muted-foreground hover:bg-white/[0.045] hover:text-foreground',
+          'border border-transparent text-muted-foreground hover:bg-accent/70 hover:text-foreground',
         destructive:
           'border border-cinnabar/50 bg-cinnabar/10 text-cinnabar hover:bg-cinnabar/20',
         cinnabar:

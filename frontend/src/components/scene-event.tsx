@@ -253,7 +253,7 @@ export function SceneEventCard({
             size="sm"
             disabled={busy}
             onClick={() => setRegenOpen((value) => !value)}
-            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground/70 hover:text-gold"
+            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-gold"
             title="重骰本轮（支持附带导演微调指令）"
           >
             <Dices className="size-3" />
@@ -266,7 +266,7 @@ export function SceneEventCard({
             size="sm"
             disabled={busy}
             onClick={onUndo}
-            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground/70 hover:text-cinnabar"
+            className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-cinnabar"
             title="撤回本轮并还原血量、物品、局部布景、倒计时与传闻"
           >
             <Undo2 className="size-3" />
@@ -284,7 +284,7 @@ export function SceneEventCard({
             <button
               type="button"
               onClick={() => setRegenOpen(false)}
-              className="text-muted-foreground/60 hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground"
               aria-label="关闭重骰面板"
             >
               <X className="size-3" />
@@ -304,7 +304,7 @@ export function SceneEventCard({
               className="h-8 flex-1 text-[11.5px]"
               maxLength={300}
             />
-            <label className="flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground/75">
+            <label className="flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground">
               <input
                 type="checkbox"
                 checked={keepSameActor}
@@ -330,14 +330,14 @@ export function SceneEventCard({
       <div className="space-y-2 pl-7">
         {showThoughts && event.private_thought ? (
           <details className="group rounded-sm border border-border/70 bg-ink-800/60">
-            <summary className="flex cursor-pointer select-none items-center gap-1.5 px-2.5 py-1.5 text-[10px] tracking-[0.16em] text-muted-foreground/60 transition-colors hover:text-muted-foreground">
+            <summary className="flex cursor-pointer select-none items-center gap-1.5 px-2.5 py-1.5 text-[10px] tracking-[0.16em] text-muted-foreground transition-colors hover:text-muted-foreground">
               <Eye className="size-2.5" />
               内心独白
               <span className="text-[9px] opacity-50 group-open:hidden">
                 · 点击窥探
               </span>
             </summary>
-            <p className="border-t border-border/50 px-2.5 py-2 text-[11.5px] italic leading-relaxed text-muted-foreground/75">
+            <p className="border-t border-border/50 px-2.5 py-2 text-[11.5px] italic leading-relaxed text-muted-foreground">
               {event.private_thought}
             </p>
           </details>
@@ -345,10 +345,10 @@ export function SceneEventCard({
 
         {event.action_intent ? (
           <div className="flex gap-2 text-[11px] leading-relaxed">
-            <span className="mt-0.5 shrink-0 rounded-[2px] border border-border/80 px-1 py-px text-[9px] tracking-[0.14em] text-muted-foreground/50">
+            <span className="mt-0.5 shrink-0 rounded-[2px] border border-border/80 px-1 py-px text-[9px] tracking-[0.14em] text-muted-foreground/85">
               动作
             </span>
-            <span className="text-muted-foreground/80">
+            <span className="text-muted-foreground">
               {event.action_intent}
             </span>
           </div>
@@ -356,7 +356,7 @@ export function SceneEventCard({
 
         <div
           className={cn(
-            'relative rounded-sm border border-border/70 border-l-2 bg-white/[0.025] px-3.5 py-2.5',
+            'relative rounded-sm border border-border/70 border-l-2 bg-surface px-3.5 py-2.5',
             actorPalette.border,
           )}
         >
@@ -366,7 +366,7 @@ export function SceneEventCard({
               “{event.speech}”
             </p>
           ) : (
-            <p className="pr-6 text-[11.5px] italic text-muted-foreground/40">
+            <p className="pr-6 text-[11.5px] italic text-muted-foreground/85">
               沉默。
             </p>
           )}
@@ -375,7 +375,7 @@ export function SceneEventCard({
         <div className="rounded-sm border border-dashed border-border/80 bg-ink-800/40 px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <Gavel className="size-3 text-gold/50" />
-            <span className="text-[9px] uppercase tracking-[0.24em] text-muted-foreground/50">
+            <span className="text-[9px] uppercase tracking-[0.24em] text-muted-foreground/85">
               裁判 · 客观结果
             </span>
             {event.fate_dice ? (
@@ -396,7 +396,7 @@ export function SceneEventCard({
               </Badge>
             ) : null}
           </div>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/80">
+          <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
             {event.referee_result}
           </p>
           {event.rule_warnings && event.rule_warnings.length > 0 ? (

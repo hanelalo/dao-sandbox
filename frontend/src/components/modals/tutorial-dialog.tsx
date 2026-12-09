@@ -186,7 +186,7 @@ export function TutorialDialog() {
           <aside className="flex shrink-0 flex-col border-b border-border/70 bg-ink-900/55 md:w-[270px] md:border-b-0 md:border-r">
             <div className="border-b border-border/60 p-3">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground/45" />
+                <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground/85" />
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -223,7 +223,7 @@ export function TutorialDialog() {
                   {listError}
                 </div>
               ) : groupedDocs.length === 0 ? (
-                <div className="py-8 text-center text-[12px] text-muted-foreground/60">
+                <div className="py-8 text-center text-[12px] text-muted-foreground">
                   没有匹配的章节
                 </div>
               ) : (
@@ -245,7 +245,7 @@ export function TutorialDialog() {
                               'flex w-full items-start gap-2 rounded-sm border px-2.5 py-2 text-left text-[12px] leading-snug transition-colors',
                               selected
                                 ? 'border-gold/50 bg-gold/10 text-gold'
-                                : 'border-transparent text-foreground/80 hover:border-border/70 hover:bg-white/[0.03]',
+                                : 'border-transparent text-foreground/80 hover:border-border/70 hover:bg-accent/60',
                             )}
                           >
                             <BookOpenText className="mt-0.5 size-3.5 shrink-0 opacity-70" />
@@ -311,7 +311,7 @@ export function TutorialDialog() {
                 </div>
               </div>
             ) : (
-              <div className="flex h-full items-center justify-center text-[13px] text-muted-foreground/60">
+              <div className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
                 请从左侧选择一篇教程开始阅读
               </div>
             )}
@@ -329,7 +329,7 @@ export function TutorialDialog() {
               variant="outline"
               size="icon-sm"
               onClick={() => setLightbox(null)}
-              className="absolute right-4 top-4 border-gold/40 bg-ink-900/90"
+              className="absolute right-4 top-4 border-stone-500/60 bg-stone-900/90 text-stone-100 hover:border-amber-400 hover:text-amber-300"
               title="关闭放大预览 (Esc)"
             >
               <X className="size-4" />
@@ -341,7 +341,7 @@ export function TutorialDialog() {
               className="max-h-[80vh] max-w-full rounded-sm border border-gold/30 shadow-2xl"
             />
             {lightbox.alt ? (
-              <p className="mt-3 text-center text-[12px] text-foreground/85">
+              <p className="mt-3 text-center text-[12px] text-stone-100">
                 {lightbox.alt}
               </p>
             ) : null}

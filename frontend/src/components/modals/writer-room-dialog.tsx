@@ -651,7 +651,7 @@ export function WriterRoomDialog() {
                         </SelectContent>
                       </Select>
                       {selectedArcId !== 'none' ? (
-                        <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground/70">
+                        <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground">
                           <span>注入该弧线阶段摘要</span>
                           <Switch
                             checked={useArcSummary}
@@ -679,7 +679,7 @@ export function WriterRoomDialog() {
                       </button>
                     </div>
                     {settledScenes.length === 0 ? (
-                      <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[10.5px] leading-relaxed text-muted-foreground/45">
+                      <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[10.5px] leading-relaxed text-muted-foreground/85">
                         还没有已结算的场景日志。先完成一场戏并喊卡结算，再进行成文。
                       </p>
                     ) : (
@@ -705,7 +705,7 @@ export function WriterRoomDialog() {
                                 className={cn(
                                   'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-[2px] border',
                                   active
-                                    ? 'border-gold bg-gold text-ink-900'
+                                    ? 'border-gold bg-gold text-primary-foreground'
                                     : 'border-border',
                                 )}
                               >
@@ -715,7 +715,7 @@ export function WriterRoomDialog() {
                                 <span className="block truncate text-[12px] text-foreground/85">
                                   {scene.location}
                                 </span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-[9px] tracking-wide text-muted-foreground/45">
+                                <span className="mt-0.5 flex items-center gap-1.5 text-[9px] tracking-wide text-muted-foreground/85">
                                   {sceneModeLabel(scene.mode)} ·{' '}
                                   {scene.events.length} 轮
                                   <Badge
@@ -732,7 +732,7 @@ export function WriterRoomDialog() {
                       </div>
                     )}
                     {activeSceneCount > 0 ? (
-                      <p className="mt-1.5 text-[9px] leading-relaxed text-muted-foreground/40">
+                      <p className="mt-1.5 text-[9px] leading-relaxed text-muted-foreground/85">
                         另有 {activeSceneCount} 场进行中；喊卡结算后才能进入作家室。
                       </p>
                     ) : null}
@@ -791,7 +791,7 @@ export function WriterRoomDialog() {
                         <button
                           type="button"
                           onClick={() => setStyleInstruction('')}
-                          className="text-[9.5px] text-muted-foreground/55 hover:text-foreground"
+                          className="text-[9.5px] text-muted-foreground/85 hover:text-foreground"
                         >
                           清空
                         </button>
@@ -815,7 +815,7 @@ export function WriterRoomDialog() {
                               'rounded-sm border px-2 py-0.5 text-[10px] transition-colors',
                               selected
                                 ? 'border-gold/55 bg-gold/15 text-gold'
-                                : 'border-border/70 text-muted-foreground/75 hover:border-gold/30 hover:text-foreground',
+                                : 'border-border/70 text-muted-foreground hover:border-gold/30 hover:text-foreground',
                             )}
                           >
                             {preset.label}
@@ -859,7 +859,7 @@ export function WriterRoomDialog() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+                    <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                       自动截取上一章末尾 600 字；若限知 POV 检测到秘密或他人内心会被安全拦截。
                     </p>
                   </div>
@@ -882,14 +882,14 @@ export function WriterRoomDialog() {
                                 'flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-[10.5px] transition-colors',
                                 checked
                                   ? 'bg-gold/10 text-gold'
-                                  : 'text-muted-foreground hover:bg-white/[0.03]',
+                                  : 'text-muted-foreground hover:bg-accent/60',
                               )}
                             >
                               <span
                                 className={cn(
                                   'flex size-3 shrink-0 items-center justify-center rounded-[2px] border',
                                   checked
-                                    ? 'border-gold bg-gold text-ink-900'
+                                    ? 'border-gold bg-gold text-primary-foreground'
                                     : 'border-border',
                                 )}
                               >
@@ -949,7 +949,7 @@ export function WriterRoomDialog() {
               >
                 <div className="space-y-2 border-b border-border/60 p-3">
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground/45" />
+                    <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground/85" />
                     <Input
                       value={searchQuery}
                       onChange={(event) => setSearchQuery(event.target.value)}
@@ -957,7 +957,7 @@ export function WriterRoomDialog() {
                       className="h-7.5 pl-8 text-[11px]"
                     />
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground/60">
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                     <span>
                       {exportSelectedIds.length > 0
                         ? `已选 ${exportSelectedIds.length} 章`
@@ -995,11 +995,11 @@ export function WriterRoomDialog() {
 
                 <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
                   {libraryLoading ? (
-                    <div className="flex items-center justify-center py-10 text-muted-foreground/50">
+                    <div className="flex items-center justify-center py-10 text-muted-foreground/85">
                       <Loader2 className="size-4 animate-spin" />
                     </div>
                   ) : filteredChapters.length === 0 ? (
-                    <p className="rounded-sm border border-dashed border-border/60 px-3 py-6 text-center text-[11px] text-muted-foreground/50">
+                    <p className="rounded-sm border border-dashed border-border/60 px-3 py-6 text-center text-[11px] text-muted-foreground/85">
                       {chapters.length === 0
                         ? '章节库暂无章节，切到「新建章节」落笔第一回。'
                         : '没有匹配的章节。'}
@@ -1041,7 +1041,7 @@ export function WriterRoomDialog() {
                                     className={cn(
                                       'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-[2px] border',
                                       checked
-                                        ? 'border-gold bg-gold text-ink-900'
+                                        ? 'border-gold bg-gold text-primary-foreground'
                                         : 'border-border hover:border-gold/50',
                                     )}
                                   >
@@ -1057,7 +1057,7 @@ export function WriterRoomDialog() {
                                     <div className="truncate text-[12px] font-medium text-foreground/90">
                                       {item.title}
                                     </div>
-                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9.5px] text-muted-foreground/55">
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[9.5px] text-muted-foreground/85">
                                       <Badge
                                         variant="outline"
                                         className="px-1 py-0 text-[8.5px]"
@@ -1087,7 +1087,7 @@ export function WriterRoomDialog() {
                                       )
                                     }
                                     title="删除章节"
-                                    className="rounded p-1 text-muted-foreground/45 hover:text-crimson disabled:opacity-40"
+                                    className="rounded p-1 text-muted-foreground/85 hover:text-crimson disabled:opacity-40"
                                   >
                                     <Trash2 className="size-3.5" />
                                   </button>
@@ -1138,7 +1138,7 @@ export function WriterRoomDialog() {
           {/* 右侧：排版阅读 / Markdown 编辑 / 流式预览 */}
           <div className="flex min-h-0 flex-col bg-ink-900/40">
             <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5">
-              <div className="flex items-center gap-2 text-[10px] tracking-wider text-muted-foreground/60">
+              <div className="flex items-center gap-2 text-[10px] tracking-wider text-muted-foreground">
                 <BookMarked className="size-3.5 text-gold/70" />
                 {rendering ? (
                   <span className="text-gold">正在流式成文……</span>
@@ -1148,7 +1148,7 @@ export function WriterRoomDialog() {
                     <Badge variant="outline" className="px-1.5 py-0 text-[9px]">
                       {povBadgeLabel(activeChapter.pov_char_id)}
                     </Badge>
-                    <span className="font-mono text-muted-foreground/50">
+                    <span className="font-mono text-muted-foreground/85">
                       {liveWordCount} 字
                     </span>
                     {isDirty ? (
@@ -1164,7 +1164,7 @@ export function WriterRoomDialog() {
 
               {rendering ? (
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[9.5px] text-muted-foreground/45">
+                  <span className="font-mono text-[9.5px] text-muted-foreground/85">
                     {liveWordCount} 字
                   </span>
                   <Button
@@ -1186,7 +1186,7 @@ export function WriterRoomDialog() {
                         'flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10.5px] transition-colors',
                         viewMode === 'read'
                           ? 'bg-gold/15 text-gold'
-                          : 'text-muted-foreground/65 hover:text-foreground',
+                          : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
                       <BookOpen className="size-3" />
@@ -1199,7 +1199,7 @@ export function WriterRoomDialog() {
                         'flex items-center gap-1 rounded-[2px] px-2 py-0.5 text-[10.5px] transition-colors',
                         viewMode === 'edit'
                           ? 'bg-gold/15 text-gold'
-                          : 'text-muted-foreground/65 hover:text-foreground',
+                          : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
                       <FileEdit className="size-3" />
@@ -1260,7 +1260,7 @@ export function WriterRoomDialog() {
                   </div>
                 </div>
               ) : chapterLoading ? (
-                <div className="flex h-full items-center justify-center text-muted-foreground/50">
+                <div className="flex h-full items-center justify-center text-muted-foreground/85">
                   <Loader2 className="size-5 animate-spin" />
                 </div>
               ) : activeChapter ? (
@@ -1282,7 +1282,7 @@ export function WriterRoomDialog() {
                       </p>
                     ) : null}
                     {activeChapter.style_instruction ? (
-                      <p className="mt-1.5 text-[10.5px] text-muted-foreground/55">
+                      <p className="mt-1.5 text-[10.5px] text-muted-foreground/85">
                         文风：{activeChapter.style_instruction}
                       </p>
                     ) : null}
@@ -1323,7 +1323,7 @@ export function WriterRoomDialog() {
                               setDraftTitle(activeChapter.title)
                               setDraftMarkdown(activeChapter.markdown)
                             }}
-                            className="text-[10px] text-muted-foreground/60 hover:text-foreground"
+                            className="text-[10px] text-muted-foreground hover:text-foreground"
                           >
                             还原未保存修改
                           </button>
@@ -1356,10 +1356,10 @@ export function WriterRoomDialog() {
                     <span className="absolute inset-2.5 rounded-full border border-gold/10" />
                     <BookMarked className="size-6 text-gold/30" />
                   </div>
-                  <p className="mt-3 font-display text-[14px] tracking-[0.12em] text-muted-foreground/55">
+                  <p className="mt-3 font-display text-[14px] tracking-[0.12em] text-muted-foreground/85">
                     纸已铺开，墨尚未落
                   </p>
-                  <p className="mt-1 max-w-sm text-[10.5px] leading-relaxed text-muted-foreground/40">
+                  <p className="mt-1 max-w-sm text-[10.5px] leading-relaxed text-muted-foreground/85">
                     在左侧选择已结算场景、POV 与文风指令后点击「开始流式成文」，或在「章节库」中浏览、精修与合集导出历史章节。
                   </p>
                 </div>

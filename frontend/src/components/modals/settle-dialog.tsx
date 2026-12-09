@@ -400,12 +400,12 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
           </TabsList>
 
           <TabsContent value="aftermath" className="space-y-4">
-            <div className="rounded-sm border border-border/70 bg-white/[0.02] p-3">
+            <div className="rounded-sm border border-border/70 bg-surface p-3">
               <div className="flex items-center gap-1.5 text-[9px] uppercase tracking-[0.22em] text-gold/60">
                 <ScrollText className="size-3" />
                 战后余波 · 作者综述
               </div>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground/80">
+              <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
                 {settleData.aftermath.summary}
               </p>
             </div>
@@ -413,7 +413,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
             <div className="space-y-2">
               <Label>建议下架的旧传闻 · 默认勾选</Label>
               {obsoleteCandidates.length === 0 ? (
-                <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+                <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                   本场没有需要下架的旧传闻。
                 </p>
               ) : (
@@ -432,10 +432,10 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                       }
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[11.5px] leading-relaxed text-muted-foreground/75">
+                      <p className="text-[11.5px] leading-relaxed text-muted-foreground">
                         {rumor.content}
                       </p>
-                      <p className="mt-0.5 text-[9px] tracking-wide text-muted-foreground/40">
+                      <p className="mt-0.5 text-[9px] tracking-wide text-muted-foreground/85">
                         第 {rumor.created_day} 天发布 ·{' '}
                         {Math.max(0, rumor.expires_day - worldDay)} 天后自然过期
                       </p>
@@ -449,7 +449,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                   </div>
                 ))
               )}
-              <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 勾选表示确认下架；取消勾选则继续保留在天下公告板。
               </p>
             </div>
@@ -472,7 +472,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                 </Button>
               </div>
               {rumors.length === 0 ? (
-                <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/45">
+                <p className="rounded-sm border border-dashed border-border/60 px-3 py-3 text-[10.5px] text-muted-foreground/85">
                   本场没有可新增的传闻。可手动添加，或留空直接回到日常。
                 </p>
               ) : (
@@ -507,7 +507,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                       aria-label="传闻有效天数"
                       className="h-9 w-16 text-center font-mono text-[11px]"
                     />
-                    <span className="text-[9px] text-muted-foreground/45">
+                    <span className="text-[9px] text-muted-foreground/85">
                       天
                     </span>
                     <Button
@@ -519,12 +519,12 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                         )
                       }
                     >
-                      <Trash2 className="size-3 text-muted-foreground/60" />
+                      <Trash2 className="size-3 text-muted-foreground" />
                     </Button>
                   </div>
                 ))
               )}
-              <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 确认后通过 PATCH /api/world 写入，并生成带 ID 与到期日的传闻。含世界真相/秘密关键词的传闻会被后端拒绝；合法揭示需走 inject.reveal_phrases。
               </p>
             </div>
@@ -540,12 +540,12 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                     <span className="text-[11px] text-foreground/80">
                       {charName(note.character_id)}
                     </span>
-                    <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground/65">
+                    <p className="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
                       {note.note}
                     </p>
                   </div>
                 ))}
-                <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+                <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                   如需调整伤势或负面状态，请在右侧 X 光抽屉即时微调对应角色。
                 </p>
               </div>
@@ -566,7 +566,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                 return (
                   <div
                     key={id}
-                    className="rounded-sm border border-border/70 bg-white/[0.015] p-3"
+                    className="rounded-sm border border-border/70 bg-surface p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -578,7 +578,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[9.5px] text-muted-foreground/50">
+                        <span className="text-[9.5px] text-muted-foreground/85">
                           批准
                         </span>
                         <Switch
@@ -598,10 +598,10 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
 
                     <div className="mt-2 grid gap-2 md:grid-cols-2">
                       <div className="rounded-sm border border-border/50 bg-ink-900/50 p-2">
-                        <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                        <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                           旧 · 当前表层
                         </div>
-                        <div className="mt-1 space-y-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+                        <div className="mt-1 space-y-1 text-[10.5px] leading-relaxed text-muted-foreground">
                           <p>身份：{character?.evolving_profile.identity}</p>
                           <p>气场：{character?.evolving_profile.temperament}</p>
                           <p>
@@ -702,7 +702,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
               return (
                 <div
                   key={character.id}
-                  className="rounded-sm border border-border/60 bg-white/[0.015] p-3"
+                  className="rounded-sm border border-border/60 bg-surface p-3"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-display text-[13px] tracking-wide text-foreground/85">
@@ -713,16 +713,16 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                     </Badge>
                   </div>
                   <div className="mt-1.5 space-y-1 text-[10.5px] leading-relaxed">
-                    <p className="text-muted-foreground/70">
+                    <p className="text-muted-foreground">
                       <span className="text-gold/55">世界观 · </span>
                       {character.cognitive_card.subjective_worldview}
                     </p>
-                    <p className="text-muted-foreground/70">
+                    <p className="text-muted-foreground">
                       <span className="text-gold/55">新目标 · </span>
                       {character.cognitive_card.current_goal}
                     </p>
                     {lastMemory ? (
-                      <p className="text-muted-foreground/50">
+                      <p className="text-muted-foreground/85">
                         <span className="text-gold/55">记忆 · </span>
                         {lastMemory}
                       </p>
@@ -758,7 +758,7 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
               threadSuggestions.map((item, idx) => (
                 <div
                   key={`${item.action}-${item.thread_id ?? item.title}-${idx}`}
-                  className="flex items-start justify-between gap-3 rounded-sm border border-border/70 bg-white/[0.015] p-3"
+                  className="flex items-start justify-between gap-3 rounded-sm border border-border/70 bg-surface p-3"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2">
@@ -773,12 +773,12 @@ function SettleDialogBody({ settleData }: { settleData: SettlePayload }) {
                         {item.title}
                       </span>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground/70">
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
                       {item.reason}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-muted-foreground/60">
+                    <span className="text-[10px] text-muted-foreground">
                       批准
                     </span>
                     <Switch
@@ -869,9 +869,9 @@ function EmptyProposal({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-sm border border-dashed border-border/60 px-4 py-10 text-center">
-      <Icon className="size-6 text-muted-foreground/30" />
-      <p className="mt-2 text-[12px] text-muted-foreground/60">{title}</p>
-      <p className="mt-1 max-w-sm text-[10px] leading-relaxed text-muted-foreground/40">
+      <Icon className="size-6 text-muted-foreground/85" />
+      <p className="mt-2 text-[12px] text-muted-foreground">{title}</p>
+      <p className="mt-1 max-w-sm text-[10px] leading-relaxed text-muted-foreground/85">
         {hint}
       </p>
     </div>
@@ -894,13 +894,13 @@ function ProgressionCard({
   onApprove: (value: boolean) => void
 }) {
   return (
-    <div className="rounded-sm border border-border/70 bg-white/[0.015] p-3">
+    <div className="rounded-sm border border-border/70 bg-surface p-3">
       <div className="flex items-center justify-between">
         <span className="font-display text-[14px] tracking-wide text-foreground/90">
           {name}
         </span>
         <div className="flex items-center gap-2">
-          <span className="text-[9.5px] text-muted-foreground/50">批准破境</span>
+          <span className="text-[9.5px] text-muted-foreground/85">批准破境</span>
           <Switch checked={approved} onCheckedChange={onApprove} />
         </div>
       </div>
@@ -910,10 +910,10 @@ function ProgressionCard({
 
       <div className="mt-2 grid gap-2 md:grid-cols-2">
         <div className="rounded-sm border border-border/50 bg-ink-900/50 p-2">
-          <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+          <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
             当前
           </div>
-          <div className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+          <div className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
             <p>境界：{proposal.current.tier}</p>
             <p>进度：{proposal.current.exp_progress}%</p>
             <p>
@@ -930,7 +930,7 @@ function ProgressionCard({
           <div className="text-[9px] uppercase tracking-[0.2em] text-gold/60">
             破境后 · 待批准
           </div>
-          <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+          <p className="text-[9px] leading-relaxed text-muted-foreground/85">
             必须填写与当前不同的新境界名，不能沿用旧境界。
           </p>
           <Input
@@ -942,7 +942,7 @@ function ProgressionCard({
             placeholder="新境界"
           />
           <div className="flex items-center gap-2">
-            <span className="text-[9.5px] text-muted-foreground/50">
+            <span className="text-[9.5px] text-muted-foreground/85">
               经验 {edit.exp_progress}%
             </span>
             <input
@@ -969,7 +969,7 @@ function ProgressionCard({
                 })
               }
             />
-            <span className="text-[9.5px] text-muted-foreground/50">
+            <span className="text-[9.5px] text-muted-foreground/85">
               瓶颈锁定
             </span>
           </div>
@@ -990,7 +990,7 @@ function ProgressionCard({
         </div>
       </div>
       <Separator className="mt-2 bg-border/40" />
-      <p className="mt-1.5 text-[9px] tracking-wide text-muted-foreground/40">
+      <p className="mt-1.5 text-[9px] tracking-wide text-muted-foreground/85">
         批准后仅写入该角色的 progression 字段；不会修改不可变内核。
       </p>
     </div>

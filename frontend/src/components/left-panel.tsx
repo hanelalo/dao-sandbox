@@ -187,7 +187,7 @@ export function LeftPanel() {
     <>
       {leftDrawerOpen ? (
         <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-40 bg-black/30 dark:bg-black/60 backdrop-blur-xs lg:hidden"
           onClick={() => setLeftDrawerOpen(false)}
           aria-hidden="true"
         />
@@ -200,7 +200,7 @@ export function LeftPanel() {
         )}
       >
         <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-3 pl-4">
-          <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/70">
+          <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
             山河概览
           </span>
           <div className="flex items-center gap-1">
@@ -213,7 +213,7 @@ export function LeftPanel() {
             >
               <Settings2 className="size-3.5" />
             </Button>
-            <span className="font-mono text-[10px] text-muted-foreground/40">
+            <span className="font-mono text-[10px] text-muted-foreground/85">
               {characters.length} 人
             </span>
             <Button
@@ -234,7 +234,7 @@ export function LeftPanel() {
             <ScrollText className="size-3" />
             世界规则
           </div>
-          <p className="line-clamp-4 rounded-sm border border-border/50 bg-white/[0.015] px-2 py-1.5 text-[10.5px] leading-relaxed text-muted-foreground/60">
+          <p className="line-clamp-4 rounded-sm border border-border/50 bg-surface px-2 py-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
             {world?.world_rules ?? '尚未设定世界规则'}
           </p>
         </section>
@@ -248,17 +248,17 @@ export function LeftPanel() {
           </div>
           <div className="space-y-1">
             {factions.length === 0 ? (
-              <p className="px-1 text-[11px] text-muted-foreground/50">
+              <p className="px-1 text-[11px] text-muted-foreground/85">
                 暂无势力记录
               </p>
             ) : (
               factions.map(([name, desc]) => (
                 <div
                   key={name}
-                  className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-white/[0.02]"
+                  className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-accent/60"
                 >
                   <div className="text-[12px] text-foreground/85">{name}</div>
-                  <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-muted-foreground/60">
+                  <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-relaxed text-muted-foreground">
                     {desc}
                   </div>
                 </div>
@@ -288,13 +288,13 @@ export function LeftPanel() {
             </Button>
           </div>
           {characters.length === 0 ? (
-            <p className="rounded-sm border border-dashed border-border/60 px-2.5 py-3 text-[10.5px] leading-relaxed text-muted-foreground/50">
+            <p className="rounded-sm border border-dashed border-border/60 px-2.5 py-3 text-[10.5px] leading-relaxed text-muted-foreground/85">
               当前世界暂无角色。点击上方「新建」手动或用 AI 生成原创角色。
             </p>
           ) : (
             <div className="mb-2 space-y-1.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2 top-2 size-3 text-muted-foreground/45" />
+                <Search className="pointer-events-none absolute left-2 top-2 size-3 text-muted-foreground/85" />
                 <Input
                   value={charSearch}
                   onChange={(event) => {
@@ -325,7 +325,7 @@ export function LeftPanel() {
                       'rounded-[2px] py-0.5 transition-colors',
                       charGroupBy === mode
                         ? 'bg-gold/15 text-gold'
-                        : 'text-muted-foreground/60 hover:text-foreground',
+                        : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     {label}
@@ -341,7 +341,7 @@ export function LeftPanel() {
                 <div key={groupLabel} className="space-y-1">
                   <div className="flex items-center justify-between px-1 text-[9.5px] tracking-wide text-gold/70">
                     <span className="truncate">{groupLabel}</span>
-                    <span className="font-mono text-muted-foreground/50">
+                    <span className="font-mono text-muted-foreground/85">
                       {items.length}
                     </span>
                   </div>
@@ -365,7 +365,7 @@ export function LeftPanel() {
                           'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
                           selected
                             ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
-                            : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
+                            : 'border-transparent hover:border-border/80 hover:bg-accent/60',
                         )}
                       >
                         <span
@@ -401,13 +401,13 @@ export function LeftPanel() {
                           </span>
                           <ChevronRight
                             className={cn(
-                              'size-3 shrink-0 text-muted-foreground/30 transition-transform',
+                              'size-3 shrink-0 text-muted-foreground/85 transition-transform',
                               selected && 'translate-x-0.5 text-gold/60',
                             )}
                           />
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-2 pl-1">
-                          <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
+                          <span className="truncate text-[10px] tracking-wide text-muted-foreground">
                             {character.progression.tier} ·{' '}
                             {character.evolving_profile.identity}
                           </span>
@@ -490,7 +490,7 @@ export function LeftPanel() {
                         'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
                         selected
                           ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
-                          : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
+                          : 'border-transparent hover:border-border/80 hover:bg-accent/60',
                       )}
                     >
                       <span
@@ -526,13 +526,13 @@ export function LeftPanel() {
                         </span>
                         <ChevronRight
                           className={cn(
-                            'size-3 shrink-0 text-muted-foreground/30 transition-transform',
+                            'size-3 shrink-0 text-muted-foreground/85 transition-transform',
                             selected && 'translate-x-0.5 text-gold/60',
                           )}
                         />
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-2 pl-1">
-                        <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
+                        <span className="truncate text-[10px] tracking-wide text-muted-foreground">
                           {character.progression.tier} ·{' '}
                           {character.evolving_profile.identity}
                         </span>
@@ -575,7 +575,7 @@ export function LeftPanel() {
           </div>
           <div className="space-y-1">
             {scenes.length === 0 ? (
-              <p className="px-1 text-[11px] leading-relaxed text-muted-foreground/50">
+              <p className="px-1 text-[11px] leading-relaxed text-muted-foreground/85">
                 尚未开启舞台。可从日常时间轴拉人入戏。
               </p>
             ) : (
@@ -593,7 +593,7 @@ export function LeftPanel() {
                       'w-full rounded-sm border px-2.5 py-2 text-left transition-colors',
                       active
                         ? 'border-gold/35 bg-gold/[0.05]'
-                        : 'border-transparent hover:border-border/80 hover:bg-white/[0.02]',
+                        : 'border-transparent hover:border-border/80 hover:bg-accent/60',
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -609,12 +609,12 @@ export function LeftPanel() {
                               ? 'animate-pulse bg-jade'
                               : 'animate-pulse-soft bg-jade'
                             : scene.status === 'SUSPENDED'
-                              ? 'bg-amber-400'
+                              ? 'bg-amber-500 dark:bg-amber-400'
                               : 'bg-muted-foreground/40',
                         )}
                       />
                     </div>
-                    <div className="mt-0.5 flex items-center justify-between text-[9.5px] tracking-wide text-muted-foreground/50">
+                    <div className="mt-0.5 flex items-center justify-between text-[9.5px] tracking-wide text-muted-foreground/85">
                       <span>
                         {sceneModeLabel(scene.mode)} · {scene.events.length} 轮
                       </span>
@@ -643,14 +643,14 @@ export function LeftPanel() {
             <span className="text-[11px] tracking-[0.16em] text-gold/80">
               市井传闻
             </span>
-            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/40">
+            <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground/85">
               {activeRumors.length} active
             </span>
           </div>
 
           <div className="space-y-1.5">
             {activeRumors.length === 0 ? (
-              <p className="rounded-sm border border-dashed border-border/60 px-2 py-2 text-[10.5px] leading-relaxed text-muted-foreground/45">
+              <p className="rounded-sm border border-dashed border-border/60 px-2 py-2 text-[10.5px] leading-relaxed text-muted-foreground/85">
                 天下暂无流传中的传闻。可在下方手动投放。
               </p>
             ) : (
@@ -659,10 +659,10 @@ export function LeftPanel() {
                 return (
                   <div
                     key={rumor.id}
-                    className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-white/[0.02]"
+                    className="group rounded-sm border border-transparent px-2 py-1.5 transition-colors hover:border-border/70 hover:bg-accent/60"
                   >
                     <div className="flex items-start gap-1.5">
-                      <p className="min-w-0 flex-1 border-l border-gold/20 pl-2 text-[10.5px] leading-relaxed text-muted-foreground/65">
+                      <p className="min-w-0 flex-1 border-l border-gold/20 pl-2 text-[10.5px] leading-relaxed text-muted-foreground">
                         {rumor.content}
                       </p>
                       <Badge
@@ -682,7 +682,7 @@ export function LeftPanel() {
                         onClick={() => removeRumor(rumor.id)}
                         disabled={rumorDisabled}
                         title="下架这条传闻"
-                        className="shrink-0 rounded-sm p-0.5 text-muted-foreground/35 transition-colors hover:bg-cinnabar/10 hover:text-cinnabar disabled:cursor-not-allowed disabled:opacity-30"
+                        className="shrink-0 rounded-sm p-0.5 text-muted-foreground/85 transition-colors hover:bg-cinnabar/10 hover:text-cinnabar disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         <X className="size-3" />
                       </button>
@@ -693,7 +693,7 @@ export function LeftPanel() {
             )}
           </div>
 
-          <div className="mt-2 space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2">
+          <div className="mt-2 space-y-1.5 rounded-sm border border-border/60 bg-surface p-2">
             <Input
               value={newRumorText}
               onChange={(event) => setNewRumorText(event.target.value)}
@@ -716,7 +716,7 @@ export function LeftPanel() {
                 aria-label="传闻有效天数"
                 className="h-7 w-14 text-center font-mono text-[10.5px]"
               />
-              <span className="text-[9px] text-muted-foreground/45">天</span>
+              <span className="text-[9px] text-muted-foreground/85">天</span>
               <Button
                 variant="outline"
                 size="sm"
@@ -751,7 +751,7 @@ export function LeftPanel() {
           <Plus className="size-3.5" />
           {isTimeskipping ? '快进进行中……' : '开启新场景 / 副本'}
         </Button>
-        <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/40">
+        <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/85">
           点击角色可开启 X 光透视；支持随时新建原创角色或通过剧本管理切换世界。
         </p>
       </div>

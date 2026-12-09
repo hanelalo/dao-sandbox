@@ -335,7 +335,7 @@ export function CreateCharacterDialog() {
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground/70">
+            <label className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
               <Switch
                 checked={includeRels}
                 onCheckedChange={setIncludeRels}
@@ -400,9 +400,9 @@ export function CreateCharacterDialog() {
                   />
                 </div>
               </div>
-              <div className="grid gap-3 rounded-sm border border-border/60 bg-white/[0.015] p-2.5 md:grid-cols-[1fr_140px]">
+              <div className="grid gap-3 rounded-sm border border-border/60 bg-surface p-2.5 md:grid-cols-[1fr_140px]">
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground/75">
+                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
                     <span>主题色标（可选）</span>
                     <button
                       type="button"
@@ -411,7 +411,7 @@ export function CreateCharacterDialog() {
                         'rounded-[2px] px-1.5 py-0.5 text-[9.5px]',
                         form.accentColor === null
                           ? 'bg-gold/15 text-gold'
-                          : 'text-muted-foreground/60 hover:text-foreground',
+                          : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
                       自动分配
@@ -429,7 +429,7 @@ export function CreateCharacterDialog() {
                             'flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] transition-colors',
                             active
                               ? cn(option.border, option.bg, option.text)
-                              : 'border-border/60 text-muted-foreground/70 hover:border-border',
+                              : 'border-border/60 text-muted-foreground hover:border-border',
                           )}
                         >
                           <span
@@ -568,7 +568,7 @@ export function CreateCharacterDialog() {
                   step={5}
                   onValueChange={([value]) => update('expProgress', value ?? 0)}
                 />
-                <label className="flex items-center gap-2 pt-1 text-[11px] text-muted-foreground/75">
+                <label className="flex items-center gap-2 pt-1 text-[11px] text-muted-foreground">
                   <Switch
                     checked={form.bottleneckLocked}
                     onCheckedChange={(checked) =>
@@ -653,7 +653,7 @@ export function CreateCharacterDialog() {
 
             <TabsContent value="rels" className="space-y-2.5">
               {characters.length === 0 ? (
-                <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/50">
+                <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-[11px] text-muted-foreground/85">
                   当前世界尚无其他角色，创建更多角色后可在 X 光面板中建立关系网。
                 </p>
               ) : (
@@ -670,7 +670,7 @@ export function CreateCharacterDialog() {
                       <div className="flex items-center justify-between text-[12px]">
                         <span>
                           {other.immutable_core.name}{' '}
-                          <span className="text-[10px] text-muted-foreground/50">
+                          <span className="text-[10px] text-muted-foreground/85">
                             · {other.evolving_profile.identity}
                           </span>
                         </span>

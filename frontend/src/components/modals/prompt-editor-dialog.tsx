@@ -178,11 +178,11 @@ export function PromptEditorDialog() {
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-[240px_1fr]">
           <div className="flex min-h-0 flex-col gap-1">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+              <span className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                 Templates
               </span>
               {loading ? (
-                <Loader2 className="size-3 animate-spin text-muted-foreground/40" />
+                <Loader2 className="size-3 animate-spin text-muted-foreground/85" />
               ) : null}
             </div>
             <div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-sm border border-border/60 p-1">
@@ -212,13 +212,13 @@ export function PromptEditorDialog() {
                       </Badge>
                     ) : null}
                   </span>
-                  <span className="mt-0.5 block truncate font-mono text-[8.5px] text-muted-foreground/40">
+                  <span className="mt-0.5 block truncate font-mono text-[8.5px] text-muted-foreground/85">
                     {item.name}
                   </span>
                 </button>
               ))}
             </div>
-            <p className="px-1 text-[9px] leading-relaxed text-muted-foreground/40">
+            <p className="px-1 text-[9px] leading-relaxed text-muted-foreground/85">
               修改 Prompt 会影响后续所有推演；建议先在测试存档中验证。
             </p>
           </div>
@@ -228,7 +228,7 @@ export function PromptEditorDialog() {
               <span className="font-display text-[13px] tracking-wide text-foreground/85">
                 {detail?.label ?? '—'}
               </span>
-              <span className="font-mono text-[9px] text-muted-foreground/40">
+              <span className="font-mono text-[9px] text-muted-foreground/85">
                 {detail?.name}
               </span>
               {detail?.is_override ? (
@@ -247,7 +247,7 @@ export function PromptEditorDialog() {
               ) : null}
             </div>
             {detail ? (
-              <p className="text-[10px] leading-relaxed text-muted-foreground/50">
+              <p className="text-[10px] leading-relaxed text-muted-foreground/85">
                 {detail.description}
               </p>
             ) : null}
@@ -297,7 +297,7 @@ export function PromptEditorDialog() {
 
             {confirmRestore ? (
               <div className="rounded-sm border border-cinnabar/40 bg-cinnabar/[0.06] px-3 py-2">
-                <p className="text-[10.5px] text-muted-foreground/70">
+                <p className="text-[10.5px] text-muted-foreground">
                   确认删除当前覆盖并恢复默认模板？旧覆盖会保留在 `.history/`。
                 </p>
                 <div className="mt-1.5 flex gap-2">
@@ -351,7 +351,7 @@ export function PromptEditorDialog() {
             {preview ? (
               <div className="min-h-0 shrink-0 space-y-1.5">
                 <Separator className="bg-border/50" />
-                <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                   试渲染结果
                   <span className="font-mono normal-case tracking-normal">
                     {preview.variables.join(', ') || '无变量'}
@@ -362,7 +362,7 @@ export function PromptEditorDialog() {
                     {preview.warnings.join('；')}
                   </p>
                 ) : null}
-                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-sm border border-border/60 bg-ink-900/50 p-2.5 text-[10.5px] leading-relaxed text-muted-foreground/70">
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-sm border border-border/60 bg-ink-900/50 p-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
                   {preview.rendered || '（空）'}
                 </pre>
               </div>
@@ -385,12 +385,12 @@ function PromptChips({
 }) {
   return (
     <div>
-      <div className="text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/35">
+      <div className="text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/85">
         {label}
       </div>
       <div className="mt-1 flex flex-wrap gap-1">
         {values.length === 0 ? (
-          <span className="text-[9px] text-muted-foreground/35">无</span>
+          <span className="text-[9px] text-muted-foreground/85">无</span>
         ) : (
           values.map((value) => (
             <span

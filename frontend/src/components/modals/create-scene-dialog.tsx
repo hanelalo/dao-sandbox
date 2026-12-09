@@ -491,7 +491,7 @@ export function CreateSceneDialog() {
                       <Check className="ml-auto size-3.5 text-gold" />
                     ) : null}
                   </div>
-                  <div className="mt-0.5 text-[9.5px] tracking-wide text-muted-foreground/45">
+                  <div className="mt-0.5 text-[9.5px] tracking-wide text-muted-foreground/85">
                     {option.hint}
                   </div>
                 </button>
@@ -516,7 +516,7 @@ export function CreateSceneDialog() {
                         {preset.name}
                       </div>
                       {preset.description ? (
-                        <div className="truncate text-[9.5px] text-muted-foreground/55">
+                        <div className="truncate text-[9.5px] text-muted-foreground/85">
                           {preset.description}
                         </div>
                       ) : null}
@@ -591,7 +591,7 @@ export function CreateSceneDialog() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label>参与角色</Label>
-              <span className="text-[9px] tracking-[0.16em] text-muted-foreground/45">
+              <span className="text-[9px] tracking-[0.16em] text-muted-foreground/85">
                 {participants.length} / {participantLimit}
               </span>
             </div>
@@ -625,7 +625,7 @@ export function CreateSceneDialog() {
                       className={cn(
                         'flex size-3.5 items-center justify-center rounded-[2px] border',
                         active
-                          ? 'border-gold bg-gold text-ink-900'
+                          ? 'border-gold bg-gold text-primary-foreground'
                           : 'border-border',
                       )}
                     >
@@ -647,7 +647,7 @@ export function CreateSceneDialog() {
                           </Badge>
                         ) : null}
                       </span>
-                      <span className="block text-[9px] tracking-wide text-muted-foreground/50">
+                      <span className="block text-[9px] tracking-wide text-muted-foreground/85">
                         {character.progression.tier} ·{' '}
                         {character.status.hp}
                       </span>
@@ -656,13 +656,13 @@ export function CreateSceneDialog() {
                 )
               })}
             </div>
-            <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+            <p className="text-[9px] leading-relaxed text-muted-foreground/85">
               {requiredParticipants === 1
                 ? `余韵小剧场允许 1~${participantLimit} 人开演。`
                 : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；勾选参与角色后可使用下方 AI 企划本场。`}
             </p>
             {locations.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-sm border border-border/50 bg-white/[0.015] p-2">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-sm border border-border/50 bg-surface p-2">
                 <Input
                   value={extraRoleHint}
                   onChange={(e) => setExtraRoleHint(e.target.value)}
@@ -717,8 +717,8 @@ export function CreateSceneDialog() {
               </div>
             ) : null}
             {participants.length > 0 ? (
-              <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
-                <p className="text-[10px] font-medium text-muted-foreground/75">
+              <div className="space-y-1.5 rounded-sm border border-border/60 bg-surface p-2.5">
+                <p className="text-[10px] font-medium text-muted-foreground">
                   出场面具与隐匿存在（M18 可选）
                 </p>
                 {participants.map((cid) => {
@@ -782,7 +782,7 @@ export function CreateSceneDialog() {
                         </div>
                       </div>
                       {opt.hidden_presence && participants.length > 1 ? (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] text-muted-foreground/80">
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] text-muted-foreground">
                           <span>知情者：</span>
                           {participants
                             .filter((otherId) => otherId !== cid)
@@ -828,7 +828,7 @@ export function CreateSceneDialog() {
             ) : null}
           </div>
 
-          <div className="space-y-1.5 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+          <div className="space-y-1.5 rounded-sm border border-border/70 bg-surface p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-gold/80">
                 <Sparkles className="size-3" />
@@ -937,7 +937,7 @@ export function CreateSceneDialog() {
                   </Button>
                 </div>
                 {localState.length === 0 ? (
-                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                     角色可见的场上布景；随场景封存，不写回大世界。
                   </p>
                 ) : (
@@ -970,7 +970,7 @@ export function CreateSceneDialog() {
                             )
                           }
                         >
-                          <Trash2 className="size-3 text-muted-foreground/60" />
+                          <Trash2 className="size-3 text-muted-foreground" />
                         </Button>
                       </div>
                       <Input
@@ -1019,7 +1019,7 @@ export function CreateSceneDialog() {
                   </Button>
                 </div>
                 {clocks.length === 0 ? (
-                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                     仅在当前场景生效；喊卡结算后随场景封存。
                   </p>
                 ) : (
@@ -1059,7 +1059,7 @@ export function CreateSceneDialog() {
                           title="剩余小时"
                           className="h-8 w-14 text-center font-mono text-[11px]"
                         />
-                        <span className="text-[10px] text-muted-foreground/50">
+                        <span className="text-[10px] text-muted-foreground/85">
                           h
                         </span>
                         <Input
@@ -1078,7 +1078,7 @@ export function CreateSceneDialog() {
                           title="每轮自动扣减小时（0 表示仅快进或裁判扣减）"
                           className="h-8 w-14 text-center font-mono text-[11px]"
                         />
-                        <span className="text-[10px] text-muted-foreground/50">
+                        <span className="text-[10px] text-muted-foreground/85">
                           h/轮
                         </span>
                         <Button
@@ -1090,7 +1090,7 @@ export function CreateSceneDialog() {
                             )
                           }
                         >
-                          <Trash2 className="size-3 text-muted-foreground/60" />
+                          <Trash2 className="size-3 text-muted-foreground" />
                         </Button>
                       </div>
                       <Input
@@ -1130,14 +1130,14 @@ export function CreateSceneDialog() {
                   </Button>
                 </div>
                 {opportunities.length === 0 ? (
-                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/45">
+                  <p className="rounded-sm border border-dashed border-border/60 px-3 py-2 text-[10.5px] text-muted-foreground/85">
                     本场未布置隐藏机缘。角色 Prompt 不会看到此处的任何文字。
                   </p>
                 ) : (
                   opportunities.map((draft, index) => (
                     <div
                       key={draft.key}
-                      className="rounded-sm border border-border/60 bg-white/[0.015] p-2.5"
+                      className="rounded-sm border border-border/60 bg-surface p-2.5"
                     >
                       <div className="mb-1.5 flex items-center justify-between">
                         <Badge variant="secondary" className="normal-case">
@@ -1152,7 +1152,7 @@ export function CreateSceneDialog() {
                             )
                           }
                         >
-                          <Trash2 className="size-3 text-muted-foreground/60" />
+                          <Trash2 className="size-3 text-muted-foreground" />
                         </Button>
                       </div>
                       <div className="space-y-1.5">
@@ -1197,7 +1197,7 @@ export function CreateSceneDialog() {
                   ))
                 )}
               </div>
-              <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 隐藏真相、秘密关键词、局部布景与倒计时只属于本场；角色上下文由
                 ContextBuilder 物理隔离，绝不会看到其中的秘密字段。
               </p>

@@ -121,7 +121,7 @@ export function MicroStage({
           <h2 className="font-display text-xl tracking-[0.16em] text-foreground/80">
             舞台尚未开启
           </h2>
-          <p className="mt-2 max-w-md text-[12px] leading-relaxed text-muted-foreground/60">
+          <p className="mt-2 max-w-md text-[12px] leading-relaxed text-muted-foreground">
             从左侧角色池拉人入戏，或推进宏观日常，等待某条简报把命运推上舞台。
           </p>
         </div>
@@ -217,7 +217,7 @@ export function MicroStage({
                 ? 'animate-pulse bg-jade'
                 : 'bg-jade/85'
               : tab.status === 'SUSPENDED'
-                ? 'bg-amber-400'
+                ? 'bg-amber-500 dark:bg-amber-400'
                 : 'bg-muted-foreground/45'
           const statusText =
             tab.status === 'ACTIVE'
@@ -294,7 +294,7 @@ export function MicroStage({
                     scene.status === 'ACTIVE'
                       ? 'animate-pulse bg-jade'
                       : scene.status === 'SUSPENDED'
-                        ? 'bg-amber-400'
+                        ? 'bg-amber-500 dark:bg-amber-400'
                         : 'bg-muted-foreground/50',
                   )}
                 />
@@ -305,7 +305,7 @@ export function MicroStage({
                     : '已软着陆'}
               </Badge>
               {scene.start_day != null ? (
-                <span className="font-mono text-[9.5px] text-muted-foreground/60">
+                <span className="font-mono text-[9.5px] text-muted-foreground">
                   第 {scene.start_day}
                   {scene.end_day != null && scene.end_day !== scene.start_day
                     ? `–${scene.end_day}`
@@ -313,7 +313,7 @@ export function MicroStage({
                   天
                 </span>
               ) : null}
-              <span className="font-mono text-[9.5px] tracking-[0.16em] text-muted-foreground/40">
+              <span className="font-mono text-[9.5px] tracking-[0.16em] text-muted-foreground/85">
                 {scene.scene_id}
               </span>
             </div>
@@ -322,14 +322,14 @@ export function MicroStage({
               {scene.location}
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground/50">
+              <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground/85">
                 <Users className="size-3" />
                 在场
               </span>
               {activeParticipantCharacters.map(({ id, character }) => (
                 <span
                   key={id}
-                  className="flex items-center gap-1.5 text-[11px] text-muted-foreground/75"
+                  className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
                 >
                   <CharacterAvatar
                     character={character}
@@ -351,13 +351,13 @@ export function MicroStage({
               ))}
               {exitedParticipantCharacters.length > 0 ? (
                 <>
-                  <span className="text-[10px] text-muted-foreground/35">
+                  <span className="text-[10px] text-muted-foreground/85">
                     · 已退场
                   </span>
                   {exitedParticipantCharacters.map(({ id, character }) => (
                     <span
                       key={id}
-                      className="text-[10.5px] text-muted-foreground/45 line-through"
+                      className="text-[10.5px] text-muted-foreground/85 line-through"
                     >
                       {character?.immutable_core.name ?? id}
                     </span>
@@ -378,7 +378,7 @@ export function MicroStage({
                   className="h-8 gap-1.5 text-[11px]"
                   title="挂起当前舞台（冻结参与者与倒计时），允许快进世界或切换其他舞台"
                 >
-                  <Pause className="size-3 text-amber-400" />
+                  <Pause className="size-3 text-amber-600 dark:text-amber-400" />
                   挂起
                 </Button>
                 <Button
@@ -410,9 +410,9 @@ export function MicroStage({
               {showThoughts ? (
                 <Eye className="size-3 text-gold/60" />
               ) : (
-                <EyeOff className="size-3 text-muted-foreground/50" />
+                <EyeOff className="size-3 text-muted-foreground/85" />
               )}
-              <span className="text-[10px] tracking-wide text-muted-foreground/70">
+              <span className="text-[10px] tracking-wide text-muted-foreground">
                 内心戏
               </span>
               <Switch checked={showThoughts} onCheckedChange={toggleThoughts} />
@@ -420,7 +420,7 @@ export function MicroStage({
           </div>
         </div>
 
-        <p className="mt-2.5 max-w-3xl text-[11.5px] leading-relaxed text-muted-foreground/70">
+        <p className="mt-2.5 max-w-3xl text-[11.5px] leading-relaxed text-muted-foreground">
           <span className="mr-1 text-gold/60">初始局势 ·</span>
           {scene.initial_conflict}
         </p>
@@ -463,7 +463,7 @@ export function MicroStage({
         ) : null}
 
         {scene.status === 'SUSPENDED' ? (
-          <div className="mt-2 flex items-center justify-between gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-sm border border-amber-600/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-500/35 dark:text-amber-200">
             <span>
               本舞台已挂起：在场角色与副本倒计时保持冻结（不参与世界模拟快进），可随时点击「恢复演戏」或直接「喊卡结算」。
             </span>
@@ -490,7 +490,7 @@ export function MicroStage({
           <div className="mt-2 space-y-1.5 rounded-sm border border-gold/40 bg-gold/[0.06] px-3 py-2 text-[11px]">
             <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em] text-gold/85">
               <span>待审批高影响规则提案（{pendingProposals.length}）</span>
-              <span className="text-[9.5px] text-muted-foreground/60">
+              <span className="text-[9.5px] text-muted-foreground">
                 死亡 · 易主 · 跨阶突破
               </span>
             </div>
@@ -513,7 +513,7 @@ export function MicroStage({
                     </span>
                   </div>
                   {prop.reason ? (
-                    <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+                    <p className="mt-0.5 text-[10px] text-muted-foreground">
                       原因：{prop.reason}
                     </p>
                   ) : null}
@@ -535,7 +535,7 @@ export function MicroStage({
                     size="sm"
                     disabled={busy || resolvingProposalId === prop.id}
                     onClick={() => void handleRuleProposal(prop.id, 'reject')}
-                    className="h-6 px-2 text-[10px] text-muted-foreground/70 hover:text-cinnabar"
+                    className="h-6 px-2 text-[10px] text-muted-foreground hover:text-cinnabar"
                   >
                     驳回
                   </Button>
@@ -550,24 +550,24 @@ export function MicroStage({
         scene.hidden_opportunities.length > 0 ||
         Object.keys(scene.local_state).length > 0 ? (
           <details className="group mt-2">
-            <summary className="flex w-fit cursor-pointer items-center gap-1 text-[9.5px] uppercase tracking-[0.22em] text-muted-foreground/45 transition-colors hover:text-gold/70">
+            <summary className="flex w-fit cursor-pointer items-center gap-1 text-[9.5px] uppercase tracking-[0.22em] text-muted-foreground/85 transition-colors hover:text-gold/70">
               <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
               副本布景 · 隐藏真相 · 机缘（仅天道可见）
             </summary>
             <div className="mt-2 grid gap-2 rounded-sm border border-border/60 bg-ink-900/60 p-3 md:grid-cols-2">
               <div>
-                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                   临时规则
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/70">
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                   {scene.override_rules ?? '无特殊覆写'}
                 </p>
               </div>
               <div>
-                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                   本场局部环境 / 场上物件
                 </div>
-                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-muted-foreground/70">
+                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-muted-foreground">
                   {Object.keys(scene.local_state).length === 0
                     ? '暂无局部布景'
                     : JSON.stringify(scene.local_state, null, 2)}
@@ -577,7 +577,7 @@ export function MicroStage({
                 <div className="text-[9px] uppercase tracking-[0.2em] text-[hsl(var(--cinnabar-bright))]">
                   本场隐藏真相 · 绝不进入角色上下文
                 </div>
-                <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground/70">
+                <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground">
                   {scene.hidden_truth ?? '本场无额外隐藏真相'}
                 </p>
                 {scene.secret_keywords.length > 0 ? (
@@ -595,18 +595,18 @@ export function MicroStage({
                 ) : null}
               </div>
               <div className="space-y-1.5 md:col-span-2">
-                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/45">
+                <div className="text-[9px] uppercase tracking-[0.2em] text-muted-foreground/85">
                   隐藏机缘
                 </div>
                 {scene.hidden_opportunities.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground/50">
+                  <p className="text-[11px] text-muted-foreground/85">
                     本场未布置机缘
                   </p>
                 ) : (
                   scene.hidden_opportunities.map((item) => (
                     <div key={item.id} className="text-[11px] leading-relaxed">
                       <span className="text-jade/90">{item.name}</span>
-                      <span className="text-muted-foreground/50">
+                      <span className="text-muted-foreground/85">
                         {' '}
                         · 触发：{item.trigger_condition}
                       </span>
@@ -630,7 +630,7 @@ export function MicroStage({
               {stageError.message}
             </p>
             {stageError.source === 'inject' && stageError.status_code === 422 ? (
-              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground/60">
+              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
                 若为合法揭示，请改写为公开表述并在高级选项填写“揭示短语”；内心独白不能直接作为天道事件。
               </p>
             ) : null}
@@ -670,7 +670,7 @@ export function MicroStage({
         className="relative z-10 min-h-0 flex-1 overflow-y-auto px-5 py-5"
       >
         <div className="mx-auto max-w-3xl space-y-5">
-          <div className="flex items-center gap-3 text-[9px] uppercase tracking-[0.24em] text-muted-foreground/40">
+          <div className="flex items-center gap-3 text-[9px] uppercase tracking-[0.24em] text-muted-foreground/85">
             <Separator className="flex-1 bg-border/60" />
             <span className="flex items-center gap-1">
               <Activity className="size-3" />
@@ -681,10 +681,10 @@ export function MicroStage({
 
           {scene.events.length === 0 ? (
             <div className="rounded-sm border border-dashed border-border/70 px-4 py-8 text-center">
-              <p className="font-display text-[14px] tracking-[0.1em] text-muted-foreground/60">
+              <p className="font-display text-[14px] tracking-[0.1em] text-muted-foreground">
                 幕布已启，尚无人开口。
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground/40">
+              <p className="mt-1 text-[11px] text-muted-foreground/85">
                 点击底部「下一轮」让角色自主行动，或降下天道事件推动局势。
               </p>
             </div>
@@ -720,14 +720,14 @@ export function MicroStage({
               <span className="text-[12px] tracking-wide text-gold/80">
                 {pendingActor.actor_name} 正在权衡……
               </span>
-              <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/40">
+              <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/85">
                 turn {pendingActor.turn}
               </span>
             </div>
           ) : null}
 
           {liveDraft && !liveEvent ? (
-            <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
+            <div className="animate-rise rounded-sm border border-gold/25 bg-surface p-3">
               <div className="flex items-center gap-2 font-display text-[13px] tracking-wide text-foreground/85">
                 <CharacterAvatar
                   character={characters.find(
@@ -748,18 +748,18 @@ export function MicroStage({
                       ? '动作酝酿中…'
                       : '思考中…'}
                 </Badge>
-                <span className="ml-auto font-mono text-[9px] text-muted-foreground/40">
+                <span className="ml-auto font-mono text-[9px] text-muted-foreground/85">
                   turn {liveDraft.turn}
                 </span>
               </div>
               {showThoughts && liveDraft.thought ? (
-                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground/70">
+                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground">
                   {liveDraft.thought}
                   <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-gold/60 align-middle" />
                 </p>
               ) : null}
               {liveDraft.action_intent ? (
-                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/80">
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                   {liveDraft.action_intent}
                 </p>
               ) : null}
@@ -772,7 +772,7 @@ export function MicroStage({
           ) : null}
 
           {liveEvent ? (
-            <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
+            <div className="animate-rise rounded-sm border border-gold/25 bg-surface p-3">
               <div className="flex items-center gap-2 font-display text-[13px] tracking-wide text-foreground/85">
                 <CharacterAvatar
                   character={characters.find(
@@ -783,16 +783,16 @@ export function MicroStage({
                   size="sm"
                 />
                 {liveEvent.actor_name}
-                <span className="ml-auto font-mono text-[9px] text-muted-foreground/40">
+                <span className="ml-auto font-mono text-[9px] text-muted-foreground/85">
                   turn {liveEvent.turn}
                 </span>
               </div>
               {showThoughts ? (
-                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground/70">
+                <p className="mt-2 rounded-sm border border-border/60 bg-ink-800/60 px-2.5 py-1.5 text-[11px] italic leading-relaxed text-muted-foreground">
                   {liveEvent.thought}
                 </p>
               ) : null}
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground/80">
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                 {liveEvent.action_intent}
               </p>
               <p className="mt-1.5 font-display text-[14px] leading-relaxed text-foreground/90">
@@ -816,10 +816,10 @@ export function MicroStage({
 
           {scene.status === 'SETTLED' ? (
             <div className="rounded-sm border border-border/70 bg-ink-800/50 px-4 py-3 text-center">
-              <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground/50">
+              <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground/85">
                 本场已结算
               </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground/60">
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 可进入作家室将本场日志渲染为章节，或从时间轴开启新的余韵。
               </p>
             </div>

@@ -169,7 +169,7 @@ export function NarrativePanelContent() {
       </TabsList>
 
       <TabsContent value="volumes" className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-        <div className="grid gap-2 rounded-sm border border-border/70 bg-white/[0.02] p-3 md:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-2 rounded-sm border border-border/70 bg-surface p-3 md:grid-cols-[1fr_1fr_auto]">
           <Input
             value={volTitle}
             onChange={(e) => setVolTitle(e.target.value)}
@@ -194,7 +194,7 @@ export function NarrativePanelContent() {
         </div>
 
         {volumes.length > 0 ? (
-          <div className="grid gap-2 rounded-sm border border-border/70 bg-white/[0.02] p-3 md:grid-cols-[180px_1fr_1fr_auto]">
+          <div className="grid gap-2 rounded-sm border border-border/70 bg-surface p-3 md:grid-cols-[180px_1fr_1fr_auto]">
             <select
               value={arcVolId || volumes[0]?.id || ''}
               onChange={(e) => setArcVolId(e.target.value)}
@@ -233,7 +233,7 @@ export function NarrativePanelContent() {
         {volumes.map((vol) => (
           <div
             key={vol.id}
-            className="space-y-2 rounded-sm border border-border/75 bg-white/[0.015] p-3"
+            className="space-y-2 rounded-sm border border-border/75 bg-surface p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -241,7 +241,7 @@ export function NarrativePanelContent() {
                   {vol.title}
                 </div>
                 {vol.synopsis ? (
-                  <p className="text-[11px] text-muted-foreground/65">
+                  <p className="text-[11px] text-muted-foreground">
                     {vol.synopsis}
                   </p>
                 ) : null}
@@ -283,7 +283,7 @@ export function NarrativePanelContent() {
                     }
                   }}
                 >
-                  <Trash2 className="size-3.5 text-muted-foreground/60" />
+                  <Trash2 className="size-3.5 text-muted-foreground" />
                 </Button>
               </div>
             </div>
@@ -304,7 +304,7 @@ export function NarrativePanelContent() {
                       </Badge>
                     </div>
                     {arc.synopsis ? (
-                      <p className="text-[10.5px] text-muted-foreground/60">
+                      <p className="text-[10.5px] text-muted-foreground">
                         {arc.synopsis}
                       </p>
                     ) : null}
@@ -355,7 +355,7 @@ export function NarrativePanelContent() {
                         await reloadAll()
                       }}
                     >
-                      <Trash2 className="size-3 text-muted-foreground/60" />
+                      <Trash2 className="size-3 text-muted-foreground" />
                     </Button>
                   </div>
                 </div>
@@ -366,7 +366,7 @@ export function NarrativePanelContent() {
       </TabsContent>
 
       <TabsContent value="commitments" className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-        <div className="space-y-2 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+        <div className="space-y-2 rounded-sm border border-border/70 bg-surface p-3">
           <div className="grid gap-2 md:grid-cols-3">
             <Input
               value={cmtTitle}
@@ -455,7 +455,7 @@ export function NarrativePanelContent() {
           return (
             <div
               key={cmt.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/75 bg-white/[0.015] p-3"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/75 bg-surface p-3"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -476,7 +476,7 @@ export function NarrativePanelContent() {
                     ）
                   </Badge>
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground/75">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   缔约方：{cmt.party_ids.map(partyName).join('、')} · 赌注：{cmt.stakes}
                 </p>
               </div>
@@ -504,7 +504,7 @@ export function NarrativePanelContent() {
                     await reloadAll()
                   }}
                 >
-                  <Trash2 className="size-3.5 text-muted-foreground/60" />
+                  <Trash2 className="size-3.5 text-muted-foreground" />
                 </Button>
               </div>
             </div>
@@ -513,7 +513,7 @@ export function NarrativePanelContent() {
       </TabsContent>
 
       <TabsContent value="threads" className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
-        <div className="space-y-2 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+        <div className="space-y-2 rounded-sm border border-border/70 bg-surface p-3">
           <div className="grid gap-2 md:grid-cols-[1fr_180px_180px_auto]">
             <Input
               value={thrTitle}
@@ -569,7 +569,7 @@ export function NarrativePanelContent() {
         {threads.map((thr) => (
           <div
             key={thr.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/75 bg-white/[0.015] p-3"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/75 bg-surface p-3"
           >
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
@@ -582,7 +582,7 @@ export function NarrativePanelContent() {
                 </Badge>
               </div>
               {thr.description ? (
-                <p className="mt-1 text-[11px] text-muted-foreground/70">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   {thr.description}
                 </p>
               ) : null}
@@ -630,7 +630,7 @@ export function NarrativePanelContent() {
                   await reloadAll()
                 }}
               >
-                <Trash2 className="size-3.5 text-muted-foreground/60" />
+                <Trash2 className="size-3.5 text-muted-foreground" />
               </Button>
             </div>
           </div>

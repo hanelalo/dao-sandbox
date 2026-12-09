@@ -185,7 +185,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
           {preview &&
           preview.suspended_scene_ids &&
           preview.suspended_scene_ids.length > 0 ? (
-            <div className="flex items-start gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+            <div className="flex items-start gap-2 rounded-sm border border-amber-600/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:border-amber-500/35 dark:text-amber-200">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
               <div>
                 存在 {preview.suspended_scene_ids.length} 个已挂起舞台（
@@ -195,21 +195,21 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-3 gap-2 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+          <div className="grid grid-cols-3 gap-2 rounded-sm border border-border/70 bg-surface p-3">
             <div>
-              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground/60">
+              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
                 预估 LLM 调用
               </div>
               <div className="mt-0.5 font-mono text-lg text-gold">
                 {loadingPreview ? '…' : (preview?.estimated_calls ?? 0)}
-                <span className="text-[11px] text-muted-foreground/60">
+                <span className="text-[11px] text-muted-foreground">
                   {' '}
                   / {preview?.max_calls ?? effectiveMaxCalls}
                 </span>
               </div>
             </div>
             <div>
-              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground/60">
+              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
                 L2 势力批次
               </div>
               <div className="mt-0.5 font-mono text-[13px] text-foreground/85">
@@ -218,7 +218,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
               </div>
             </div>
             <div>
-              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground/60">
+              <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
                 L1 / L3 角色分布
               </div>
               <div className="mt-0.5 font-mono text-[13px] text-foreground/85">
@@ -228,7 +228,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
           </div>
 
           {preview && preview.degraded_character_ids.length > 0 ? (
-            <div className="rounded-sm border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+            <div className="rounded-sm border border-amber-600/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-800 dark:border-amber-500/35 dark:text-amber-200">
               <div className="font-medium">
                 预算降级名单（{preview.degraded_character_ids.length} 名降为 L3
                 附带描述，不额外消耗调用）：
@@ -252,7 +252,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
                 <Users className="size-3" />
                 手动调整本次 L1 参演角色（{aliveChars.length} 名存活）
               </span>
-              <span className="text-[9.5px] text-muted-foreground/50">
+              <span className="text-[9.5px] text-muted-foreground/85">
                 未勾选者按 L3 附带描述处理
               </span>
             </div>
@@ -287,7 +287,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
                       className={cn(
                         'flex size-3.5 shrink-0 items-center justify-center rounded-[2px] border',
                         selected
-                          ? 'border-gold bg-gold text-ink-900'
+                          ? 'border-gold bg-gold text-primary-foreground'
                           : 'border-border',
                       )}
                     >
@@ -312,7 +312,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="truncate text-[9.5px] text-muted-foreground/55">
+                      <div className="truncate text-[9.5px] text-muted-foreground/85">
                         {char.location} · {char.progression.tier}
                       </div>
                     </div>
@@ -322,7 +322,7 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/55">
+          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/85">
             <ShieldCheck className="size-3.5 text-jade" />
             死亡、易主、破境、势力变动与秘密公开化只进入提案队列，不会自动改写存档。
           </div>

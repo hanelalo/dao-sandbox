@@ -246,7 +246,7 @@ export function PowerSystemTab() {
                 disabled={realms.length <= 1}
                 onClick={() => setRealms(realms.filter((_, i) => i !== idx))}
               >
-                <Trash2 className="size-3 text-muted-foreground/60" />
+                <Trash2 className="size-3 text-muted-foreground" />
               </Button>
             </div>
           </div>
@@ -324,7 +324,7 @@ export function LocationsTab() {
 
   return (
     <TabsContent value="locations" className="space-y-4">
-      <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-3">
+      <div className="space-y-2 rounded-sm border border-border/60 bg-surface p-3">
         <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-gold/75">
           <MapPin className="size-3" />
           新建地点节点
@@ -413,15 +413,15 @@ export function LocationsTab() {
                       loc.kind}
                   </Badge>
                   {parentName ? (
-                    <span className="text-[10px] text-muted-foreground/60">
+                    <span className="text-[10px] text-muted-foreground">
                       ‹ {parentName}
                     </span>
                   ) : null}
-                  <span className="font-mono text-[9.5px] text-muted-foreground/40">
+                  <span className="font-mono text-[9.5px] text-muted-foreground/85">
                     {loc.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground/65">
+                <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
                   {loc.description}
                 </p>
               </div>
@@ -453,7 +453,7 @@ export function LocationsTab() {
                   onClick={() => void remove(loc.id)}
                   title="删除地点"
                 >
-                  <Trash2 className="size-3 text-muted-foreground/70 hover:text-cinnabar" />
+                  <Trash2 className="size-3 text-muted-foreground hover:text-cinnabar" />
                 </Button>
               </div>
             </div>
@@ -511,7 +511,7 @@ export function FactionsEntityTab() {
 
   return (
     <TabsContent value="factions_entity" className="space-y-4">
-      <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-3">
+      <div className="space-y-2 rounded-sm border border-border/60 bg-surface p-3">
         <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-gold/75">
           <Landmark className="size-3" />
           新增势力实体
@@ -570,11 +570,11 @@ export function FactionsEntityTab() {
                 <Badge variant="secondary" className="text-[9px]">
                   {fac.members.length} 成员
                 </Badge>
-                <span className="font-mono text-[9.5px] text-muted-foreground/40">
+                <span className="font-mono text-[9.5px] text-muted-foreground/85">
                   {fac.id}
                 </span>
               </div>
-              <p className="mt-0.5 text-[10.5px] text-muted-foreground/65">
+              <p className="mt-0.5 text-[10.5px] text-muted-foreground">
                 {fac.description}
               </p>
             </div>
@@ -584,7 +584,7 @@ export function FactionsEntityTab() {
               disabled={busy}
               onClick={() => void remove(fac.id)}
             >
-              <Trash2 className="size-3 text-muted-foreground/70 hover:text-cinnabar" />
+              <Trash2 className="size-3 text-muted-foreground hover:text-cinnabar" />
             </Button>
           </div>
         ))}
@@ -694,7 +694,7 @@ export function ItemsTab() {
 
   return (
     <TabsContent value="items" className="space-y-4">
-      <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-3">
+      <div className="space-y-2 rounded-sm border border-border/60 bg-surface p-3">
         <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] text-gold/75">
           <Gem className="size-3" />
           新增关键物品实体
@@ -812,7 +812,7 @@ export function ItemsTab() {
                     {holderName ? `持有：${holderName}` : '无持有者'}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground/65">
+                <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
                   {item.public_description}
                 </p>
               </div>
@@ -851,7 +851,7 @@ export function ItemsTab() {
                   disabled={busy}
                   onClick={() => void remove(item.id)}
                 >
-                  <Trash2 className="size-3 text-muted-foreground/70 hover:text-cinnabar" />
+                  <Trash2 className="size-3 text-muted-foreground hover:text-cinnabar" />
                 </Button>
               </div>
             </div>
@@ -1111,7 +1111,7 @@ export function FactsTab() {
 
       <div className="space-y-2">
         {visibleFacts.length === 0 ? (
-          <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-center text-[11px] text-muted-foreground/55">
+          <p className="rounded-sm border border-dashed border-border/60 px-3 py-4 text-center text-[11px] text-muted-foreground/85">
             当前分类暂无事实记录。
           </p>
         ) : (
@@ -1143,14 +1143,14 @@ export function FactsTab() {
                             fact.identity_target_character_id}
                         </Badge>
                       ) : null}
-                      <span className="font-mono text-[9px] text-muted-foreground/55">
+                      <span className="font-mono text-[9px] text-muted-foreground/85">
                         {fact.id}
                       </span>
                     </div>
                     <p className="text-[12px] text-foreground/90">
                       {fact.content}
                     </p>
-                    <p className="text-[10px] text-muted-foreground/65">
+                    <p className="text-[10px] text-muted-foreground">
                       关联：{fact.subject_ids.map(entityLabel).join('、')}
                       {fact.keywords.length > 0
                         ? ` ｜ 禁词：${fact.keywords.join('、')}`
@@ -1181,7 +1181,7 @@ export function FactsTab() {
                     disabled={busy}
                     onClick={() => void removeFact(fact.id)}
                   >
-                    <Trash2 className="size-3 text-muted-foreground/70 hover:text-cinnabar" />
+                    <Trash2 className="size-3 text-muted-foreground hover:text-cinnabar" />
                   </Button>
                 </div>
 
@@ -1235,7 +1235,7 @@ export function FactsTab() {
                       size="sm"
                       disabled={busy}
                       onClick={() => void requestPublicize(fact.id)}
-                      className="ml-auto h-7 px-2 text-[10px] text-emerald-300"
+                      className="ml-auto h-7 px-2 text-[10px] text-jade"
                     >
                       <Globe className="mr-1 size-2.5" />
                       公开化

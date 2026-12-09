@@ -79,24 +79,24 @@ const SEARCHABLE_KINDS = new Set<string>([
 ])
 
 const ACCENT_HEX: Record<AccentColor, string> = {
-  gold: '#d4af37',
-  jade: '#4ca882',
-  cinnabar: '#d65f52',
-  indigo: '#5b7bd5',
-  amber: '#d99038',
-  plum: '#9f6ab0',
-  slate: '#7e8b99',
-  teal: '#3d9ea0',
+  gold: '#b8862d',
+  jade: '#378f6d',
+  cinnabar: '#c44d42',
+  indigo: '#4b6bc4',
+  amber: '#c47a27',
+  plum: '#8b579d',
+  slate: '#64748b',
+  teal: '#2e8688',
 }
 
 const FACTION_REL_COLOR: Record<FactionRelation, string> = {
-  allied: '#4ca882',
-  friendly: '#7ab874',
-  neutral: '#6b7280',
-  rival: '#d99038',
-  hostile: '#d65f52',
-  vassal: '#5b7bd5',
-  suzerain: '#9f6ab0',
+  allied: '#378f6d',
+  friendly: '#4e9658',
+  neutral: '#64748b',
+  rival: '#c47a27',
+  hostile: '#c44d42',
+  vassal: '#4b6bc4',
+  suzerain: '#8b579d',
 }
 
 const FACTION_REL_LABEL: Record<FactionRelation, string> = {
@@ -110,9 +110,9 @@ const FACTION_REL_LABEL: Record<FactionRelation, string> = {
 }
 
 function edgeTrustColor(trust: number): string {
-  if (trust >= 35) return '#4ca882'
-  if (trust <= -20) return '#d65f52'
-  return '#7c8491'
+  if (trust >= 35) return '#378f6d'
+  if (trust <= -20) return '#c44d42'
+  return '#64748b'
 }
 
 function circularPositions<T extends { id: string }>(
@@ -351,7 +351,7 @@ export function WorldWorkbenchDialog() {
     const adjacentList = Object.entries(loc.adjacent)
     return (
       <div key={loc.id} className={cn('space-y-1', depth > 0 && 'ml-4 border-l border-border/50 pl-3')}>
-        <div className="rounded-sm border border-border/70 bg-white/[0.02] p-2.5">
+        <div className="rounded-sm border border-border/70 bg-surface p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             {children.length > 0 ? (
               <button
@@ -390,16 +390,16 @@ export function WorldWorkbenchDialog() {
                 {loc.controlled_by_name}
               </Badge>
             ) : null}
-            <span className="ml-auto font-mono text-[10px] text-muted-foreground/60">
+            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
               物品 {loc.item_count} · 驻留 {loc.character_ids.length}
             </span>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/80">
+          <p className="mt-1 text-[11px] text-muted-foreground">
             {loc.description}
           </p>
           {loc.character_names.length > 0 ? (
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
-              <span className="text-[10px] text-muted-foreground/60">
+              <span className="text-[10px] text-muted-foreground">
                 当前人物：
               </span>
               {loc.character_ids.map((cid, idx) => (
@@ -418,10 +418,10 @@ export function WorldWorkbenchDialog() {
             </div>
           ) : null}
           {adjacentList.length > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground/65">
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
               <span>邻接路线：</span>
               {adjacentList.map(([adjId, days]) => (
-                <span key={adjId} className="rounded-sm bg-white/[0.03] px-1.5 py-0.5">
+                <span key={adjId} className="rounded-sm bg-muted/70 px-1.5 py-0.5">
                   {locationById.get(adjId)?.name ?? adjId}（{days}日）
                 </span>
               ))}
@@ -515,7 +515,7 @@ export function WorldWorkbenchDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="flex h-[88vh] max-w-5xl flex-col overflow-hidden">
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <Globe className="size-4 text-gold" />
             大世界工作台
@@ -530,7 +530,7 @@ export function WorldWorkbenchDialog() {
           onValueChange={(v) => setTab(v as WorkbenchTab)}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <TabsList className="w-fit shrink-0 flex-wrap">
+          <TabsList className="h-auto w-fit shrink-0 flex-wrap">
             <TabsTrigger value="browser" className="gap-1.5">
               <Search className="size-3.5" />
               实体浏览器
@@ -611,7 +611,7 @@ export function WorldWorkbenchDialog() {
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden md:grid-cols-2">
               <div className="min-h-0 space-y-1.5 overflow-y-auto rounded-sm border border-border/60 p-2">
                 {searchHits.length === 0 ? (
-                  <div className="py-10 text-center text-[12px] text-muted-foreground/60">
+                  <div className="py-10 text-center text-[12px] text-muted-foreground">
                     暂无匹配实体
                   </div>
                 ) : (
@@ -624,7 +624,7 @@ export function WorldWorkbenchDialog() {
                         'flex w-full flex-col items-start rounded-sm border p-2 text-left transition-colors',
                         selectedRef?.id === hit.id && selectedRef?.kind === hit.kind
                           ? 'border-gold/60 bg-gold/10'
-                          : 'border-border/50 bg-white/[0.015] hover:border-border',
+                          : 'border-border/50 bg-surface hover:border-border',
                       )}
                     >
                       <div className="flex w-full items-center gap-1.5">
@@ -635,12 +635,12 @@ export function WorldWorkbenchDialog() {
                         <span className="truncate text-[12px] font-medium text-foreground">
                           {hit.title}
                         </span>
-                        <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/55">
+                        <span className="ml-auto font-mono text-[9.5px] text-muted-foreground/85">
                           {hit.id}
                         </span>
                       </div>
                       {hit.subtitle ? (
-                        <div className="mt-1 line-clamp-2 text-[11px] text-muted-foreground/75">
+                        <div className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
                           {hit.subtitle}
                         </div>
                       ) : null}
@@ -656,7 +656,7 @@ export function WorldWorkbenchDialog() {
                     加载双向引用...
                   </div>
                 ) : !selectedRef ? (
-                  <div className="py-10 text-center text-[12px] text-muted-foreground/60">
+                  <div className="py-10 text-center text-[12px] text-muted-foreground">
                     点击左侧实体查看详情与全盘双向引用
                   </div>
                 ) : (
@@ -696,14 +696,14 @@ export function WorldWorkbenchDialog() {
                         反向关联与引用（{selectedRef.references.length}）
                       </div>
                       {selectedRef.references.length === 0 ? (
-                        <div className="text-[11px] text-muted-foreground/60">
+                        <div className="text-[11px] text-muted-foreground">
                           暂无关联记录
                         </div>
                       ) : (
                         selectedRef.references.map((ref, idx) => (
                           <div
                             key={`${ref.kind}-${ref.id}-${idx}`}
-                            className="flex items-center justify-between gap-2 rounded-sm border border-border/50 bg-white/[0.02] px-2.5 py-1.5 text-[11.5px]"
+                            className="flex items-center justify-between gap-2 rounded-sm border border-border/50 bg-surface px-2.5 py-1.5 text-[11.5px]"
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
@@ -714,7 +714,7 @@ export function WorldWorkbenchDialog() {
                                   {ref.title}
                                 </span>
                               </div>
-                              <div className="mt-0.5 text-[10.5px] text-muted-foreground/70">
+                              <div className="mt-0.5 text-[10.5px] text-muted-foreground">
                                 {ref.relation} · {ref.id}
                               </div>
                             </div>
@@ -768,7 +768,7 @@ export function WorldWorkbenchDialog() {
                 正在加载地点舆图...
               </div>
             ) : locationNodes.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-muted-foreground/60">
+              <div className="py-12 text-center text-[12px] text-muted-foreground">
                 当前世界尚未定义结构化地点。
               </div>
             ) : (
@@ -790,7 +790,7 @@ export function WorldWorkbenchDialog() {
                   加载势力格局...
                 </div>
               ) : !factionGraph || factionGraph.nodes.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center text-[12px] text-muted-foreground/60">
+                <div className="flex flex-1 items-center justify-center text-[12px] text-muted-foreground">
                   暂无势力数据
                 </div>
               ) : (
@@ -804,7 +804,7 @@ export function WorldWorkbenchDialog() {
                     const p1 = factionPos.get(edge.source)
                     const p2 = factionPos.get(edge.target)
                     if (!p1 || !p2) return null
-                    const color = FACTION_REL_COLOR[edge.relation] ?? '#6b7280'
+                    const color = FACTION_REL_COLOR[edge.relation] ?? '#64748b'
                     const mx = (p1.x + p2.x) / 2
                     const my = (p1.y + p2.y) / 2
                     return (
@@ -847,14 +847,14 @@ export function WorldWorkbenchDialog() {
                       >
                         <circle
                           r={radius}
-                          fill={active ? 'rgba(212,175,55,0.22)' : 'rgba(255,255,255,0.05)'}
-                          stroke={active ? '#d4af37' : '#8b7355'}
+                          fill={active ? 'hsl(var(--gold) / 0.2)' : 'hsl(var(--card))'}
+                          stroke={active ? 'hsl(var(--gold))' : 'hsl(var(--border))'}
                           strokeWidth={active ? 2.2 : 1.4}
                         />
                         <text
                           y={3}
                           textAnchor="middle"
-                          fill="#f4efe6"
+                          fill="hsl(var(--foreground))"
                           fontSize="11"
                           fontWeight="600"
                         >
@@ -908,7 +908,7 @@ export function WorldWorkbenchDialog() {
                   </Button>
                 </div>
               ) : (
-                <div className="py-10 text-center text-[11.5px] text-muted-foreground/60">
+                <div className="py-10 text-center text-[11.5px] text-muted-foreground">
                   点击图中势力节点查看详情
                 </div>
               )}
@@ -999,7 +999,7 @@ export function WorldWorkbenchDialog() {
             </div>
 
             {relGraph?.truncated ? (
-              <div className="flex shrink-0 items-center gap-2 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+              <div className="flex shrink-0 items-center gap-2 rounded-sm border border-amber-600/40 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-500/40 dark:text-amber-200">
                 <AlertTriangle className="size-3.5 shrink-0" />
                 <span>
                   共匹配 {relGraph.total_matching_characters} 名角色，当前子图仅渲染前{' '}
@@ -1015,7 +1015,7 @@ export function WorldWorkbenchDialog() {
                   生成人物关系子图...
                 </div>
               ) : !relGraph || relGraph.nodes.length === 0 ? (
-                <div className="flex h-full items-center justify-center text-[12px] text-muted-foreground/60">
+                <div className="flex h-full items-center justify-center text-[12px] text-muted-foreground">
                   当前筛选下暂无人物节点
                 </div>
               ) : (
@@ -1051,7 +1051,7 @@ export function WorldWorkbenchDialog() {
                     if (!pos) return null
                     const accent =
                       (node.accent_color && ACCENT_HEX[node.accent_color]) ||
-                      (node.tier_level === 'protagonist' ? '#d4af37' : '#4ca882')
+                      (node.tier_level === 'protagonist' ? '#b8862d' : '#378f6d')
                     const r =
                       node.tier_level === 'protagonist'
                         ? 21
@@ -1072,15 +1072,15 @@ export function WorldWorkbenchDialog() {
                       >
                         <circle
                           r={r}
-                          fill="rgba(18,18,22,0.92)"
-                          stroke={node.alive ? accent : '#6b7280'}
+                          fill="hsl(var(--card))"
+                          stroke={node.alive ? accent : 'hsl(var(--muted-foreground))'}
                           strokeWidth={node.alive ? 2 : 1.2}
                           strokeDasharray={node.alive ? undefined : '3 2'}
                         />
                         <text
                           y={4}
                           textAnchor="middle"
-                          fill={node.alive ? '#f4efe6' : '#9ca3af'}
+                          fill={node.alive ? 'hsl(var(--foreground))' : 'hsl(var(--muted-foreground))'}
                           fontSize="11"
                           fontWeight="600"
                         >
@@ -1089,7 +1089,7 @@ export function WorldWorkbenchDialog() {
                         <text
                           y={r + 12}
                           textAnchor="middle"
-                          fill="#d6d0c4"
+                          fill="hsl(var(--foreground))"
                           fontSize="10"
                         >
                           {node.name.slice(0, 6)}
@@ -1127,7 +1127,7 @@ export function WorldWorkbenchDialog() {
             value="import"
             className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1"
           >
-            <div className="space-y-2 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+            <div className="space-y-2 rounded-sm border border-border/70 bg-surface p-3">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="w-28 space-y-1">
                   <Label className="text-[11px]">单块字符上限</Label>
@@ -1230,7 +1230,7 @@ export function WorldWorkbenchDialog() {
                 </div>
 
                 {draft.warnings.length > 0 ? (
-                  <div className="space-y-1 rounded-sm border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+                  <div className="space-y-1 rounded-sm border border-amber-600/40 bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:border-amber-500/40 dark:text-amber-200">
                     {draft.warnings.map((w, idx) => (
                       <div key={idx}>• {w}</div>
                     ))}
@@ -1265,7 +1265,7 @@ export function WorldWorkbenchDialog() {
                               {ch.tier_level}
                             </Badge>
                           </div>
-                          <div className="mt-0.5 text-muted-foreground/75">
+                          <div className="mt-0.5 text-muted-foreground">
                             {ch.identity} · {ch.location_name}
                           </div>
                         </div>

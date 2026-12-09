@@ -248,7 +248,7 @@ export function LorebookDialog() {
           <div className="flex min-h-0 flex-col gap-2">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/40" />
+                <Search className="absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/85" />
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -267,12 +267,12 @@ export function LorebookDialog() {
             </div>
             <div className="min-h-0 flex-1 space-y-1 overflow-y-auto rounded-sm border border-border/60 p-1">
               {loading ? (
-                <div className="flex items-center gap-1.5 px-2 py-4 text-[10px] text-muted-foreground/50">
+                <div className="flex items-center gap-1.5 px-2 py-4 text-[10px] text-muted-foreground/85">
                   <Loader2 className="size-3 animate-spin" />
                   读取词条
                 </div>
               ) : filtered.length === 0 ? (
-                <p className="px-2 py-4 text-[10.5px] text-muted-foreground/45">
+                <p className="px-2 py-4 text-[10.5px] text-muted-foreground/85">
                   暂无词条。新建一条，让角色在提到关键词时记起这段设定。
                 </p>
               ) : (
@@ -307,7 +307,7 @@ export function LorebookDialog() {
                         <span className="truncate text-[11.5px] text-foreground/85">
                           {entry.title}
                         </span>
-                        <span className="shrink-0 font-mono text-[8.5px] text-muted-foreground/35">
+                        <span className="shrink-0 font-mono text-[8.5px] text-muted-foreground/85">
                           P{entry.priority}
                         </span>
                       </span>
@@ -315,14 +315,14 @@ export function LorebookDialog() {
                         {entry.keywords.slice(0, 4).map((keyword) => (
                           <span
                             key={keyword}
-                            className="rounded-sm bg-white/[0.04] px-1 py-0 text-[8.5px] text-muted-foreground/55"
+                            className="rounded-sm bg-muted/70 px-1 py-0 text-[8.5px] text-muted-foreground/85"
                           >
                             {keyword}
                           </span>
                         ))}
                       </span>
                       {!entry.enabled ? (
-                        <span className="mt-0.5 block text-[8.5px] text-muted-foreground/40">
+                        <span className="mt-0.5 block text-[8.5px] text-muted-foreground/85">
                           已禁用
                         </span>
                       ) : null}
@@ -395,7 +395,7 @@ export function LorebookDialog() {
                 className="min-h-[130px] text-[11.5px]"
                 placeholder="山脉终年笼罩在赤色雾霭中，传说剑修在此埋剑。"
               />
-              <p className="text-[9px] leading-relaxed text-muted-foreground/40">
+              <p className="text-[9px] leading-relaxed text-muted-foreground/85">
                 公共词条会经过与公开传闻同级的安检：不得包含隐藏真相、未公开机缘或他人内心。
               </p>
             </div>
@@ -432,7 +432,7 @@ export function LorebookDialog() {
                     setDraft({ ...draft, enabled: value })
                   }
                 />
-                <span className="text-[10.5px] text-muted-foreground/60">
+                <span className="text-[10.5px] text-muted-foreground">
                   {draft.enabled ? '启用' : '禁用'}
                 </span>
               </div>
@@ -490,7 +490,7 @@ export function LorebookDialog() {
 
             {confirmDelete ? (
               <div className="rounded-sm border border-cinnabar/40 bg-cinnabar/[0.06] px-3 py-2">
-                <p className="text-[10.5px] text-muted-foreground/70">
+                <p className="text-[10.5px] text-muted-foreground">
                   确认删除词条 `{confirmDelete}`？该操作不可撤销。
                 </p>
                 <div className="mt-1.5 flex gap-2">
@@ -540,7 +540,7 @@ export function LorebookDialog() {
               </Button>
               {preview ? (
                 <div className="rounded-sm border border-border/60 bg-ink-900/40 p-2.5">
-                  <div className="flex flex-wrap items-center gap-2 text-[9px] text-muted-foreground/50">
+                  <div className="flex flex-wrap items-center gap-2 text-[9px] text-muted-foreground/85">
                     <span>命中 {preview.entries.length} 条</span>
                     <span>共 {preview.total_chars} 字符</span>
                     {preview.truncated ? (
@@ -553,10 +553,10 @@ export function LorebookDialog() {
                     {preview.entries.map((entry) => (
                       <div
                         key={entry.id}
-                        className="text-[10.5px] leading-relaxed text-muted-foreground/70"
+                        className="text-[10.5px] leading-relaxed text-muted-foreground"
                       >
                         <span className="text-jade/80">【{entry.title}】</span>
-                        <span className="ml-1 text-muted-foreground/55">
+                        <span className="ml-1 text-muted-foreground/85">
                           {entry.content}
                         </span>
                       </div>
