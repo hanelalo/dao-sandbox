@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.state_manager import StateManager
@@ -16,6 +17,10 @@ from app.services.errors import (
     OperationConflictError,
     ResourceNotFoundError,
 )
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
+    from app.services.knowledge_service import KnowledgeService
 
 
 def load_scene_or_404(state: StateManager, scene_id: str) -> Scene:
@@ -221,6 +226,8 @@ def validate_scene_setup(
     scene: Scene,
     *,
     exclude_scene_id: str | None = None,
+    repo: WorldRepository | None = None,
+    knowledge: KnowledgeService | None = None,
 ) -> None:
     """建场或改场时拒绝会进入角色上下文的秘密或他人内心。
 
@@ -228,7 +235,7 @@ def validate_scene_setup(
     秘密，防止作者修改/清除旧秘密后被旧版本自身拦截；但本场景已有事件的
     `private_thought` 仍必须纳入禁止列表，防止改局把角色内心写进布景。
     """
-    existing = state.list_scenes()
+    existing = repo.list_scenes() if repo is not None else state.list_scenes()
     other_scenes = (
         [item for item in existing if item.scene_id != exclude_scene_id]
         if exclude_scene_id is not None
@@ -237,13 +244,36 @@ def validate_scene_setup(
     thought_scenes = (
         [*other_scenes, scene] if exclude_scene_id is not None else existing
     )
+    public_facts = (
+        knowledge.public_fact_phrases() if knowledge is not None else []
+    )
     try:
         context.assert_scene_setup_safe(
             world,
             scene,
             forbidden_private_thoughts=_private_thoughts(context, thought_scenes),
             extra_secret_phrases=_all_scene_secret_phrases(context, other_scenes),
+            allowed_truth_phrases=public_facts,
         )
+        if knowledge is not None:
+            setup_texts = [
+                scene.location,
+                scene.initial_conflict,
+                scene.override_rules or "",
+                *(str(k) for k in scene.local_state),
+                *(str(v) for v in scene.local_state.values()),
+                *(clock.name for clock in scene.ticking_clocks),
+                *(clock.expiry_hook or "" for clock in scene.ticking_clocks),
+            ]
+            combined = "\n".join(part for part in setup_texts if part)
+            if combined:
+                knowledge.assert_observer_text_safe(
+                    combined,
+                    None,
+                    scene=scene,
+                    allowed_phrases=public_facts,
+                    location="场景公开设定",
+                )
     except ContextIsolationError as exc:
         raise InvalidOperationError(str(exc)) from exc
 
@@ -254,13 +284,18 @@ def validate_world_visible_fields(
     world: World,
     *,
     prior_public_rumors: Sequence[str] = (),
+    repo: WorldRepository | None = None,
+    knowledge: KnowledgeService | None = None,
 ) -> None:
     """世界 PATCH / PUT 时拒绝会进入角色上下文的秘密或他人内心。
 
     `prior_public_rumors` 必须是**写入前**的公开传闻；不能用候选传闻
     自身充当 allowlist，否则未公开机缘名会自我授权。
     """
-    scenes = state.list_scenes()
+    scenes = repo.list_scenes() if repo is not None else state.list_scenes()
+    public_facts = (
+        knowledge.public_fact_phrases() if knowledge is not None else []
+    )
     try:
         context.assert_world_visible_fields_safe(
             world,
@@ -270,8 +305,31 @@ def validate_world_visible_fields(
                 scenes,
                 prior_public_rumors,
             ),
+            allowed_truth_phrases=public_facts,
             forbidden_private_thoughts=_private_thoughts(context, scenes),
         )
+        if knowledge is not None:
+            world_texts = [
+                ("世界基调", world.meta.tone),
+                ("时间描述", world.clock.time_desc),
+                *(
+                    [("世界常识摘要", world.character_rules_summary)]
+                    if world.character_rules_summary
+                    else []
+                ),
+                *[
+                    (f"公开传闻[{index}]", rumor.content)
+                    for index, rumor in enumerate(world.macro_state.public_rumors)
+                ],
+            ]
+            for label, text in world_texts:
+                knowledge.assert_observer_text_safe(
+                    text,
+                    None,
+                    allowed_phrases=public_facts,
+                    include_all_non_public=True,
+                    location=label,
+                )
     except ContextIsolationError as exc:
         raise InvalidOperationError(str(exc)) from exc
 
@@ -281,21 +339,53 @@ def validate_character_visible_fields(
     state: StateManager,
     world: World,
     character: Character,
+    *,
+    repo: WorldRepository | None = None,
+    knowledge: KnowledgeService | None = None,
 ) -> None:
     """X 光保存时拒绝会进入该角色上下文的秘密或他人内心。"""
-    scenes = state.list_scenes()
+    scenes = repo.list_scenes() if repo is not None else state.list_scenes()
+    spec = (
+        knowledge.security_spec_for(character) if knowledge is not None else None
+    )
     try:
         context.assert_character_visible_fields_safe(
             world,
             character,
             hidden_names=_hidden_names(scenes),
             hidden_truth_phrases=_hidden_truth_phrases(context, scenes),
+            extra_allowed_phrases=spec.allowed_phrases if spec is not None else (),
             forbidden_private_thoughts=_private_thoughts(
                 context,
                 scenes,
                 exclude_character_id=character.id,
             ),
         )
+        if knowledge is not None:
+            fields_to_check = [
+                character.evolving_profile.identity,
+                character.evolving_profile.temperament,
+                *character.evolving_profile.abilities,
+                *character.evolving_profile.traits,
+                character.cognitive_card.subjective_worldview,
+                character.cognitive_card.current_goal,
+                character.location,
+                character.status.hp,
+                *character.status.debuffs,
+                *character.inventory,
+                *(rel.impression for rel in character.relationships.values()),
+                *character.private_memory,
+                *(mem.note for mem in character.memories),
+                *character.core_commitments,
+            ]
+            combined = "\n".join(item for item in fields_to_check if item)
+            if combined:
+                knowledge.assert_observer_text_safe(
+                    combined,
+                    character,
+                    allowed_phrases=character.revealed_phrases,
+                    location=f"{character.immutable_core.name} 的档案字段",
+                )
     except ContextIsolationError as exc:
         raise InvalidOperationError(str(exc)) from exc
 

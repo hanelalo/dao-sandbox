@@ -10,6 +10,7 @@ from app.schemas.agent_io import AftermathOutput, RefereeStateDiff
 from app.schemas.character import Character
 from app.schemas.common import (
     CharacterId,
+    LocationId,
     NonEmptyStr,
     OpportunityId,
     RumorId,
@@ -17,6 +18,8 @@ from app.schemas.common import (
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.knowledge import Fact, ParticipantOption
+from app.schemas.rules import FateDiceRoll, RuleProposal
 from app.schemas.world import TickingClock
 
 SceneMode = Literal["NORMAL", "DUNGEON"]
@@ -34,6 +37,8 @@ class TurnSnapshot(StrictModel):
     previous_local_state: dict[str, Any] = Field(default_factory=dict)
     previous_ticking_clocks: list[TickingClock] = Field(default_factory=list)
     added_rumor_ids: list[RumorId] = Field(default_factory=list)
+    previous_facts: list[Fact] = Field(default_factory=list)
+    previous_proposal_count: int = Field(default=0, ge=0)
     # 若该轮触发了同轮自动追加的倒计时危机事件，撤回/重骰时一并回滚。
     extra_event_count: int = Field(default=0, ge=0)
 
@@ -69,6 +74,8 @@ class SceneEvent(StrictModel):
     state_diff: RefereeStateDiff = Field(default_factory=RefereeStateDiff)
     triggered_opportunity_id: OpportunityId | None = None
     revealed_phrases: list[NonEmptyStr] = Field(default_factory=list)
+    fate_dice: FateDiceRoll | None = None
+    rule_warnings: list[NonEmptyStr] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_event_shape(self) -> SceneEvent:
@@ -119,7 +126,12 @@ class Scene(StrictModel):
     mode: SceneMode
     status: SceneStatus = "ACTIVE"
     location: NonEmptyStr
+    location_id: LocationId | None = None
     participants: list[CharacterId] = Field(min_length=1)
+    # V1.7 M18：单场参与者的出场面具与隐匿存在配置。
+    participant_options: dict[CharacterId, ParticipantOption] = Field(
+        default_factory=dict
+    )
     # V1.6 新增：中途退场角色名单（participants 子集），保持历史校验与结算复盘兼容。
     exited_participants: list[CharacterId] = Field(default_factory=list)
     initial_conflict: NonEmptyStr
@@ -135,6 +147,7 @@ class Scene(StrictModel):
     ticking_clocks: list[TickingClock] = Field(default_factory=list)
     hidden_opportunities: list[HiddenOpportunity] = Field(default_factory=list)
     events: list[SceneEvent] = Field(default_factory=list)
+    pending_rule_proposals: list[RuleProposal] = Field(default_factory=list)
     # V1.6 新增：最近最多 5 轮轮前快照，供撤回 / 重骰使用；结算时清空。
     turn_snapshots: list[TurnSnapshot] = Field(default_factory=list)
     aftermath: AftermathOutput | None = None
@@ -172,6 +185,17 @@ class Scene(StrictModel):
             raise ValueError("同一隐藏机缘不得在场景中重复触发")
 
         participant_set = set(self.participants)
+        for char_id, option in self.participant_options.items():
+            if char_id not in participant_set:
+                raise ValueError(
+                    f"participant_options 包含非本场参与者：{char_id}"
+                )
+            unknown_aware = set(option.aware_character_ids) - participant_set
+            if unknown_aware:
+                raise ValueError(
+                    f"participant_options[{char_id}].aware_character_ids "
+                    f"包含非本场参与者：{sorted(unknown_aware)}"
+                )
         opportunity_id_set = set(opportunity_ids)
         for event in self.events:
             if event.actor_id is not None and event.actor_id not in participant_set:
@@ -209,6 +233,40 @@ class Scene(StrictModel):
         """返回当前仍在舞台上的角色 ID 列表（排除已退场角色）。"""
         exited = set(self.exited_participants)
         return [cid for cid in self.participants if cid not in exited]
+
+    def is_hidden_presence(self, character_id: str) -> bool:
+        opt = self.participant_options.get(character_id)
+        return bool(opt is not None and opt.hidden_presence)
+
+    def hidden_aware_ids(self, character_id: str) -> set[str]:
+        opt = self.participant_options.get(character_id)
+        if opt is None:
+            return set()
+        return set(opt.aware_character_ids)
+
+    def visible_active_participants_for(
+        self,
+        observer_id: str | None,
+    ) -> list[str]:
+        """返回对指定观察者可见的在场角色（隐匿者只对本人与知情者可见）。"""
+        visible: list[str] = []
+        for cid in self.active_participants():
+            if not self.is_hidden_presence(cid):
+                visible.append(cid)
+                continue
+            if observer_id is not None and (
+                cid == observer_id or observer_id in self.hidden_aware_ids(cid)
+            ):
+                visible.append(cid)
+        return visible
+
+    def public_active_participants(self) -> list[str]:
+        """返回对非隐匿/公开选角可见的在场角色。"""
+        return [
+            cid
+            for cid in self.active_participants()
+            if not self.is_hidden_presence(cid)
+        ]
 
     def opportunity(self, opportunity_id: str) -> HiddenOpportunity | None:
         for item in self.hidden_opportunities:

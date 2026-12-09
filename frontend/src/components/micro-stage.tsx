@@ -15,11 +15,14 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import { CharacterAvatar } from '@/components/character-avatar'
 import { SceneEventCard } from '@/components/scene-event'
 import {
   formatUsageBrief,
@@ -64,6 +67,13 @@ export function MicroStage({
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
   const setEditSceneOpen = useSandboxStore((state) => state.setEditSceneOpen)
   const turnUsage = useSandboxStore((state) => state.turnUsage)
+  const updateScene = useSandboxStore((state) => state.updateScene)
+  const mergeCharacters = useSandboxStore((state) => state.mergeCharacters)
+  const items = useSandboxStore((state) => state.items)
+  const setItems = useSandboxStore((state) => state.setItems)
+  const [resolvingProposalId, setResolvingProposalId] = useState<string | null>(
+    null,
+  )
 
   const busy =
     isGenerating || isInjecting || isUndoing || isSettling || isTimeskipping
@@ -121,6 +131,37 @@ export function MicroStage({
   const expiredClocks = scene.ticking_clocks.filter(
     (clock) => clock.remaining_hours === 0,
   )
+  const pendingProposals = (scene.pending_rule_proposals ?? []).filter(
+    (item) => item.status === 'pending',
+  )
+
+  const handleRuleProposal = async (
+    proposalId: string,
+    decision: 'approve' | 'reject',
+  ) => {
+    setResolvingProposalId(proposalId)
+    try {
+      const res = await api.resolveRuleProposal(
+        scene.scene_id,
+        proposalId,
+        decision,
+      )
+      updateScene(res.scene)
+      if (res.characters.length > 0) mergeCharacters(res.characters)
+      if (res.items.length > 0) {
+        const byId = new Map(items.map((it) => [it.id, it]))
+        for (const it of res.items) byId.set(it.id, it)
+        setItems(Array.from(byId.values()))
+      }
+      toast.success(
+        decision === 'approve' ? '提案已批准并原子落盘' : '已驳回该提案',
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '审批提案失败')
+    } finally {
+      setResolvingProposalId(null)
+    }
+  }
 
   // 计算最新可撤回/重骰的事件索引（兼容同轮自动追加的倒计时危机事件）。
   const latestSnapshot =
@@ -188,8 +229,15 @@ export function MicroStage({
               {activeParticipantCharacters.map(({ id, character }) => (
                 <span
                   key={id}
-                  className="flex items-center gap-1 text-[11px] text-muted-foreground/75"
+                  className="flex items-center gap-1.5 text-[11px] text-muted-foreground/75"
                 >
+                  <CharacterAvatar
+                    character={character}
+                    fallbackName={id}
+                    fallbackId={id}
+                    size="xs"
+                  />
+                  <span>{character?.immutable_core.name ?? id}</span>
                   <span
                     className={cn(
                       'size-1.5 rounded-full',
@@ -198,7 +246,6 @@ export function MicroStage({
                         : 'bg-jade/80',
                     )}
                   />
-                  {character?.immutable_core.name ?? id}
                   {character?.status.alive === false ? '（陨落）' : ''}
                 </span>
               ))}
@@ -303,6 +350,65 @@ export function MicroStage({
                 )
                 .join('；')}
             </div>
+          </div>
+        ) : null}
+
+        {pendingProposals.length > 0 && scene.status === 'ACTIVE' ? (
+          <div className="mt-2 space-y-1.5 rounded-sm border border-gold/40 bg-gold/[0.06] px-3 py-2 text-[11px]">
+            <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.16em] text-gold/85">
+              <span>待审批高影响规则提案（{pendingProposals.length}）</span>
+              <span className="text-[9.5px] text-muted-foreground/60">
+                死亡 · 易主 · 跨阶突破
+              </span>
+            </div>
+            {pendingProposals.map((prop) => (
+              <div
+                key={prop.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border/50 bg-ink-900/50 px-2.5 py-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="outline" className="text-[9px]">
+                      {prop.kind === 'death'
+                        ? '死亡'
+                        : prop.kind === 'item_transfer'
+                          ? '易主'
+                          : '破境'}
+                    </Badge>
+                    <span className="font-medium text-foreground/90">
+                      {prop.summary}
+                    </span>
+                  </div>
+                  {prop.reason ? (
+                    <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+                      原因：{prop.reason}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="gold"
+                    size="sm"
+                    disabled={busy || resolvingProposalId === prop.id}
+                    onClick={() => void handleRuleProposal(prop.id, 'approve')}
+                    className="h-6 px-2 text-[10px]"
+                  >
+                    批准落盘
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy || resolvingProposalId === prop.id}
+                    onClick={() => void handleRuleProposal(prop.id, 'reject')}
+                    className="h-6 px-2 text-[10px] text-muted-foreground/70 hover:text-cinnabar"
+                  >
+                    驳回
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         ) : null}
 
@@ -489,8 +595,15 @@ export function MicroStage({
 
           {liveDraft && !liveEvent ? (
             <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
-              <div className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-foreground/85">
-                <Swords className="size-3 text-gold/60" />
+              <div className="flex items-center gap-2 font-display text-[13px] tracking-wide text-foreground/85">
+                <CharacterAvatar
+                  character={characters.find(
+                    (item) => item.id === liveDraft.actor_id,
+                  )}
+                  fallbackName={liveDraft.actor_name}
+                  fallbackId={liveDraft.actor_id}
+                  size="sm"
+                />
                 {liveDraft.actor_name}
                 <Badge
                   variant="secondary"
@@ -527,8 +640,15 @@ export function MicroStage({
 
           {liveEvent ? (
             <div className="animate-rise rounded-sm border border-gold/25 bg-white/[0.02] p-3">
-              <div className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-foreground/85">
-                <Swords className="size-3 text-gold/60" />
+              <div className="flex items-center gap-2 font-display text-[13px] tracking-wide text-foreground/85">
+                <CharacterAvatar
+                  character={characters.find(
+                    (item) => item.id === liveEvent.actor_id,
+                  )}
+                  fallbackName={liveEvent.actor_name}
+                  fallbackId={liveEvent.actor_id}
+                  size="sm"
+                />
                 {liveEvent.actor_name}
                 <span className="ml-auto font-mono text-[9px] text-muted-foreground/40">
                   turn {liveEvent.turn}

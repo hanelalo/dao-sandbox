@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -16,6 +16,9 @@ from app.schemas.character import (
     Bottleneck,
     Character,
     CharacterStatus,
+    CharacterTier,
+    CharacterVisual,
+    CharacterVisualPatch,
     CognitiveCard,
     EvolvingProfile,
     ImmutableCore,
@@ -27,14 +30,26 @@ from app.schemas.common import (
     ChapterId,
     CharacterId,
     ClockId,
+    FactId,
+    LocationId,
     NonEmptyStr,
     PovId,
     SceneId,
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.entities import Faction, Item, Location, PowerSystem
+from app.schemas.events import MAX_CORE_COMMITMENTS, MemoryRef
+from app.schemas.knowledge import (
+    Acquaintance,
+    Fact,
+    FactRevealProposal,
+    ParticipantOption,
+    Persona,
+)
 from app.schemas.lore import Lorebook
 from app.schemas.preset import ScenePreset
+from app.schemas.rules import RuleProposal
 from app.schemas.scene import HiddenOpportunity, Scene, SceneEvent, SceneMode
 from app.schemas.timeline import Timeline, TimelineEntry
 from app.schemas.usage import UsageSummary
@@ -75,6 +90,12 @@ class WorldOverview(StrictModel):
     timeline: Timeline = Field(default_factory=Timeline)
     lorebook: Lorebook = Field(default_factory=Lorebook)
     scene_presets: list[ScenePreset] = Field(default_factory=list)
+    power_system: PowerSystem | None = None
+    locations: list[Location] = Field(default_factory=list)
+    factions: list[Faction] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list)
+    facts: list[Fact] = Field(default_factory=list)
+    migration_notes: list[str] = Field(default_factory=list)
 
 
 class ResetWorldRequest(StrictModel):
@@ -91,7 +112,9 @@ class CreateCharacterRequest(StrictModel):
     """新建角色请求；省略 id 时由服务端生成唯一 char_* ID。"""
 
     id: CharacterId | None = None
+    tier_level: CharacterTier = "major"
     location: NonEmptyStr
+    location_id: LocationId | None = None
     status: CharacterStatus = Field(
         default_factory=lambda: CharacterStatus(hp="健康", alive=True, debuffs=[])
     )
@@ -109,6 +132,14 @@ class CreateCharacterRequest(StrictModel):
     relationships: dict[str, Relationship] = Field(default_factory=dict)
     private_memory: list[NonEmptyStr] = Field(default_factory=list)
     revealed_phrases: list[NonEmptyStr] = Field(default_factory=list)
+    visual: CharacterVisualPatch | None = None
+    personas: list[Persona] = Field(default_factory=list)
+    acquaintances: dict[CharacterId, Acquaintance] = Field(default_factory=dict)
+    memories: list[MemoryRef] = Field(default_factory=list)
+    core_commitments: list[NonEmptyStr] = Field(
+        default_factory=list,
+        max_length=MAX_CORE_COMMITMENTS,
+    )
 
     @model_validator(mode="after")
     def _validate_relationship_keys(self) -> CreateCharacterRequest:
@@ -117,12 +148,26 @@ class CreateCharacterRequest(StrictModel):
                 raise ValueError(f"relationships 包含非法角色 ID：{other_id!r}")
             if self.id is not None and other_id == self.id:
                 raise ValueError("relationships 不允许包含角色自身")
+        for other_id in self.acquaintances:
+            if self.id is not None and other_id == self.id:
+                raise ValueError("acquaintances 不允许包含角色自身")
         return self
 
     def to_character(self, character_id: str) -> Character:
+        visual: CharacterVisual | None = None
+        if self.visual is not None and (
+            self.visual.accent_color is not None
+            or self.visual.seal_text is not None
+        ):
+            visual = CharacterVisual(
+                accent_color=self.visual.accent_color,
+                seal_text=self.visual.seal_text,
+            )
         return Character(
             id=character_id,
+            tier_level=self.tier_level,
             location=self.location,
+            location_id=self.location_id,
             status=self.status,
             inventory=self.inventory,
             immutable_core=self.immutable_core,
@@ -132,6 +177,11 @@ class CreateCharacterRequest(StrictModel):
             relationships=self.relationships,
             private_memory=self.private_memory,
             revealed_phrases=self.revealed_phrases,
+            visual=visual,
+            personas=self.personas,
+            acquaintances=self.acquaintances,
+            memories=self.memories,
+            core_commitments=self.core_commitments,
         )
 
 
@@ -146,22 +196,38 @@ class WorldPatch(StrictModel):
 
     meta: WorldMeta | None = None
     world_rules: NonEmptyStr | None = None
+    character_rules_summary: TrimmedStr | None = None
+    clear_character_rules_summary: bool = False
     clock: WorldClock | None = None
     macro_state: MacroState | None = None
 
     def apply(self, world: World) -> World:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
-        if not updates:
+        clear_summary = bool(updates.pop("clear_character_rules_summary", False))
+        if not updates and not clear_summary:
             return world.model_copy(deep=True)
-        return World.model_validate(
+        merged = (
             _deep_merge(world.model_dump(mode="python"), updates)
+            if updates
+            else world.model_dump(mode="python")
         )
+        if clear_summary or (
+            "character_rules_summary" in self.model_fields_set
+            and (
+                self.character_rules_summary is None
+                or self.character_rules_summary.strip() == ""
+            )
+        ):
+            merged["character_rules_summary"] = None
+        return World.model_validate(merged)
 
 
 class CharacterPatch(StrictModel):
     """天道手动微调角色 / 审批蜕变；仅覆盖显式提供的字段。"""
 
+    tier_level: CharacterTier | None = None
     location: NonEmptyStr | None = None
+    location_id: LocationId | None = None
     status: CharacterStatus | None = None
     inventory: list[NonEmptyStr] | None = None
     immutable_core: ImmutableCore | None = None
@@ -173,17 +239,93 @@ class CharacterPatch(StrictModel):
     relationship_removals: list[CharacterId] = Field(default_factory=list)
     private_memory: list[NonEmptyStr] | None = None
     revealed_phrases: list[NonEmptyStr] | None = None
+    visual: CharacterVisualPatch | None = None
+    personas: list[Persona] | None = None
+    acquaintances: dict[CharacterId, Acquaintance] | None = None
+    acquaintance_removals: list[CharacterId] = Field(default_factory=list)
+    core_commitments: list[NonEmptyStr] | None = Field(
+        default=None,
+        max_length=MAX_CORE_COMMITMENTS,
+    )
 
     def apply(self, character: Character) -> Character:
         updates = self.model_dump(exclude_unset=True, exclude_none=True)
+        updates.pop("visual", None)
         removals = updates.pop("relationship_removals", [])
+        acq_removals = updates.pop("acquaintance_removals", [])
         base = character.model_dump(mode="python")
         merged = _deep_merge(base, updates) if updates else base
+        if "location_id" in self.model_fields_set and self.location_id is None:
+            merged["location_id"] = None
+        if "progression" in self.model_fields_set and self.progression is not None:
+            prog_dict = merged.get("progression")
+            if isinstance(prog_dict, dict):
+                if (
+                    "realm_id" in self.progression.model_fields_set
+                    and self.progression.realm_id is None
+                ):
+                    prog_dict["realm_id"] = None
+                if (
+                    "stage_index" in self.progression.model_fields_set
+                    and self.progression.stage_index is None
+                ):
+                    prog_dict["stage_index"] = None
+        if "visual" in self.model_fields_set:
+            existing_avatar = (
+                character.visual.avatar_file if character.visual else None
+            )
+            if self.visual is None:
+                merged["visual"] = (
+                    {
+                        "accent_color": None,
+                        "seal_text": None,
+                        "avatar_file": existing_avatar,
+                    }
+                    if existing_avatar
+                    else None
+                )
+            else:
+                accent_color = (
+                    character.visual.accent_color if character.visual else None
+                )
+                seal_text = (
+                    character.visual.seal_text if character.visual else None
+                )
+                if "accent_color" in self.visual.model_fields_set:
+                    accent_color = self.visual.accent_color
+                if "seal_text" in self.visual.model_fields_set:
+                    seal_text = self.visual.seal_text
+                if (
+                    accent_color is None
+                    and seal_text is None
+                    and existing_avatar is None
+                ):
+                    merged["visual"] = None
+                else:
+                    merged["visual"] = {
+                        "accent_color": accent_color,
+                        "seal_text": seal_text,
+                        "avatar_file": existing_avatar,
+                    }
         if removals:
             relationships = merged.get("relationships")
             if isinstance(relationships, dict):
                 for character_id in removals:
                     relationships.pop(character_id, None)
+        if acq_removals:
+            acqs = merged.get("acquaintances")
+            if isinstance(acqs, dict):
+                for character_id in acq_removals:
+                    acqs.pop(character_id, None)
+        if (
+            self.immutable_core is not None
+            and "personas" not in self.model_fields_set
+        ):
+            persona_list = merged.get("personas")
+            if isinstance(persona_list, list):
+                for item in persona_list:
+                    if isinstance(item, dict) and item.get("is_true_identity"):
+                        item["display_name"] = self.immutable_core.name
         return Character.model_validate(merged)
 
 
@@ -191,7 +333,11 @@ class CreateSceneRequest(StrictModel):
     scene_id: SceneId | None = None
     mode: SceneMode = "DUNGEON"
     location: NonEmptyStr
+    location_id: LocationId | None = None
     participants: list[CharacterId] = Field(min_length=1)
+    participant_options: dict[CharacterId, ParticipantOption] = Field(
+        default_factory=dict
+    )
     initial_conflict: NonEmptyStr
     override_rules: TrimmedStr | None = None
     hidden_truth: NonEmptyStr | None = None
@@ -215,7 +361,9 @@ class CreateSceneRequest(StrictModel):
             scene_id=scene_id,
             mode=self.mode,
             location=self.location,
+            location_id=self.location_id,
             participants=self.participants,
+            participant_options=self.participant_options,
             initial_conflict=self.initial_conflict,
             override_rules=self.override_rules,
             hidden_truth=self.hidden_truth,
@@ -228,17 +376,22 @@ class CreateSceneRequest(StrictModel):
 
 class NextTurnRequest(StrictModel):
     forced_actor_id: CharacterId | None = None
+    use_fate_dice: bool = False
+    fate_dice_seed: int | None = None
 
 
 class RegenerateTurnRequest(StrictModel):
     forced_actor_id: CharacterId | None = None
     director_note: TrimmedStr | None = Field(default=None, max_length=300)
+    use_fate_dice: bool | None = None
+    fate_dice_seed: int | None = None
 
 
 class ScenePatch(StrictModel):
     """ACTIVE 场景动态改局补丁（ADR-V16-02）。"""
 
     location: NonEmptyStr | None = None
+    location_id: LocationId | None = None
     override_rules: TrimmedStr | None = None
     clear_override_rules: bool = False
     hidden_truth: NonEmptyStr | None = None
@@ -247,6 +400,7 @@ class ScenePatch(StrictModel):
     local_state: dict[str, Any] | None = None
     ticking_clocks: list[TickingClock] | None = None
     hidden_opportunities: list[HiddenOpportunity] | None = None
+    participant_options: dict[CharacterId, ParticipantOption] | None = None
     add_participants: list[CharacterId] = Field(default_factory=list)
     remove_participants: list[CharacterId] = Field(default_factory=list)
 
@@ -293,6 +447,9 @@ class InjectRequest(StrictModel):
     visible_to: list[CharacterId] | None = None
     # 作者显式声明本事件合法公开的秘密短语；未声明的秘密会被 422 拒绝。
     reveal_phrases: list[NonEmptyStr] = Field(default_factory=list)
+    reveal_fact_ids: list[FactId] = Field(default_factory=list)
+    use_fate_dice: bool = False
+    fate_dice_seed: int | None = None
 
 
 class SettleRequest(StrictModel):
@@ -316,7 +473,20 @@ class NextTurnPayload(StrictModel):
     scene: Scene
     characters: list[Character]
     triggered_clocks: list[ExpiredClockNotice] = Field(default_factory=list)
+    rule_warnings: list[str] = Field(default_factory=list)
+    rule_proposals: list[RuleProposal] = Field(default_factory=list)
     usage: UsageSummary | None = None
+
+
+class ResolveRuleProposalRequest(StrictModel):
+    decision: Literal["approve", "reject"]
+
+
+class ResolveRuleProposalResponse(StrictModel):
+    proposal: RuleProposal
+    scene: Scene
+    characters: list[Character] = Field(default_factory=list)
+    items: list[Item] = Field(default_factory=list)
 
 
 class SettlePayload(StrictModel):
@@ -328,6 +498,9 @@ class SettlePayload(StrictModel):
     )
     progression_proposals: dict[CharacterId, ProgressionProposal] = Field(
         default_factory=dict
+    )
+    fact_reveal_proposals: list[FactRevealProposal] = Field(
+        default_factory=list
     )
     usage: UsageSummary | None = None
 

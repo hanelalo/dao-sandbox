@@ -15,6 +15,9 @@ from pydantic import ValidationError
 from app.api import (
     assist,
     characters,
+    entities,
+    events,
+    facts,
     history,
     lore,
     prompts,
@@ -50,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 新克隆 / 手动清空 data/ 后自动恢复固定初始剧本，避免空目录无法引导。
     services.state.seed_initial_if_missing()
     services.state.ensure_manifest()
+    services.repo.reload()
     services.history.ensure_repo()
     app.state.services = services
     try:
@@ -81,6 +85,9 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(world.router)
+    app.include_router(entities.router)
+    app.include_router(facts.router)
+    app.include_router(events.router)
     app.include_router(characters.router)
     app.include_router(scenes.router)
     app.include_router(writer.router)

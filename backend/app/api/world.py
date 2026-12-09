@@ -17,6 +17,7 @@ from app.schemas.api import (
     WorldOverview,
     WorldPatch,
 )
+from app.schemas.events import WorldRulesSummaryDraftResponse
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
 from app.schemas.preset import ScenePresetLibrary
@@ -52,13 +53,23 @@ def _validate_public_rumors(
         scenes,
         prior_public_rumors,
     )
+    public_facts = services.knowledge.public_fact_phrases()
     try:
         for rumor in world.macro_state.public_rumors:
             services.context.assert_no_world_secret(
                 rumor.content,
                 scenes,
                 allowed_phrases=allowed,
+                allowed_truth_phrases=public_facts,
                 forbidden_private_thoughts=forbidden_thoughts,
+            )
+            services.knowledge.assert_observer_text_safe(
+                rumor.content,
+                None,
+                allowed_phrases=[*allowed, *public_facts],
+                forbidden_private_thoughts=forbidden_thoughts,
+                include_all_non_public=True,
+                location="公开传闻",
             )
     except ContextIsolationError as exc:
         raise InvalidOperationError(
@@ -70,9 +81,22 @@ def _validate_public_rumors(
 @router.get("/world", response_model=WorldOverview)
 async def get_world(services: ServicesDep) -> WorldOverview:
     with services.state.consistent_read():
-        world, characters, scenes, timeline = services.state.read_overview()
+        world = services.repo.get_world()
+        characters = services.repo.list_characters()
+        scenes = services.repo.list_scenes()
+        timeline = services.state.load_timeline()
         lorebook = services.state.load_lorebook()
         presets = services.state.load_scene_presets()
+        power_system = services.repo.get_power_system()
+        locations = services.repo.list_locations()
+        factions = services.repo.list_factions()
+        items = services.repo.list_items()
+        facts = services.repo.list_facts()
+        migration_notes = (
+            services.state.load_manifest().migration_notes
+            if services.state.manifest_path.is_file()
+            else []
+        )
     return WorldOverview(
         world=world,
         characters=characters,
@@ -80,6 +104,12 @@ async def get_world(services: ServicesDep) -> WorldOverview:
         timeline=timeline,
         lorebook=lorebook,
         scene_presets=presets.presets,
+        power_system=power_system,
+        locations=locations,
+        factions=factions,
+        items=items,
+        facts=facts,
+        migration_notes=migration_notes,
     )
 
 
@@ -101,6 +131,8 @@ async def patch_world(patch: WorldPatch, services: ServicesDep) -> World:
             services.state,
             world,
             prior_public_rumors=prior,
+            repo=services.repo,
+            knowledge=services.knowledge,
         )
         services.state.save_world(world)
         return world
@@ -124,6 +156,8 @@ async def replace_world(world: World, services: ServicesDep) -> World:
             services.state,
             world,
             prior_public_rumors=prior,
+            repo=services.repo,
+            knowledge=services.knowledge,
         )
         services.state.save_world(world)
         return world
@@ -207,8 +241,18 @@ async def reset_world(
             ),
         }
         for character in retained_characters:
-            targets[f"characters/{character.id}.json"] = _dump(
-                character.model_dump(mode="json")
+            cleaned_char = character.model_copy(
+                update={
+                    "location_id": None,
+                    "faction_ids": [],
+                    "item_ids": [],
+                    "progression": character.progression.model_copy(
+                        update={"realm_id": None, "stage_index": None}
+                    ),
+                }
+            )
+            targets[f"characters/{cleaned_char.id}.json"] = _dump(
+                cleaned_char.model_dump(mode="json")
             )
 
         services.state.replace_story_tree(
@@ -225,7 +269,10 @@ async def reset_world(
         )
 
         with services.state.consistent_read():
-            world, characters, scenes, timeline = services.state.read_overview()
+            world = services.repo.get_world()
+            characters = services.repo.list_characters()
+            scenes = services.repo.list_scenes()
+            timeline = services.state.load_timeline()
             lorebook = services.state.load_lorebook()
             presets = services.state.load_scene_presets()
         return WorldOverview(
@@ -235,6 +282,11 @@ async def reset_world(
             timeline=timeline,
             lorebook=lorebook,
             scene_presets=presets.presets,
+            power_system=services.repo.get_power_system(),
+            locations=services.repo.list_locations(),
+            factions=services.repo.list_factions(),
+            items=services.repo.list_items(),
+            migration_notes=[],
         )
 
 
@@ -244,3 +296,26 @@ async def timeskip(
     services: ServicesDep,
 ) -> TimeskipPayload:
     return await services.daily.timeskip(request.days)
+
+
+@router.post(
+    "/world/rules-summary",
+    response_model=WorldRulesSummaryDraftResponse,
+)
+async def draft_world_rules_summary(
+    services: ServicesDep,
+) -> WorldRulesSummaryDraftResponse:
+    """用快模型提炼世界常识的可知摘要草案（须作者确认后再保存进世界设定）。"""
+    world = services.repo.get_world()
+    handle = services.usage.start_operation("world_rules_summary")
+    try:
+        try:
+            draft = await services.memory.draft_world_rules_summary(world)
+        except ContextIsolationError as exc:
+            raise InvalidOperationError(str(exc)) from exc
+        return WorldRulesSummaryDraftResponse(
+            character_rules_summary=draft.character_rules_summary,
+            usage=services.usage.summary_for(handle),
+        )
+    finally:
+        await services.usage.finish_operation(handle)

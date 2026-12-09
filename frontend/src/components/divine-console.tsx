@@ -46,6 +46,7 @@ interface DivineConsoleProps {
     event_text: string
     visible_to?: string[] | null
     reveal_phrases?: string[]
+    use_fate_dice?: boolean
   }) => Promise<boolean>
   settleScene: (triggerEvolutionIds: string[]) => Promise<void>
   runTimeskip: (days: number) => Promise<void>
@@ -75,6 +76,8 @@ export function DivineConsole({
   const isUndoing = useSandboxStore((state) => state.isUndoing)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const useFateDice = useSandboxStore((state) => state.useFateDice)
+  const setUseFateDice = useSandboxStore((state) => state.setUseFateDice)
   const pendingInject = useSandboxStore((state) => state.pendingInject)
   const stageError = useSandboxStore((state) => state.stageError)
   const setStageError = useSandboxStore((state) => state.setStageError)
@@ -159,6 +162,7 @@ export function DivineConsole({
       event_text: eventText,
       visible_to: visibleTo,
       reveal_phrases: splitPhrases(revealText),
+      use_fate_dice: useFateDice,
     })
     if (ok) {
       setInjectText('')
@@ -314,6 +318,19 @@ export function DivineConsole({
             </Select>
           </div>
 
+          <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] text-muted-foreground/80">
+            <input
+              type="checkbox"
+              checked={useFateDice}
+              onChange={(event) => setUseFateDice(event.target.checked)}
+              disabled={busy}
+              className="accent-[hsl(var(--gold))]"
+            />
+            <span title="开启后由服务端生成确定性命运骰档位约束裁判">
+              命运骰
+            </span>
+          </label>
+
           <div className="ml-auto flex items-center gap-2">
             {isAutoPlaying ? (
               <Badge variant="jade" className="normal-case tracking-normal">
@@ -410,6 +427,7 @@ export function DivineConsole({
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <Textarea
+              id="divine-inject-input"
               value={injectText}
               onChange={(event) => {
                 setInjectText(event.target.value)

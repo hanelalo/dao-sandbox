@@ -282,6 +282,7 @@ class PromptService:
         )
         context: dict[str, Any] = {
             "tone": "冷峻写实",
+            "world_rules_summary": "炼气至金丹共分九层，高阶压制低阶。",
             "theme": "资源稀缺下的信任崩塌",
             "core": SimpleNamespace(
                 name="示样角色",
@@ -338,8 +339,11 @@ class PromptService:
             "character_states": {
                 "char_other": {"status": {"hp": "健康"}, "inventory": []}
             },
+            "power_brief": "",
             "actor_name": "示样角色",
             "actor_id": "char_sample",
+            "actor_disguise_note": None,
+            "fate_dice_constraint": None,
             "action_intent": "后退半步",
             "participants": [
                 SimpleNamespace(id="char_sample", name="示样角色")

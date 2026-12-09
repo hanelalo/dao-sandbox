@@ -31,6 +31,7 @@ import { useSandboxStore } from '@/store/sandbox-store'
 import type {
   CreateSceneRequest,
   HiddenOpportunity,
+  ParticipantOption,
   SceneMode,
   ScenePreset,
   TickingClock,
@@ -155,6 +156,9 @@ export function CreateSceneDialog() {
   const [assistConcept, setAssistConcept] = useState('')
   const [assisting, setAssisting] = useState(false)
   const [assistUsage, setAssistUsage] = useState<UsageSummary | null>(null)
+  const [participantOptions, setParticipantOptions] = useState<
+    Record<string, ParticipantOption>
+  >({})
   const [minParticipants, setMinParticipants] = useState(2)
   const [maxParticipants, setMaxParticipants] = useState(8)
 
@@ -199,6 +203,7 @@ export function CreateSceneDialog() {
     setAssistConcept('')
     setAssisting(false)
     setAssistUsage(null)
+    setParticipantOptions({})
     setSubmitting(false)
   }, [open, prefill])
 
@@ -354,11 +359,28 @@ export function CreateSceneDialog() {
     if (!clocksPayload) return
 
     setSubmitting(true)
+    const cleanedOptions: Record<string, ParticipantOption> = {}
+    for (const cid of participants) {
+      const opt = participantOptions[cid]
+      if (!opt) continue
+      if (opt.persona_id || opt.hidden_presence) {
+        cleanedOptions[cid] = {
+          persona_id: opt.persona_id ?? null,
+          hidden_presence: opt.hidden_presence,
+          aware_character_ids: opt.hidden_presence
+            ? opt.aware_character_ids.filter(
+                (aid) => aid !== cid && participants.includes(aid),
+              )
+            : [],
+        }
+      }
+    }
     try {
       const scene = await api.createScene({
         mode,
         location: location.trim(),
         participants,
+        participant_options: cleanedOptions,
         initial_conflict: conflict.trim(),
         override_rules:
           mode === 'DUNGEON' ? rules.trim() || null : null,
@@ -549,6 +571,116 @@ export function CreateSceneDialog() {
                 ? `余韵小剧场允许 1~${participantLimit} 人开演。`
                 : `至少 ${requiredParticipants} 人、最多 ${participantLimit} 人；勾选参与角色后可使用下方 AI 企划本场。`}
             </p>
+            {participants.length > 0 ? (
+              <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+                <p className="text-[10px] font-medium text-muted-foreground/75">
+                  出场面具与隐匿存在（M18 可选）
+                </p>
+                {participants.map((cid) => {
+                  const char = characters.find((c) => c.id === cid)
+                  if (!char) return null
+                  const personas = char.personas ?? []
+                  const opt = participantOptions[cid] ?? {
+                    persona_id: null,
+                    hidden_presence: false,
+                    aware_character_ids: [],
+                  }
+                  return (
+                    <div
+                      key={cid}
+                      className="space-y-1 rounded-sm border border-border/50 px-2 py-1.5 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-foreground/85">
+                          {char.immutable_core.name}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {personas.length > 1 ? (
+                            <select
+                              value={opt.persona_id ?? ''}
+                              onChange={(e) =>
+                                setParticipantOptions((prev) => ({
+                                  ...prev,
+                                  [cid]: {
+                                    ...opt,
+                                    persona_id: e.target.value || null,
+                                  },
+                                }))
+                              }
+                              className="h-6 rounded-sm border border-input bg-ink-800 px-1.5 text-[10px]"
+                            >
+                              <option value="">默认真身</option>
+                              {personas.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.display_name}
+                                  {p.is_true_identity ? '（真身）' : '（化名）'}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
+                          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <input
+                              type="checkbox"
+                              checked={opt.hidden_presence}
+                              onChange={(e) =>
+                                setParticipantOptions((prev) => ({
+                                  ...prev,
+                                  [cid]: {
+                                    ...opt,
+                                    hidden_presence: e.target.checked,
+                                  },
+                                }))
+                              }
+                            />
+                            隐匿在场
+                          </label>
+                        </div>
+                      </div>
+                      {opt.hidden_presence && participants.length > 1 ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] text-muted-foreground/80">
+                          <span>知情者：</span>
+                          {participants
+                            .filter((otherId) => otherId !== cid)
+                            .map((otherId) => {
+                              const otherName =
+                                characters.find((c) => c.id === otherId)
+                                  ?.immutable_core.name ?? otherId
+                              const checked =
+                                opt.aware_character_ids.includes(otherId)
+                              return (
+                                <label
+                                  key={otherId}
+                                  className="flex items-center gap-1"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const nextAware = e.target.checked
+                                        ? [...opt.aware_character_ids, otherId]
+                                        : opt.aware_character_ids.filter(
+                                            (id) => id !== otherId,
+                                          )
+                                      setParticipantOptions((prev) => ({
+                                        ...prev,
+                                        [cid]: {
+                                          ...opt,
+                                          aware_character_ids: nextAware,
+                                        },
+                                      }))
+                                    }}
+                                  />
+                                  {otherName}
+                                </label>
+                              )
+                            })}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
           </div>
 
           <div className="space-y-1.5 rounded-sm border border-border/70 bg-white/[0.02] p-3">

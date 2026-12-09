@@ -18,6 +18,18 @@ CHAPTER_ID_RE = re.compile(r"^chapter_[A-Za-z0-9_]+$")
 POV_ID_RE = re.compile(r"^(omniscient|char_[A-Za-z0-9_]+)$")
 LORE_ID_RE = re.compile(r"^lore_[a-z0-9_]{1,64}$")
 PRESET_ID_RE = re.compile(r"^preset_[A-Za-z0-9_]+$")
+LOCATION_ID_RE = re.compile(r"^loc_[a-z0-9_]+$")
+FACTION_ID_RE = re.compile(r"^fac_[a-z0-9_]+$")
+ITEM_ID_RE = re.compile(r"^item_[a-z0-9_]+$")
+REALM_ID_RE = re.compile(r"^realm_[a-z0-9_]+$")
+FACT_ID_RE = re.compile(r"^fact_[A-Za-z0-9_]+$")
+PERSONA_ID_RE = re.compile(r"^psn_[A-Za-z0-9_]+$")
+EVENT_ID_RE = re.compile(r"^evt_[A-Za-z0-9_]+$")
+SUMMARY_ID_RE = re.compile(r"^sum_[A-Za-z0-9_]+$")
+ARC_ID_RE = re.compile(r"^arc_[A-Za-z0-9_]+$")
+ENTITY_ID_RE = re.compile(
+    r"^(char|loc|fac|item|fact|realm|scene)_[A-Za-z0-9_]+$"
+)
 TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # 注意：Pydantic 使用 Rust regex，不支持 look-around；服务层额外拒绝 `..`。
 BRANCH_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,254}$")
@@ -66,6 +78,46 @@ LoreId = Annotated[
 PresetId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, pattern=PRESET_ID_RE.pattern),
+]
+LocationId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=LOCATION_ID_RE.pattern),
+]
+FactionId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=FACTION_ID_RE.pattern),
+]
+ItemId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=ITEM_ID_RE.pattern),
+]
+RealmId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=REALM_ID_RE.pattern),
+]
+FactId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=FACT_ID_RE.pattern),
+]
+PersonaId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=PERSONA_ID_RE.pattern),
+]
+EventId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=EVENT_ID_RE.pattern),
+]
+SummaryId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=SUMMARY_ID_RE.pattern),
+]
+ArcId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=ARC_ID_RE.pattern),
+]
+EntityId = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=ENTITY_ID_RE.pattern),
 ]
 TemplateId = Annotated[
     str,

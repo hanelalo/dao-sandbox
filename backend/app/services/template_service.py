@@ -21,10 +21,17 @@ from app.config import (
     Settings,
     get_settings,
 )
+from app.core.avatar_utils import (
+    AVATAR_FILE_RE,
+    validate_avatar_filename_and_bytes,
+)
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.state_manager import StateManager
 from app.schemas.chapter import ChapterIndex
 from app.schemas.character import Character
+from app.schemas.entities import Faction, Item, Location, PowerSystem
+from app.schemas.events import EventChunk, SummaryNode
+from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
 from app.schemas.preset import ScenePresetLibrary
@@ -61,6 +68,7 @@ _ZIP_READ_CHUNK = 64 * 1024
 _TEMPLATE_SINGLE_FILES = {
     "template.json",
     "world.json",
+    "power_system.json",
     "lorebook.json",
     "timeline.json",
     "scene_presets.json",
@@ -171,15 +179,31 @@ class TemplateService:
             ),
         }
         for path, payload in story.items():
-            if path.startswith("characters/"):
+            if (
+                path.startswith("characters/")
+                or path.startswith("assets/avatars/")
+                or path.startswith("locations/")
+                or path.startswith("factions/")
+                or path.startswith("items/")
+                or path == "power_system.json"
+            ):
                 files[path] = payload
+            elif path.startswith("facts/"):
+                fact = Fact.model_validate_json(payload)
+                if request.include_history or fact.scope_scene_id is None:
+                    files[path] = payload
         if request.include_history:
             files["timeline.json"] = story.get(
                 "timeline.json",
                 _json_bytes(Timeline().model_dump(mode="json")),
             )
             for path, payload in story.items():
-                if path.startswith("scenes/") or path.startswith("chapters/"):
+                if (
+                    path.startswith("scenes/")
+                    or path.startswith("chapters/")
+                    or path.startswith("events/")
+                    or path.startswith("summaries/")
+                ):
                     files[path] = payload
         return files
 
@@ -291,7 +315,7 @@ class TemplateService:
             mode = (info.external_attr >> 16) & 0o170000
             if mode == stat.S_IFLNK:
                 raise TemplateError(f"zip 不允许符号链接：{name}")
-            if pure.suffix not in {".json", ".md"}:
+            if pure.suffix not in {".json", ".md", ".png", ".jpg", ".webp"}:
                 raise TemplateError(f"zip 包含不允许的文件类型：{name}")
             if info.file_size < 0 or info.compress_size < 0:
                 raise TemplateError(f"zip 条目大小非法：{name}")
@@ -447,13 +471,32 @@ class TemplateService:
             character = Character.model_validate_json(payload)
             targets[f"characters/{character.id}.json"] = payload
         for path, payload in files.items():
-            if path.startswith("scenes/") or path.startswith("chapters/"):
+            if (
+                path.startswith("scenes/")
+                or path.startswith("chapters/")
+                or path.startswith("assets/avatars/")
+                or path.startswith("locations/")
+                or path.startswith("factions/")
+                or path.startswith("items/")
+                or path.startswith("facts/")
+                or path == "power_system.json"
+            ):
                 targets[path] = payload
         self._state.replace_story_tree(
             targets,
             delete_missing=True,
             reason=f"activate:{template_id}",
         )
+        if parse_version(manifest.schema_version) < parse_version(SCHEMA_VERSION):
+            # 老版本模板激活后自动迁移实体底座（power_system / locations / factions）
+            old_manifest = data_manifest.model_copy(
+                update={"schema_version": manifest.schema_version}
+            )
+            self._state._atomic_write_json(
+                self._state.manifest_path,
+                old_manifest.model_dump(mode="json"),
+            )
+            self._state.ensure_manifest()
         self._history.commit(
             "activate",
             summary=f"activate template {template_id}",
@@ -622,12 +665,50 @@ class TemplateService:
             try:
                 if relative == "world.json":
                     world = World.model_validate_json(payload)
+                elif relative == "power_system.json":
+                    PowerSystem.model_validate_json(payload)
                 elif relative == "lorebook.json":
                     Lorebook.model_validate_json(payload)
                 elif relative == "timeline.json":
                     Timeline.model_validate_json(payload)
                 elif relative == "scene_presets.json":
                     presets = ScenePresetLibrary.model_validate_json(payload)
+                elif relative.startswith("locations/"):
+                    loc = Location.model_validate_json(payload)
+                    if loc.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"地点 ID 与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("factions/"):
+                    fac = Faction.model_validate_json(payload)
+                    if fac.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"势力 ID 与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("items/"):
+                    item = Item.model_validate_json(payload)
+                    if item.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"物品 ID 与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("facts/"):
+                    fact = Fact.model_validate_json(payload)
+                    if fact.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"事实 ID 与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("events/"):
+                    chunk = EventChunk.model_validate_json(payload)
+                    if f"chunk_{chunk.chunk_index:06d}" != Path(relative).stem:
+                        raise TemplateError(
+                            f"事件分块索引与文件名不一致：{relative}"
+                        )
+                elif relative.startswith("summaries/"):
+                    summary = SummaryNode.model_validate_json(payload)
+                    if summary.id != Path(relative).stem:
+                        raise TemplateError(
+                            f"摘要 ID 与文件名不一致：{relative}"
+                        )
                 elif relative.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(relative).stem:
@@ -644,7 +725,12 @@ class TemplateService:
                     ChapterIndex.model_validate_json(payload)
                 elif relative.startswith("chapters/"):
                     payload.decode("utf-8")
-            except ValidationError as exc:
+                elif relative.startswith("assets/avatars/"):
+                    validate_avatar_filename_and_bytes(
+                        Path(relative).name,
+                        payload,
+                    )
+            except (ValidationError, ValueError) as exc:
                 raise TemplateError(
                     f"模板文件 {relative} 校验失败：{exc}"
                 ) from exc
@@ -684,6 +770,13 @@ def _template_relative_allowed(relative: str) -> bool:
     if relative in _TEMPLATE_SINGLE_FILES:
         return True
     pure = PurePosixPath(relative)
+    if (
+        len(pure.parts) == 3
+        and pure.parts[0] == "assets"
+        and pure.parts[1] == "avatars"
+        and AVATAR_FILE_RE.fullmatch(pure.parts[2])
+    ):
+        return True
     if len(pure.parts) != 2:
         return False
     directory, name = pure.parts
@@ -691,6 +784,18 @@ def _template_relative_allowed(relative: str) -> bool:
         return name.startswith("char_") and name.endswith(".json")
     if directory == "scenes":
         return name.startswith("scene_") and name.endswith(".json")
+    if directory == "locations":
+        return name.startswith("loc_") and name.endswith(".json")
+    if directory == "factions":
+        return name.startswith("fac_") and name.endswith(".json")
+    if directory == "items":
+        return name.startswith("item_") and name.endswith(".json")
+    if directory == "facts":
+        return name.startswith("fact_") and name.endswith(".json")
+    if directory == "events":
+        return name.startswith("chunk_") and name.endswith(".json")
+    if directory == "summaries":
+        return name.startswith("sum_") and name.endswith(".json")
     if directory == "chapters":
         return name == "index.json" or name.endswith(".md")
     return False

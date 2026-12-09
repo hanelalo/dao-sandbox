@@ -7,6 +7,8 @@ import type {
 
 interface StreamOptions {
   forcedActorId: string | null
+  useFateDice?: boolean
+  fateDiceSeed?: number | null
   signal?: AbortSignal
   onEvent: (event: StageStreamEvent) => void
 }
@@ -14,6 +16,8 @@ interface StreamOptions {
 interface RegenerateStreamOptions {
   forcedActorId?: string | null
   directorNote?: string | null
+  useFateDice?: boolean | null
+  fateDiceSeed?: number | null
   signal?: AbortSignal
   onEvent: (event: StageStreamEvent) => void
 }
@@ -117,11 +121,21 @@ async function consumeStageStream(
  */
 export async function streamNextTurn(
   sceneId: string,
-  { forcedActorId, signal, onEvent }: StreamOptions,
+  {
+    forcedActorId,
+    useFateDice = false,
+    fateDiceSeed = null,
+    signal,
+    onEvent,
+  }: StreamOptions,
 ): Promise<void> {
+  const payload: Record<string, unknown> = {}
+  if (forcedActorId) payload.forced_actor_id = forcedActorId
+  if (useFateDice) payload.use_fate_dice = true
+  if (fateDiceSeed != null) payload.fate_dice_seed = fateDiceSeed
   await consumeStageStream(
     `${API_BASE}/api/scenes/${encodeURIComponent(sceneId)}/next_turn`,
-    forcedActorId ? { forced_actor_id: forcedActorId } : {},
+    payload,
     signal,
     onEvent,
   )
@@ -132,13 +146,22 @@ export async function streamNextTurn(
  */
 export async function streamRegenerateTurn(
   sceneId: string,
-  { forcedActorId, directorNote, signal, onEvent }: RegenerateStreamOptions,
+  {
+    forcedActorId,
+    directorNote,
+    useFateDice,
+    fateDiceSeed,
+    signal,
+    onEvent,
+  }: RegenerateStreamOptions,
 ): Promise<void> {
   const payload: Record<string, unknown> = {}
   if (forcedActorId) payload.forced_actor_id = forcedActorId
   if (directorNote && directorNote.trim()) {
     payload.director_note = directorNote.trim()
   }
+  if (useFateDice != null) payload.use_fate_dice = useFateDice
+  if (fateDiceSeed != null) payload.fate_dice_seed = fateDiceSeed
   await consumeStageStream(
     `${API_BASE}/api/scenes/${encodeURIComponent(sceneId)}/regenerate_turn`,
     payload,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
@@ -20,6 +21,8 @@ from app.schemas.agent_io import (
 )
 from app.schemas.api import SettlePayload
 from app.schemas.character import Character, CognitiveCard, Relationship
+from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, WorldEvent
+from app.schemas.knowledge import FactRevealProposal
 from app.schemas.scene import Scene
 from app.schemas.world import World
 from app.services.errors import InvalidOperationError
@@ -31,8 +34,13 @@ from app.services.guards import (
     validate_relationship_updates,
 )
 from app.services.history_service import HistoryService
+from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
+from app.services.memory_service import MemoryService
 from app.services.scene_locks import SceneLocks
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
 
 
 class SettleService:
@@ -46,6 +54,9 @@ class SettleService:
         usage: UsageTracker | None = None,
         history: HistoryService | None = None,
         lore: LoreService | None = None,
+        repo: WorldRepository | None = None,
+        knowledge: KnowledgeService | None = None,
+        memory: MemoryService | None = None,
     ) -> None:
         self._state = state
         self._context = context
@@ -53,7 +64,23 @@ class SettleService:
         self._locks = locks
         self._usage = usage
         self._history = history
-        self._lore = lore or LoreService(state=state, context=context)
+        self._repo = repo
+        self._knowledge = knowledge or KnowledgeService(
+            state=state, repo=repo, context=context
+        )
+        self._lore = lore or LoreService(
+            state=state,
+            context=context,
+            repo=repo,
+            knowledge=self._knowledge,
+        )
+        self._memory = memory or MemoryService(
+            state=state,
+            repo=repo,
+            knowledge=self._knowledge,
+            context=context,
+            gateway=gateway,
+        )
 
     async def settle(
         self,
@@ -79,10 +106,6 @@ class SettleService:
                     )
                     for character_id in scene.participants
                 }
-                known_names = {
-                    character.id: character.immutable_core.name
-                    for character in self._state.list_characters()
-                }
                 forced_evolution = validate_evolution_targets(
                     scene,
                     characters,
@@ -100,7 +123,9 @@ class SettleService:
                             world,
                             scene,
                             characters[character_id],
-                            known_names,
+                            self._knowledge.names_for(
+                                characters[character_id], scene
+                            ),
                         )
                         for character_id in alive_ids
                     ]
@@ -140,17 +165,48 @@ class SettleService:
                     alive_ids,
                     reflections,
                 )
-                aftermath = await self._aftermath(world, scene, characters)
+                (
+                    aftermath,
+                    fact_reveal_proposals,
+                    scene_beats,
+                ) = await self._aftermath(world, scene, characters)
                 self._validate_aftermath(world, scene, aftermath)
 
                 updated_characters = {
                     character_id: character.model_copy(deep=True)
                     for character_id, character in characters.items()
                 }
+                scene_summary_event, beat_events = self._build_scene_events(
+                    world,
+                    scene,
+                    updated_characters,
+                    aftermath,
+                    scene_beats,
+                )
                 self._apply_reflections(
                     updated_characters,
                     alive_ids,
                     reflections,
+                    summary_event_id=scene_summary_event.id,
+                )
+                summary_results = await asyncio.gather(
+                    *[
+                        self._memory.maybe_summarize_character(
+                            world,
+                            updated_characters[character_id],
+                            scene=scene,
+                        )
+                        for character_id in alive_ids
+                    ]
+                )
+                new_summaries = [
+                    pair[0] for pair in summary_results if pair is not None
+                ]
+                summary_events = [
+                    pair[1] for pair in summary_results if pair is not None
+                ]
+                event_chunks = self._memory.prepare_append_events(
+                    [scene_summary_event, *beat_events, *summary_events]
                 )
 
                 # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
@@ -160,13 +216,16 @@ class SettleService:
                 scene.override_rules = None
                 scene.turn_snapshots = []
                 scene.aftermath = aftermath
-                # 角色复盘与场景状态必须一起生效，避免“记忆已写、场景仍 ACTIVE”。
+                # 角色复盘、事件库与场景状态必须一起生效，避免半提交。
                 self._state.commit(
                     StateWrites(
                         characters=list(updated_characters.values()),
                         scene=scene,
+                        event_chunks=event_chunks,
+                        summaries=new_summaries,
                     )
                 )
+                self._memory.invalidate_scene_cache(scene_id)
                 if self._history is not None:
                     self._history.commit(
                         "settle",
@@ -184,6 +243,7 @@ class SettleService:
                     aftermath=aftermath,
                     evolution_proposals=evolution_proposals,
                     progression_proposals=progression_proposals,
+                    fact_reveal_proposals=fact_reveal_proposals,
                     usage=(
                         self._usage.summary_for(handle)
                         if self._usage is not None and handle is not None
@@ -264,6 +324,8 @@ class SettleService:
             known_names=known_names,
             lore_entries=lore_entries,
         )
+        spec = self._knowledge.security_spec_for(character, scene=scene)
+        public_facts = self._knowledge.public_fact_phrases()
         allowed = [
             *self._context.revealed_opportunity_phrases(
                 scene,
@@ -275,11 +337,20 @@ class SettleService:
                 character_id=character.id,
             ),
             *character.revealed_phrases,
+            *spec.allowed_phrases,
+            *public_facts,
         ]
         known = self._context.character_known_phrases(character)
-        forbidden = self._context.other_private_thoughts(
-            scene,
-            exclude_character_id=character.id,
+        forbidden = list(
+            dict.fromkeys(
+                [
+                    *self._context.other_private_thoughts(
+                        scene,
+                        exclude_character_id=character.id,
+                    ),
+                    *spec.forbidden_private_thoughts,
+                ]
+            )
         )
         location = f"{character.immutable_core.name} 的复盘"
         self._context.assert_agent_output_safe(
@@ -289,6 +360,14 @@ class SettleService:
             allowed_phrases=allowed,
             forbidden_private_thoughts=forbidden,
             known_phrases=known,
+            location=f"{location} Prompt",
+        )
+        self._knowledge.assert_observer_text_safe(
+            prompt,
+            character,
+            scene=scene,
+            allowed_phrases=allowed,
+            forbidden_private_thoughts=forbidden,
             location=f"{location} Prompt",
         )
         output = await self._gateway.complete_structured(
@@ -314,6 +393,14 @@ class SettleService:
                 known_phrases=known,
                 location=f"{location}输出 {label}",
             )
+            self._knowledge.assert_observer_text_safe(
+                text,
+                character,
+                scene=scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"{location}输出 {label}",
+            )
         for other_id, update in output.relationship_updates.items():
             self._context.assert_agent_output_safe(
                 update.impression,
@@ -322,6 +409,14 @@ class SettleService:
                 allowed_phrases=allowed,
                 forbidden_private_thoughts=forbidden,
                 known_phrases=known,
+                location=f"{location}输出印象 {other_id}",
+            )
+            self._knowledge.assert_observer_text_safe(
+                update.impression,
+                character,
+                scene=scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
                 location=f"{location}输出印象 {other_id}",
             )
         return output
@@ -344,6 +439,8 @@ class SettleService:
             visible_log=self._context.format_visible_history(character, scene),
             lore_entries=lore_entries,
         )
+        spec = self._knowledge.security_spec_for(character, scene=scene)
+        public_facts = self._knowledge.public_fact_phrases()
         allowed = [
             *self._context.revealed_opportunity_phrases(
                 scene,
@@ -355,11 +452,20 @@ class SettleService:
                 character_id=character.id,
             ),
             *character.revealed_phrases,
+            *spec.allowed_phrases,
+            *public_facts,
         ]
         known = self._context.character_known_phrases(character)
-        forbidden = self._context.other_private_thoughts(
-            scene,
-            exclude_character_id=character.id,
+        forbidden = list(
+            dict.fromkeys(
+                [
+                    *self._context.other_private_thoughts(
+                        scene,
+                        exclude_character_id=character.id,
+                    ),
+                    *spec.forbidden_private_thoughts,
+                ]
+            )
         )
         location = f"{character.immutable_core.name} 的蜕变"
         self._context.assert_agent_output_safe(
@@ -369,6 +475,14 @@ class SettleService:
             allowed_phrases=allowed,
             forbidden_private_thoughts=forbidden,
             known_phrases=known,
+            location=f"{location} Prompt",
+        )
+        self._knowledge.assert_observer_text_safe(
+            prompt,
+            character,
+            scene=scene,
+            allowed_phrases=allowed,
+            forbidden_private_thoughts=forbidden,
             location=f"{location} Prompt",
         )
         output = await self._gateway.complete_structured(
@@ -402,6 +516,14 @@ class SettleService:
                 known_phrases=known,
                 location=f"{location}输出 {label}",
             )
+            self._knowledge.assert_observer_text_safe(
+                text,
+                character,
+                scene=scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"{location}输出 {label}",
+            )
         return output
 
     async def _aftermath(
@@ -409,7 +531,7 @@ class SettleService:
         world: World,
         scene: Scene,
         characters: Mapping[str, Character],
-    ) -> AftermathOutput:
+    ) -> tuple[AftermathOutput, list[FactRevealProposal], list[str]]:
         summary_lore = self._lore.select_for_aftermath_summary(world, scene)
         summary_prompt = self._context.render(
             "aftermath_summary.j2",
@@ -457,21 +579,33 @@ class SettleService:
             extra_secret_phrases=hidden_truth,
             location="余波综述 Prompt",
         )
+        rumor_allowed = [
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                broadcast_only=True,
+                include_details=True,
+            ),
+            *self._context.revealed_event_phrases(
+                scene,
+                broadcast_only=True,
+            ),
+            *self._knowledge.public_fact_phrases(),
+        ]
         self._context.assert_text_safe(
             rumors_prompt,
             world,
             scene,
-            allowed_phrases=[
-                *self._context.revealed_opportunity_phrases(
-                    scene,
-                    broadcast_only=True,
-                    include_details=True,
-                ),
-                *self._context.revealed_event_phrases(
-                    scene,
-                    broadcast_only=True,
-                ),
-            ],
+            allowed_phrases=rumor_allowed,
+            forbidden_private_thoughts=self._context.other_private_thoughts(
+                scene
+            ),
+            location="余波传闻 Prompt",
+        )
+        self._knowledge.assert_observer_text_safe(
+            rumors_prompt,
+            None,
+            scene=scene,
+            allowed_phrases=rumor_allowed,
             forbidden_private_thoughts=self._context.other_private_thoughts(
                 scene
             ),
@@ -514,11 +648,35 @@ class SettleService:
                 continue
             existing_contents.add(proposal.content)
             new_rumors.append(proposal)
-        return AftermathOutput(
-            summary=summary.summary,
-            obsolete_rumor_ids=obsolete_ids,
-            new_rumors=new_rumors,
-            character_notes=summary.character_notes,
+
+        valid_fact_ids = (
+            {fact.id for fact in self._repo.list_facts()}
+            if self._repo is not None
+            else {fact.id for fact in self._state.list_facts()}
+        )
+        participant_set = set(scene.participants)
+        reveal_proposals = [
+            item.model_copy(
+                update={
+                    "character_ids": [
+                        cid
+                        for cid in item.character_ids
+                        if cid in participant_set
+                    ]
+                }
+            )
+            for item in summary.fact_reveal_proposals
+            if item.fact_id in valid_fact_ids
+        ]
+        return (
+            AftermathOutput(
+                summary=summary.summary,
+                obsolete_rumor_ids=obsolete_ids,
+                new_rumors=new_rumors,
+                character_notes=summary.character_notes,
+            ),
+            reveal_proposals,
+            list(summary.scene_beats[:5]),
         )
 
     def _validate_aftermath(
@@ -552,6 +710,7 @@ class SettleService:
                 scene,
                 broadcast_only=True,
             ),
+            *self._knowledge.public_fact_phrases(),
         ]
         forbidden = self._context.other_private_thoughts(scene)
         private_event_texts = self._context.private_event_texts(scene)
@@ -565,6 +724,14 @@ class SettleService:
                 forbidden_private_thoughts=forbidden,
                 location="余波公开传闻",
             )
+            self._knowledge.assert_observer_text_safe(
+                rumor,
+                None,
+                scene=scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location="余波公开传闻",
+            )
             for private_text in private_event_texts:
                 # 既拦截整段照抄，也拦截足够长的片段式引用（rumor 是私密正文子串）。
                 if private_text in rumor or (
@@ -573,7 +740,10 @@ class SettleService:
                     raise ContextIsolationError(
                         "余波公开传闻即将泄露私密事件"
                     )
-        summary_reveals = self._context.revealed_event_phrases(scene)
+        summary_reveals = [
+            *self._context.revealed_event_phrases(scene),
+            *self._knowledge.public_fact_phrases(),
+        ]
         hidden_truth = self._context.scene_hidden_truth_phrases(scene)
         self._context.assert_text_safe(
             aftermath.summary,
@@ -591,17 +761,131 @@ class SettleService:
                 location=f"余波角色备注 {note.character_id}",
             )
 
+    def _build_scene_events(
+        self,
+        world: World,
+        scene: Scene,
+        characters: Mapping[str, Character],
+        aftermath: AftermathOutput,
+        llm_beats: Sequence[str],
+    ) -> tuple[WorldEvent, list[WorldEvent]]:
+        tags: list[str] = [scene.scene_id, *scene.participants]
+        if scene.location_id is not None:
+            tags.append(scene.location_id)
+        for cid in scene.participants:
+            char = characters.get(cid)
+            if char is not None:
+                tags.extend(char.faction_ids)
+                tags.extend(char.item_ids)
+        if self._repo is not None:
+            fact_ids = [
+                fact.id for fact in self._repo.facts_for_scene(scene.scene_id)
+            ]
+        else:
+            fact_ids = []
+        tags.extend(fact_ids)
+
+        has_hidden = any(
+            opt.hidden_presence for opt in scene.participant_options.values()
+        )
+        summary_visible_to = list(scene.participants) if has_hidden else None
+
+        summary_event = WorldEvent(
+            id=self._memory.new_event_id("evt_sc"),
+            day=world.clock.current_day,
+            kind="scene_summary",
+            summary=aftermath.summary,
+            location_id=scene.location_id,
+            participant_ids=list(scene.participants),
+            entity_tags=tags,
+            importance=4,
+            visible_to=summary_visible_to,
+            fact_ids=fact_ids,
+            source_scene_id=scene.scene_id,
+        )
+
+        # 关键节拍优先使用结算综述产出的 scene_beats（至多 5 条）；
+        # 缺省时确定性抽取安全事件。
+        beat_texts: list[str] = []
+        hidden_truth = self._context.scene_hidden_truth_phrases(scene)
+        summary_reveals = [
+            *self._context.revealed_event_phrases(scene),
+            *self._knowledge.public_fact_phrases(),
+        ]
+        for raw_beat in llm_beats[:5]:
+            cleaned = raw_beat.strip()
+            if not cleaned:
+                continue
+            self._context.assert_text_safe(
+                cleaned,
+                world,
+                allowed_phrases=summary_reveals,
+                extra_secret_phrases=hidden_truth,
+                location="场景关键节拍",
+            )
+            beat_texts.append(cleaned)
+
+        if not beat_texts:
+            candidates = [
+                evt
+                for evt in scene.events
+                if evt.triggered_opportunity_id is not None
+                or evt.type == "DIVINE_INJECT"
+            ]
+            if not candidates:
+                candidates = list(scene.events[-5:])
+            for evt in candidates[:5]:
+                prefix = (
+                    f"{evt.actor_name}：" if evt.actor_name else ""
+                )
+                beat_texts.append(f"{prefix}{evt.referee_result}")
+
+        beat_events = [
+            WorldEvent(
+                id=self._memory.new_event_id("evt_beat"),
+                day=world.clock.current_day,
+                kind="scene_beat",
+                summary=text,
+                location_id=scene.location_id,
+                participant_ids=list(scene.participants),
+                entity_tags=tags,
+                importance=3,
+                visible_to=summary_visible_to,
+                fact_ids=fact_ids,
+                source_scene_id=scene.scene_id,
+            )
+            for text in beat_texts[:5]
+        ]
+        return summary_event, beat_events
+
     @staticmethod
     def _apply_reflections(
         characters: dict[str, Character],
         alive_ids: Sequence[str],
         reflections: Sequence[ReflectionOutput],
+        *,
+        summary_event_id: str | None = None,
     ) -> None:
         for character_id, reflection in zip(
             alive_ids, reflections, strict=True
         ):
             character = characters[character_id]
+            note_text = reflection.effective_memory_note()
             character.private_memory.append(reflection.memory_summary)
+            if summary_event_id is not None:
+                pinned_count = sum(1 for m in character.memories if m.pinned)
+                auto_pin = (
+                    reflection.importance >= 5
+                    and pinned_count < MAX_PINNED_MEMORIES
+                )
+                character.memories.append(
+                    MemoryRef(
+                        event_id=summary_event_id,
+                        note=note_text,
+                        importance=reflection.importance,
+                        pinned=auto_pin,
+                    )
+                )
             character.cognitive_card = CognitiveCard(
                 subjective_worldview=reflection.updated_worldview,
                 current_goal=reflection.updated_goal,

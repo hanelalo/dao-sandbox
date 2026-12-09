@@ -11,12 +11,16 @@ from app.schemas.common import (
     CHARACTER_ID_RE,
     CharacterId,
     ClockId,
+    ItemId,
+    LocationId,
     NonEmptyStr,
     OpportunityId,
+    RealmId,
     RumorId,
     StrictModel,
     TrimmedStr,
 )
+from app.schemas.knowledge import FactRevealProposal
 from app.schemas.world import RumorProposal
 
 
@@ -55,19 +59,58 @@ class CharacterStateUpdate(StrictModel):
         return self
 
 
+class ItemTransferDiff(StrictModel):
+    """裁判声明的关键物品易主请求（由规则护栏路由到提案队列）。"""
+
+    item_id: ItemId
+    from_character_id: CharacterId | None = None
+    to_character_id: CharacterId | None = None
+    to_location_id: LocationId | None = None
+    reason: TrimmedStr = ""
+
+
+class LocationMoveDiff(StrictModel):
+    """裁判声明的角色地点移动（需目标地点存在且非死者）。"""
+
+    character_id: CharacterId
+    to_location_id: LocationId
+
+
+class RealmChangeDiff(StrictModel):
+    """裁判声明的境界或星级变化（跨阶须走提案，同阶受单场上限约束）。"""
+
+    character_id: CharacterId
+    new_realm_id: RealmId | None = None
+    stage_delta: int = Field(default=0, ge=-10, le=10)
+    reason: TrimmedStr = ""
+
+
+class DeathDiff(StrictModel):
+    """裁判声明的角色死亡（须由规则护栏转交作者审批）。"""
+
+    character_id: CharacterId
+    reason: TrimmedStr = ""
+
+
 class RefereeStateDiff(StrictModel):
     """裁判允许提交的客观状态变更；不存在字段一律拒绝。
 
     作用域严格区分：
     - `scene_local_state` / `ticking_clocks`：只改当前场景，随场景封存；
     - `character_updates`：只改在场角色的状态与随身物品；
-    - `new_public_rumors`：仅当发生轰动外界的大事时，才写入天下公告板。
+    - `new_public_rumors`：仅当发生轰动外界的大事时，才写入天下公告板；
+    - V1.7 M20 实体字段：`item_transfers` / `location_moves` / `realm_changes`
+      / `deaths`，提交前由 RulesService 执行硬校验与提案路由。
     """
 
     scene_local_state: dict[str, Any] = Field(default_factory=dict)
     ticking_clocks: dict[ClockId, int] = Field(default_factory=dict)
     character_updates: dict[str, CharacterStateUpdate] = Field(default_factory=dict)
     new_public_rumors: list[NonEmptyStr] = Field(default_factory=list)
+    item_transfers: list[ItemTransferDiff] = Field(default_factory=list)
+    location_moves: list[LocationMoveDiff] = Field(default_factory=list)
+    realm_changes: list[RealmChangeDiff] = Field(default_factory=list)
+    deaths: list[DeathDiff] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_state_diff(self) -> RefereeStateDiff:
@@ -99,10 +142,15 @@ class ReflectionOutput(StrictModel):
     """reflect：普通结算复盘结果（绝不包含 evolving_profile）。"""
 
     memory_summary: NonEmptyStr
+    memory_note: NonEmptyStr | None = None
+    importance: int = Field(default=3, ge=1, le=5)
     updated_worldview: NonEmptyStr
     updated_goal: NonEmptyStr
     relationship_updates: dict[str, RelationshipUpdate] = Field(default_factory=dict)
     bottleneck_unlocked: bool = False
+
+    def effective_memory_note(self) -> str:
+        return self.memory_note or self.memory_summary
 
     @model_validator(mode="after")
     def _validate_relationship_keys(self) -> ReflectionOutput:
@@ -167,7 +215,9 @@ class AftermathSummaryOutput(StrictModel):
     """aftermath：作者侧余波综述 + 角色代价备注（可见私密事件）。"""
 
     summary: NonEmptyStr
+    scene_beats: list[NonEmptyStr] = Field(default_factory=list, max_length=5)
     character_notes: list[AftermathCharacterNote] = Field(default_factory=list)
+    fact_reveal_proposals: list[FactRevealProposal] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_character_notes(self) -> AftermathSummaryOutput:
@@ -225,3 +275,21 @@ class WriterOutput(StrictModel):
 
     title: NonEmptyStr
     markdown: NonEmptyStr
+
+
+class StageSummaryOutput(StrictModel):
+    """memory_summarize：快模型压缩角色旧记忆生成的阶段摘要。"""
+
+    summary: NonEmptyStr
+
+
+class HistoryFoldOutput(StrictModel):
+    """fold_history：快模型折叠单场早期轮次为本场前情摘要。"""
+
+    folded_summary: NonEmptyStr
+
+
+class WorldRulesSummaryOutput(StrictModel):
+    """world_rules_summary：快模型提炼世界常识的可知摘要草案。"""
+
+    character_rules_summary: NonEmptyStr

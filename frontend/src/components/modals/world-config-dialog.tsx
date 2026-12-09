@@ -1,16 +1,27 @@
 import {
+  AlertTriangle,
   Clock3,
+  Gem,
   Landmark,
   Loader2,
+  MapPin,
   Plus,
   RotateCcw,
   Save,
   ScrollText,
   Sparkles,
+  Swords,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  FactionsEntityTab,
+  FactsTab,
+  ItemsTab,
+  LocationsTab,
+  PowerSystemTab,
+} from '@/components/modals/world-entities-tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -85,11 +96,17 @@ export function WorldConfigDialog() {
   const setWorld = useSandboxStore((state) => state.setWorld)
   const hydrate = useSandboxStore((state) => state.hydrate)
   const scenes = useSandboxStore((state) => state.scenes)
+  const migrationNotes = useSandboxStore((state) => state.migrationNotes)
+  const dismissMigrationNotes = useSandboxStore(
+    (state) => state.dismissMigrationNotes,
+  )
 
   const [title, setTitle] = useState('')
   const [tone, setTone] = useState('')
   const [theme, setTheme] = useState('')
   const [worldRules, setWorldRules] = useState('')
+  const [characterRulesSummary, setCharacterRulesSummary] = useState('')
+  const [draftingRulesSummary, setDraftingRulesSummary] = useState(false)
   const [currentDay, setCurrentDay] = useState('1')
   const [timeDesc, setTimeDesc] = useState('')
   const [factions, setFactions] = useState<PairDraft[]>([])
@@ -114,6 +131,7 @@ export function WorldConfigDialog() {
     setTone(world.meta.tone)
     setTheme(world.meta.theme)
     setWorldRules(world.world_rules)
+    setCharacterRulesSummary(world.character_rules_summary ?? '')
     setCurrentDay(String(world.clock.current_day))
     setTimeDesc(world.clock.time_desc)
     setFactions(
@@ -143,8 +161,22 @@ export function WorldConfigDialog() {
     setClearPresets(true)
     setSaving(false)
     setAssisting(false)
+    setDraftingRulesSummary(false)
     setResetting(false)
   }, [open])
+
+  const generateRulesSummaryDraft = async () => {
+    setDraftingRulesSummary(true)
+    try {
+      const result = await api.draftWorldRulesSummary()
+      setCharacterRulesSummary(result.character_rules_summary)
+      toast.success('已提炼角色可知世界常识摘要草案，审阅后点击保存即可生效')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '提炼常识摘要失败')
+    } finally {
+      setDraftingRulesSummary(false)
+    }
+  }
 
   const generateWorldDraft = async () => {
     const trimmed = premise.trim()
@@ -216,6 +248,7 @@ export function WorldConfigDialog() {
         theme: theme.trim(),
       },
       world_rules: worldRules.trim(),
+      character_rules_summary: characterRulesSummary.trim() || null,
       clock: {
         current_day: day,
         time_desc: timeDesc.trim(),
@@ -389,6 +422,21 @@ export function WorldConfigDialog() {
         ) : null}
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {migrationNotes.length > 0 ? (
+            <div className="mb-3 flex items-start justify-between gap-2 rounded-sm border border-gold/40 bg-gold/[0.07] px-3 py-2 text-[11px] text-gold">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <div>{migrationNotes.join('；')}</div>
+              </div>
+              <button
+                type="button"
+                onClick={dismissMigrationNotes}
+                className="shrink-0 text-[10px] underline"
+              >
+                已知晓
+              </button>
+            </div>
+          ) : null}
           <Tabs defaultValue="meta">
             <TabsList className="flex-wrap">
               <TabsTrigger value="meta">
@@ -404,6 +452,20 @@ export function WorldConfigDialog() {
                 势力格局
               </TabsTrigger>
               <TabsTrigger value="rumors">公开传闻</TabsTrigger>
+              <TabsTrigger value="power_system">
+                <Swords className="mr-1 size-3" />
+                境界体系
+              </TabsTrigger>
+              <TabsTrigger value="locations">
+                <MapPin className="mr-1 size-3" />
+                地点树
+              </TabsTrigger>
+              <TabsTrigger value="factions_entity">势力实体</TabsTrigger>
+              <TabsTrigger value="items">
+                <Gem className="mr-1 size-3" />
+                关键物品
+              </TabsTrigger>
+              <TabsTrigger value="facts">事实账本</TabsTrigger>
             </TabsList>
 
             <TabsContent value="meta" className="space-y-4">
@@ -449,6 +511,41 @@ export function WorldConfigDialog() {
                 <p className="text-[9px] leading-relaxed text-muted-foreground/45">
                   贯穿全作的慢变量，交给裁判作为物理与规则裁决依据；
                   本场隐藏真相不写在这里。
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="character-rules-summary">
+                    角色可知世界常识摘要
+                  </Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void generateRulesSummaryDraft()}
+                    disabled={draftingRulesSummary || saving || resetting}
+                    className="h-7 px-2 text-[10.5px]"
+                  >
+                    {draftingRulesSummary ? (
+                      <Loader2 className="mr-1 size-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="mr-1 size-3" />
+                    )}
+                    AI 提炼常识
+                  </Button>
+                </div>
+                <Textarea
+                  id="character-rules-summary"
+                  value={characterRulesSummary}
+                  onChange={(event) =>
+                    setCharacterRulesSummary(event.target.value)
+                  }
+                  className="min-h-[90px] text-[12px]"
+                  placeholder="提炼给所有角色的常识（如修炼境界划分、通用禁忌等；严禁写入任何秘密）"
+                />
+                <p className="text-[9px] leading-relaxed text-muted-foreground/45">
+                  会注入角色 System Prompt，确保角色掌握基本世界观常识，同时经过观察者信息隔离安检。
                 </p>
               </div>
             </TabsContent>
@@ -512,6 +609,12 @@ export function WorldConfigDialog() {
                 合法揭示请走 inject.reveal_phrases。逐条管理请用左侧「市井传闻」面板。
               </p>
             </TabsContent>
+
+            <PowerSystemTab />
+            <LocationsTab />
+            <FactionsEntityTab />
+            <ItemsTab />
+            <FactsTab />
           </Tabs>
         </div>
 

@@ -15,7 +15,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import ValidationError
 
@@ -25,20 +25,33 @@ from app.config import (
     SCHEMA_VERSION,
     get_settings,
 )
+from app.core.avatar_utils import (
+    AVATAR_FILE_RE,
+    detect_avatar_format,
+    validate_avatar_filename_and_bytes,
+)
 from app.schemas.chapter import (
     ChapterIndex,
     ChapterMeta,
     count_chapter_words,
     extract_chapter_title,
 )
-from app.schemas.character import Character
+from app.schemas.character import Character, CharacterVisual
 from app.schemas.common import (
     CHAPTER_ID_RE,
     CHARACTER_ID_RE,
+    FACT_ID_RE,
+    FACTION_ID_RE,
+    ITEM_ID_RE,
+    LOCATION_ID_RE,
     PROMPT_NAME_RE,
     SCENE_ID_RE,
+    SUMMARY_ID_RE,
     TEMPLATE_ID_RE,
 )
+from app.schemas.entities import Faction, Item, Location, PowerSystem
+from app.schemas.events import EventChunk, SummaryNode, WorldEvent
+from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest, parse_version
 from app.schemas.preset import ScenePresetLibrary
@@ -46,6 +59,9 @@ from app.schemas.scene import Scene
 from app.schemas.timeline import Timeline
 from app.schemas.usage import UsageLedger
 from app.schemas.world import World
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
 
 logger = logging.getLogger(__name__)
 
@@ -58,12 +74,26 @@ _STORY_SINGLE_FILES = frozenset(
     {
         "manifest.json",
         "world.json",
+        "power_system.json",
         "timeline.json",
         "lorebook.json",
         "scene_presets.json",
     }
 )
-_STORY_DIRS = frozenset({"characters", "scenes", "chapters"})
+_STORY_DIRS = frozenset(
+    {
+        "characters",
+        "scenes",
+        "chapters",
+        "locations",
+        "factions",
+        "items",
+        "facts",
+        "events",
+        "summaries",
+    }
+)
+_EVENT_CHUNK_RE = re.compile(r"^chunk_(\d{6})$")
 _PROMPT_HISTORY_DIR = ".history"
 _TEMPLATE_STAGING_PREFIX = ".staging_"
 _TEMPLATE_TRASH_PREFIX = ".trash_"
@@ -113,23 +143,38 @@ class StateWrites:
     """
 
     world: World | None = None
+    power_system: PowerSystem | None = None
     timeline: Timeline | None = None
     characters: Sequence[Character] = ()
     delete_character_ids: Sequence[str] = ()
+    locations: Sequence[Location] = ()
+    delete_location_ids: Sequence[str] = ()
+    factions: Sequence[Faction] = ()
+    delete_faction_ids: Sequence[str] = ()
+    items: Sequence[Item] = ()
+    delete_item_ids: Sequence[str] = ()
+    facts: Sequence[Fact] = ()
+    delete_fact_ids: Sequence[str] = ()
+    event_chunks: Sequence[EventChunk] = ()
+    summaries: Sequence[SummaryNode] = ()
+    delete_summary_ids: Sequence[str] = ()
     scene: Scene | None = None
+    scenes: Sequence[Scene] = ()
     scene_presets: ScenePresetLibrary | None = None
     chapter: tuple[str, str] | None = None
     chapter_index: ChapterIndex | None = None
     delete_chapter_ids: Sequence[str] = ()
+    binary_writes: Sequence[tuple[str, bytes]] = ()
     delete_relative_paths: Sequence[str] = ()
     allow_immutable_core_change: bool = False
+    skip_integrity_check: bool = False
 
 
 @dataclass(frozen=True)
 class _PendingWrite:
     path: Path
-    kind: Literal["json", "text"]
-    payload: Mapping[str, Any] | str
+    kind: Literal["json", "text", "bytes"]
+    payload: Mapping[str, Any] | str | bytes
 
 
 class StateManager:
@@ -144,6 +189,15 @@ class StateManager:
         self.characters_dir = self.data_dir / "characters"
         self.scenes_dir = self.data_dir / "scenes"
         self.chapters_dir = self.data_dir / "chapters"
+        self.locations_dir = self.data_dir / "locations"
+        self.factions_dir = self.data_dir / "factions"
+        self.items_dir = self.data_dir / "items"
+        self.facts_dir = self.data_dir / "facts"
+        self.events_dir = self.data_dir / "events"
+        self.summaries_dir = self.data_dir / "summaries"
+        self.cache_dir = self.data_dir / ".cache"
+        self.assets_dir = self.data_dir / "assets"
+        self.avatars_dir = self.assets_dir / "avatars"
         self.snapshots_dir = self.data_dir / "snapshots"
         self.prompts_dir = self.data_dir / "prompts"
         self.prompt_history_dir = self.prompts_dir / _PROMPT_HISTORY_DIR
@@ -155,12 +209,21 @@ class StateManager:
         self.transactions_dir = self.data_dir / ".transactions"
         # 读快照与写事务共用的短锁。它在同步落盘阶段持有，不跨越 LLM await。
         self._commit_lock = threading.RLock()
+        self._repository: WorldRepository | None = None
         self._recover_pending_transactions()
+
+    def attach_repository(self, repository: WorldRepository | None) -> None:
+        with self._commit_lock:
+            self._repository = repository
 
     # ------------------------------------------------------------------ 路径
     @property
     def world_path(self) -> Path:
         return self.data_dir / "world.json"
+
+    @property
+    def power_system_path(self) -> Path:
+        return self.data_dir / "power_system.json"
 
     @property
     def timeline_path(self) -> Path:
@@ -194,6 +257,31 @@ class StateManager:
         self._require_chapter_id(chapter_id)
         return self.chapters_dir / f"{chapter_id}.md"
 
+    def location_path(self, location_id: str) -> Path:
+        self._require_location_id(location_id)
+        return self.locations_dir / f"{location_id}.json"
+
+    def faction_path(self, faction_id: str) -> Path:
+        self._require_faction_id(faction_id)
+        return self.factions_dir / f"{faction_id}.json"
+
+    def item_path(self, item_id: str) -> Path:
+        self._require_item_id(item_id)
+        return self.items_dir / f"{item_id}.json"
+
+    def fact_path(self, fact_id: str) -> Path:
+        self._require_fact_id(fact_id)
+        return self.facts_dir / f"{fact_id}.json"
+
+    def event_chunk_path(self, chunk_index: int) -> Path:
+        if chunk_index < 1:
+            raise ValueError(f"非法事件分块索引：{chunk_index!r}")
+        return self.events_dir / f"chunk_{chunk_index:06d}.json"
+
+    def summary_path(self, summary_id: str) -> Path:
+        self._require_summary_id(summary_id)
+        return self.summaries_dir / f"{summary_id}.json"
+
     @property
     def chapter_index_path(self) -> Path:
         return self.chapters_dir / "index.json"
@@ -217,6 +305,137 @@ class StateManager:
         with self._commit_lock:
             self._atomic_write_json(self.world_path, world.model_dump(mode="json"))
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.update_world(world)
+
+    # -------------------------------------------------------------- V1.7 实体
+    def load_power_system(self) -> PowerSystem | None:
+        with self._commit_lock:
+            if not self.power_system_path.is_file():
+                return None
+            try:
+                return PowerSystem.model_validate(
+                    self._read_json(self.power_system_path)
+                )
+            except ValidationError as exc:
+                raise StateError(
+                    f"境界体系校验失败：{self.power_system_path}\n{exc}"
+                ) from exc
+
+    def save_power_system(self, power_system: PowerSystem) -> None:
+        with self._commit_lock:
+            self._atomic_write_json(
+                self.power_system_path,
+                power_system.model_dump(mode="json"),
+            )
+            self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.update_power_system(power_system)
+
+    def load_location(self, location_id: str) -> Location:
+        with self._commit_lock:
+            path = self.location_path(location_id)
+            if not path.exists():
+                raise FileNotFoundError(f"地点档案不存在：{path}")
+            return self._load_location_file(path)
+
+    def list_locations(self) -> list[Location]:
+        with self._commit_lock:
+            if not self.locations_dir.is_dir():
+                return []
+            return [
+                self._load_location_file(path)
+                for path in sorted(self.locations_dir.glob("loc_*.json"))
+            ]
+
+    def load_faction(self, faction_id: str) -> Faction:
+        with self._commit_lock:
+            path = self.faction_path(faction_id)
+            if not path.exists():
+                raise FileNotFoundError(f"势力档案不存在：{path}")
+            return self._load_faction_file(path)
+
+    def list_factions(self) -> list[Faction]:
+        with self._commit_lock:
+            if not self.factions_dir.is_dir():
+                return []
+            return [
+                self._load_faction_file(path)
+                for path in sorted(self.factions_dir.glob("fac_*.json"))
+            ]
+
+    def load_item(self, item_id: str) -> Item:
+        with self._commit_lock:
+            path = self.item_path(item_id)
+            if not path.exists():
+                raise FileNotFoundError(f"物品档案不存在：{path}")
+            return self._load_item_file(path)
+
+    def list_items(self) -> list[Item]:
+        with self._commit_lock:
+            if not self.items_dir.is_dir():
+                return []
+            return [
+                self._load_item_file(path)
+                for path in sorted(self.items_dir.glob("item_*.json"))
+            ]
+
+    def load_fact(self, fact_id: str) -> Fact:
+        with self._commit_lock:
+            path = self.fact_path(fact_id)
+            if not path.exists():
+                raise FileNotFoundError(f"事实档案不存在：{path}")
+            return self._load_fact_file(path)
+
+    def list_facts(self) -> list[Fact]:
+        with self._commit_lock:
+            if not self.facts_dir.is_dir():
+                return []
+            return [
+                self._load_fact_file(path)
+                for path in sorted(self.facts_dir.glob("fact_*.json"))
+            ]
+
+    def load_event_chunk(self, chunk_index: int) -> EventChunk:
+        with self._commit_lock:
+            path = self.event_chunk_path(chunk_index)
+            if not path.exists():
+                raise FileNotFoundError(f"事件分块不存在：{path}")
+            return self._load_event_chunk_file(path)
+
+    def list_event_chunks(self) -> list[EventChunk]:
+        with self._commit_lock:
+            if not self.events_dir.is_dir():
+                return []
+            chunks = [
+                self._load_event_chunk_file(path)
+                for path in sorted(self.events_dir.glob("chunk_*.json"))
+            ]
+            chunks.sort(key=lambda item: item.chunk_index)
+            return chunks
+
+    def list_events(self) -> list[WorldEvent]:
+        with self._commit_lock:
+            events: list[WorldEvent] = []
+            for chunk in self.list_event_chunks():
+                events.extend(chunk.events)
+            return events
+
+    def load_summary(self, summary_id: str) -> SummaryNode:
+        with self._commit_lock:
+            path = self.summary_path(summary_id)
+            if not path.exists():
+                raise FileNotFoundError(f"摘要节点不存在：{path}")
+            return self._load_summary_file(path)
+
+    def list_summaries(self) -> list[SummaryNode]:
+        with self._commit_lock:
+            if not self.summaries_dir.is_dir():
+                return []
+            return [
+                self._load_summary_file(path)
+                for path in sorted(self.summaries_dir.glob("sum_*.json"))
+            ]
 
     # -------------------------------------------------------------- 目录 / 清单
     def ensure_dirs(self) -> None:
@@ -226,6 +445,9 @@ class StateManager:
             self.characters_dir,
             self.scenes_dir,
             self.chapters_dir,
+            self.facts_dir,
+            self.events_dir,
+            self.summaries_dir,
             self.snapshots_dir,
             self.prompts_dir,
             self.prompt_history_dir,
@@ -281,17 +503,23 @@ class StateManager:
                         self.chapter_index_path,
                         rebuilt.model_dump(mode="json"),
                     )
-                manifest = manifest.model_copy(
-                    update={
-                        "schema_version": SCHEMA_VERSION,
-                        "app_version": APP_VERSION,
-                        "updated_at": datetime.now(UTC),
-                    }
-                )
-                self._atomic_write_json(
-                    self.manifest_path,
-                    manifest.model_dump(mode="json"),
-                )
+                if found < (1, 7, 0) and self.world_path.is_file():
+                    from app.core.migration_v17 import migrate_1_6_to_1_7
+
+                    manifest = migrate_1_6_to_1_7(self, manifest)
+                else:
+                    manifest = manifest.model_copy(
+                        update={
+                            "schema_version": SCHEMA_VERSION,
+                            "app_version": APP_VERSION,
+                            "updated_at": datetime.now(UTC),
+                            "revision": manifest.revision + 1,
+                        }
+                    )
+                    self._atomic_write_json(
+                        self.manifest_path,
+                        manifest.model_dump(mode="json"),
+                    )
             return manifest
 
     def load_manifest(self) -> DataManifest:
@@ -356,6 +584,7 @@ class StateManager:
                 )
                 return
             manifest.updated_at = datetime.now(UTC)
+            manifest.revision += 1
             try:
                 self._atomic_write_json(
                     self.manifest_path,
@@ -478,6 +707,8 @@ class StateManager:
                 raise FileExistsError(f"角色已存在，拒绝覆盖：{character.id}")
             self._atomic_write_json(path, character.model_dump(mode="json"))
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.update_character(character)
         return path
 
     def save_character(
@@ -503,6 +734,112 @@ class StateManager:
                     )
             self._atomic_write_json(path, character.model_dump(mode="json"))
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.update_character(character)
+
+    # ------------------------------------------------------------------ 头像
+    def avatar_relative_path(self, filename: str) -> str:
+        relative = f"assets/avatars/{filename}"
+        return self._norm_story_relative(relative)
+
+    def list_character_avatar_relatives(self, character_id: str) -> list[str]:
+        self._require_character_id(character_id)
+        with self._commit_lock:
+            if not self.avatars_dir.is_dir():
+                return []
+            prefix = f"{character_id}."
+            result: list[str] = []
+            for path in sorted(self.avatars_dir.iterdir()):
+                if (
+                    path.is_file()
+                    and path.name.startswith(prefix)
+                    and AVATAR_FILE_RE.fullmatch(path.name)
+                ):
+                    result.append(f"assets/avatars/{path.name}")
+            return result
+
+    def load_character_avatar(self, character_id: str) -> tuple[bytes, str] | None:
+        self._require_character_id(character_id)
+        with self._commit_lock:
+            character = self.load_character(character_id)
+            if character.visual is None or character.visual.avatar_file is None:
+                return None
+            filename = character.visual.avatar_file
+            path = self.avatars_dir / filename
+            if not path.is_file():
+                return None
+            payload = path.read_bytes()
+            _, media_type = validate_avatar_filename_and_bytes(filename, payload)
+            return payload, media_type
+
+    def save_character_avatar(
+        self,
+        character: Character,
+        payload: bytes,
+    ) -> Character:
+        ext, _ = detect_avatar_format(payload)
+        filename = f"{character.id}.{ext}"
+        relative = self.avatar_relative_path(filename)
+        old_relatives = [
+            path
+            for path in self.list_character_avatar_relatives(character.id)
+            if path != relative
+        ]
+        updated = character.model_copy(
+            update={
+                "visual": CharacterVisual(
+                    accent_color=(
+                        character.visual.accent_color
+                        if character.visual is not None
+                        else None
+                    ),
+                    seal_text=(
+                        character.visual.seal_text
+                        if character.visual is not None
+                        else None
+                    ),
+                    avatar_file=filename,
+                )
+            }
+        )
+        self.commit(
+            StateWrites(
+                characters=[updated],
+                binary_writes=[(relative, payload)],
+                delete_relative_paths=old_relatives,
+            )
+        )
+        return updated
+
+    def delete_character_avatar(self, character: Character) -> Character:
+        existing = self.list_character_avatar_relatives(character.id)
+        accent_color = (
+            character.visual.accent_color
+            if character.visual is not None
+            else None
+        )
+        seal_text = (
+            character.visual.seal_text
+            if character.visual is not None
+            else None
+        )
+        next_visual = (
+            CharacterVisual(
+                accent_color=accent_color,
+                seal_text=seal_text,
+                avatar_file=None,
+            )
+            if (accent_color is not None or seal_text is not None)
+            else None
+        )
+        updated = character.model_copy(update={"visual": next_visual})
+        self.commit(
+            StateWrites(
+                characters=[updated],
+                delete_relative_paths=existing,
+            )
+        )
+        return updated
 
     # ------------------------------------------------------------------ 场景
     def load_scene(self, scene_id: str) -> Scene:
@@ -541,6 +878,8 @@ class StateManager:
                 scene.model_dump(mode="json"),
             )
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.update_scene(scene)
 
     # ------------------------------------------------------------------ 时间轴
     def load_timeline(self) -> Timeline:
@@ -666,7 +1005,11 @@ class StateManager:
         pending: list[_PendingWrite] = []
         seen: set[Path] = set()
 
-        def add(path: Path, kind: Literal["json", "text"], payload: Any) -> None:
+        def add(
+            path: Path,
+            kind: Literal["json", "text", "bytes"],
+            payload: Any,
+        ) -> None:
             if path in seen:
                 raise StateError(f"同一事务重复写入路径：{path}")
             seen.add(path)
@@ -674,6 +1017,12 @@ class StateManager:
 
         if writes.world is not None:
             add(self.world_path, "json", writes.world.model_dump(mode="json"))
+        if writes.power_system is not None:
+            add(
+                self.power_system_path,
+                "json",
+                writes.power_system.model_dump(mode="json"),
+            )
         if writes.timeline is not None:
             add(
                 self.timeline_path,
@@ -686,11 +1035,53 @@ class StateManager:
                 "json",
                 character.model_dump(mode="json"),
             )
+        for location in writes.locations:
+            add(
+                self.location_path(location.id),
+                "json",
+                location.model_dump(mode="json"),
+            )
+        for faction in writes.factions:
+            add(
+                self.faction_path(faction.id),
+                "json",
+                faction.model_dump(mode="json"),
+            )
+        for item in writes.items:
+            add(
+                self.item_path(item.id),
+                "json",
+                item.model_dump(mode="json"),
+            )
+        for fact in writes.facts:
+            add(
+                self.fact_path(fact.id),
+                "json",
+                fact.model_dump(mode="json"),
+            )
+        for chunk in writes.event_chunks:
+            add(
+                self.event_chunk_path(chunk.chunk_index),
+                "json",
+                chunk.model_dump(mode="json"),
+            )
+        for summary in writes.summaries:
+            add(
+                self.summary_path(summary.id),
+                "json",
+                summary.model_dump(mode="json"),
+            )
         if writes.scene is not None:
             add(
                 self.scene_path(writes.scene.scene_id),
                 "json",
                 writes.scene.model_dump(mode="json"),
+            )
+        for scene in writes.scenes:
+            add(
+                self.scene_path(scene.scene_id),
+                "json",
+                scene.model_dump(mode="json"),
             )
         if writes.scene_presets is not None:
             add(
@@ -707,6 +1098,9 @@ class StateManager:
                 "json",
                 writes.chapter_index.model_dump(mode="json"),
             )
+        for raw_relative, raw_bytes in writes.binary_writes:
+            relative = self._norm_story_relative(raw_relative)
+            add(self.data_dir / relative, "bytes", raw_bytes)
 
         deletes: list[Path] = []
         delete_seen: set[Path] = set()
@@ -721,6 +1115,16 @@ class StateManager:
 
         for character_id in writes.delete_character_ids:
             add_delete(self.character_path(character_id))
+        for location_id in writes.delete_location_ids:
+            add_delete(self.location_path(location_id))
+        for faction_id in writes.delete_faction_ids:
+            add_delete(self.faction_path(faction_id))
+        for item_id in writes.delete_item_ids:
+            add_delete(self.item_path(item_id))
+        for fact_id in writes.delete_fact_ids:
+            add_delete(self.fact_path(fact_id))
+        for summary_id in writes.delete_summary_ids:
+            add_delete(self.summary_path(summary_id))
         for chapter_id in writes.delete_chapter_ids:
             add_delete(self.chapter_path(chapter_id))
         for raw_relative in writes.delete_relative_paths:
@@ -739,8 +1143,362 @@ class StateManager:
                 writes.characters,
                 allow=writes.allow_immutable_core_change,
             )
+            if not writes.skip_integrity_check:
+                self._validate_referential_integrity_locked(writes)
             self._commit_locked(pending, deletes)
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.apply_writes(writes)
+
+    def _validate_referential_integrity_locked(
+        self,
+        writes: StateWrites,
+    ) -> None:
+        """在写盘前校验所有实体引用完整性与树无环约束。"""
+        has_entity_writes = bool(
+            writes.power_system is not None
+            or writes.locations
+            or writes.delete_location_ids
+            or writes.factions
+            or writes.delete_faction_ids
+            or writes.items
+            or writes.delete_item_ids
+            or writes.facts
+            or writes.delete_fact_ids
+            or writes.event_chunks
+            or writes.summaries
+            or writes.delete_summary_ids
+            or writes.delete_character_ids
+            or any(
+                c.location_id is not None
+                or c.progression.realm_id is not None
+                or c.faction_ids
+                or c.item_ids
+                or c.acquaintances
+                or c.memories
+                for c in writes.characters
+            )
+            or (
+                writes.scene is not None
+                and (
+                    writes.scene.location_id is not None
+                    or writes.scene.participant_options
+                )
+            )
+            or any(
+                sc.location_id is not None or sc.participant_options
+                for sc in writes.scenes
+            )
+        )
+        if not has_entity_writes:
+            return
+
+        if self._repository is not None:
+            (
+                power_system,
+                locations,
+                factions,
+                items,
+                facts,
+                characters,
+                scenes,
+            ) = self._repository.snapshot_entities()
+            event_chunks, summaries = (
+                self._repository.snapshot_events_and_summaries()
+            )
+        else:
+            power_system = self.load_power_system()
+            locations = {loc.id: loc for loc in self.list_locations()}
+            factions = {fac.id: fac for fac in self.list_factions()}
+            items = {item.id: item for item in self.list_items()}
+            facts = {fact.id: fact for fact in self.list_facts()}
+            characters = {char.id: char for char in self.list_characters()}
+            scenes = {sc.scene_id: sc for sc in self.list_scenes()}
+            event_chunks = {
+                chunk.chunk_index: chunk for chunk in self.list_event_chunks()
+            }
+            summaries = {node.id: node for node in self.list_summaries()}
+
+        if writes.power_system is not None:
+            power_system = writes.power_system
+        for chunk in writes.event_chunks:
+            event_chunks[chunk.chunk_index] = chunk
+        for summary in writes.summaries:
+            summaries[summary.id] = summary
+        for summary_id in writes.delete_summary_ids:
+            summaries.pop(summary_id, None)
+        event_ids = {
+            event.id
+            for chunk in event_chunks.values()
+            for event in chunk.events
+        }
+        for loc in writes.locations:
+            locations[loc.id] = loc
+        for loc_id in writes.delete_location_ids:
+            locations.pop(loc_id, None)
+        for fac in writes.factions:
+            factions[fac.id] = fac
+        for fac_id in writes.delete_faction_ids:
+            factions.pop(fac_id, None)
+        for item in writes.items:
+            items[item.id] = item
+        for item_id in writes.delete_item_ids:
+            items.pop(item_id, None)
+        for fact in writes.facts:
+            facts[fact.id] = fact
+        for fact_id in writes.delete_fact_ids:
+            facts.pop(fact_id, None)
+        for char in writes.characters:
+            characters[char.id] = char
+        for char_id in writes.delete_character_ids:
+            characters.pop(char_id, None)
+        if writes.scene is not None:
+            scenes[writes.scene.scene_id] = writes.scene
+        for sc in writes.scenes:
+            scenes[sc.scene_id] = sc
+
+        realm_map = (
+            {realm.id: realm for realm in power_system.realms}
+            if power_system is not None
+            else {}
+        )
+
+        # 1. 地点引用与树无环
+        for loc in locations.values():
+            if loc.parent_id is not None:
+                if loc.parent_id not in locations:
+                    raise StateError(
+                        f"地点 {loc.id} 引用了不存在的父地点：{loc.parent_id}"
+                    )
+                visited: set[str] = {loc.id}
+                cursor: str | None = loc.parent_id
+                while cursor is not None:
+                    if cursor in visited:
+                        raise StateError(f"地点树存在环路：{loc.id}")
+                    visited.add(cursor)
+                    parent_node = locations.get(cursor)
+                    if parent_node is None:
+                        raise StateError(
+                            f"地点 {loc.id} 的祖先链断裂：{cursor}"
+                        )
+                    cursor = parent_node.parent_id
+            if loc.controlled_by is not None and loc.controlled_by not in factions:
+                raise StateError(
+                    f"地点 {loc.id} 的控制势力不存在：{loc.controlled_by}"
+                )
+            for adj_id in loc.adjacent:
+                if adj_id not in locations:
+                    raise StateError(
+                        f"地点 {loc.id} 的相邻地点不存在：{adj_id}"
+                    )
+
+        # 2. 势力引用
+        for fac in factions.values():
+            if (
+                fac.hq_location_id is not None
+                and fac.hq_location_id not in locations
+            ):
+                raise StateError(
+                    f"势力 {fac.id} 的总部地点不存在：{fac.hq_location_id}"
+                )
+            if (
+                fac.strength.top_realm_id is not None
+                and power_system is not None
+                and fac.strength.top_realm_id not in realm_map
+            ):
+                raise StateError(
+                    f"势力 {fac.id} 引用了不存在的境界：{fac.strength.top_realm_id}"
+                )
+            for member in fac.members:
+                if member.character_id not in characters:
+                    raise StateError(
+                        f"势力 {fac.id} 的成员角色不存在：{member.character_id}"
+                    )
+            for rel_id in fac.relations:
+                if rel_id not in factions:
+                    raise StateError(
+                        f"势力 {fac.id} 的外交关系目标不存在：{rel_id}"
+                    )
+
+        # 3. 物品引用
+        for item in items.values():
+            if (
+                item.holder_character_id is not None
+                and item.holder_character_id not in characters
+            ):
+                raise StateError(
+                    f"物品 {item.id} 的持有者不存在：{item.holder_character_id}"
+                )
+            if item.location_id is not None and item.location_id not in locations:
+                raise StateError(
+                    f"物品 {item.id} 的所在地点不存在：{item.location_id}"
+                )
+
+        # 4. 角色引用（在删角色/改境界/删地点/改实体时均检查）
+        chars_to_check = (
+            characters.values()
+            if (
+                writes.power_system is not None
+                or writes.delete_location_ids
+                or writes.delete_faction_ids
+                or writes.delete_item_ids
+            )
+            else writes.characters
+        )
+        for char in chars_to_check:
+            if char.location_id is not None and char.location_id not in locations:
+                raise StateError(
+                    f"角色 {char.id} 的 location_id 不存在：{char.location_id}"
+                )
+            if char.progression.realm_id is not None and power_system is not None:
+                realm = realm_map.get(char.progression.realm_id)
+                if realm is None:
+                    raise StateError(
+                        f"角色 {char.id} 的 realm_id 不存在："
+                        f"{char.progression.realm_id}"
+                    )
+                if (
+                    char.progression.stage_index is not None
+                    and realm.stages
+                    and char.progression.stage_index >= len(realm.stages)
+                ):
+                    raise StateError(
+                        f"角色 {char.id} 的 stage_index {char.progression.stage_index} "
+                        f"超出境界 {realm.id} 范围"
+                    )
+            for fid in char.faction_ids:
+                if fid not in factions:
+                    raise StateError(
+                        f"角色 {char.id} 引用的势力不存在：{fid}"
+                    )
+            for iid in char.item_ids:
+                if iid not in items:
+                    raise StateError(
+                        f"角色 {char.id} 引用的物品不存在：{iid}"
+                    )
+            for other_id, acq in char.acquaintances.items():
+                if other_id not in characters:
+                    raise StateError(
+                        f"角色 {char.id} 的 acquaintances 引用了不存在的"
+                        f"角色：{other_id}"
+                    )
+                if characters[other_id].persona_by_id(acq.persona_id) is None:
+                    raise StateError(
+                        f"角色 {char.id} 的 acquaintances[{other_id}] 引用了"
+                        f"不存在的面具：{acq.persona_id}"
+                    )
+            for mem in char.memories:
+                if mem.event_id not in event_ids:
+                    raise StateError(
+                        f"角色 {char.id} 的 memories 引用了不存在的事件："
+                        f"{mem.event_id}"
+                    )
+
+        # 5. 场景地点与面具引用
+        scenes_to_check = (
+            scenes.values()
+            if (writes.delete_location_ids or writes.delete_character_ids)
+            else [
+                *(writes.scenes),
+                *([writes.scene] if writes.scene is not None else []),
+            ]
+        )
+        for sc in scenes_to_check:
+            if sc.location_id is not None and sc.location_id not in locations:
+                raise StateError(
+                    f"场景 {sc.scene_id} 的 location_id 不存在：{sc.location_id}"
+                )
+            for cid, opt in sc.participant_options.items():
+                target_char = characters.get(cid)
+                if target_char is None:
+                    raise StateError(
+                        f"场景 {sc.scene_id} 的 participant_options 引用了"
+                        f"不存在的角色：{cid}"
+                    )
+                if (
+                    opt.persona_id is not None
+                    and target_char.persona_by_id(opt.persona_id) is None
+                ):
+                    raise StateError(
+                        f"场景 {sc.scene_id} 为角色 {cid} 配置了不存在的"
+                        f"面具：{opt.persona_id}"
+                    )
+
+        # 6. 事实账本引用完整性
+        facts_to_check = (
+            facts.values()
+            if (
+                writes.delete_character_ids
+                or writes.delete_location_ids
+                or writes.delete_faction_ids
+                or writes.delete_item_ids
+                or writes.delete_fact_ids
+            )
+            else writes.facts
+        )
+        known_entities = (
+            set(characters)
+            | set(locations)
+            | set(factions)
+            | set(items)
+            | set(facts)
+            | set(realm_map)
+            | set(scenes)
+        )
+        for fact in facts_to_check:
+            for sid in fact.subject_ids:
+                if sid not in known_entities:
+                    raise StateError(
+                        f"事实 {fact.id} 的 subject_ids 引用了不存在的实体：{sid}"
+                    )
+            for cid in fact.known_by:
+                if cid not in characters:
+                    raise StateError(
+                        f"事实 {fact.id} 的 known_by 引用了不存在的角色：{cid}"
+                    )
+            for fid in fact.known_by_factions:
+                if fid not in factions:
+                    raise StateError(
+                        f"事实 {fact.id} 的 known_by_factions 引用了不存在的势力：{fid}"
+                    )
+            if (
+                fact.scope_scene_id is not None
+                and fact.scope_scene_id not in scenes
+            ):
+                raise StateError(
+                    f"事实 {fact.id} 的 scope_scene_id 不存在：{fact.scope_scene_id}"
+                )
+            if (
+                fact.identity_target_character_id is not None
+                and fact.identity_target_character_id not in characters
+            ):
+                raise StateError(
+                    f"事实 {fact.id} 的 identity_target_character_id 不存在："
+                    f"{fact.identity_target_character_id}"
+                )
+
+        # 7. 分层摘要节点引用完整性
+        summaries_to_check = (
+            summaries.values()
+            if writes.delete_character_ids
+            else writes.summaries
+        )
+        for summary in summaries_to_check:
+            if (
+                summary.owner_character_id is not None
+                and summary.owner_character_id not in characters
+            ):
+                raise StateError(
+                    f"摘要 {summary.id} 的 owner_character_id 不存在："
+                    f"{summary.owner_character_id}"
+                )
+            if (
+                summary.event_id is not None
+                and summary.event_id not in event_ids
+            ):
+                raise StateError(
+                    f"摘要 {summary.id} 的 event_id 不存在：{summary.event_id}"
+                )
 
     def _ensure_immutable_cores(
         self,
@@ -808,9 +1566,12 @@ class StateManager:
                 if write.kind == "json":
                     assert isinstance(write.payload, Mapping)
                     self._atomic_write_json(write.path, write.payload)
-                else:
+                elif write.kind == "text":
                     assert isinstance(write.payload, str)
                     self._atomic_write_text(write.path, write.payload)
+                else:
+                    assert isinstance(write.payload, bytes)
+                    self._atomic_write_bytes(write.path, write.payload)
             for path in deletes:
                 path.unlink(missing_ok=True)
 
@@ -1011,6 +1772,8 @@ class StateManager:
                         deletes.append(existing)
             self._commit_tree_locked(targets, deletes, reason)
             self._touch_manifest_best_effort()
+            if self._repository is not None:
+                self._repository.reload()
 
     def _commit_tree_locked(
         self,
@@ -1084,6 +1847,7 @@ class StateManager:
         for path in (
             self.manifest_path,
             self.world_path,
+            self.power_system_path,
             self.timeline_path,
             self.lorebook_path,
             self.scene_presets_path,
@@ -1093,12 +1857,22 @@ class StateManager:
         for directory, pattern in (
             (self.characters_dir, "char_*.json"),
             (self.scenes_dir, "scene_*.json"),
+            (self.locations_dir, "loc_*.json"),
+            (self.factions_dir, "fac_*.json"),
+            (self.items_dir, "item_*.json"),
+            (self.facts_dir, "fact_*.json"),
+            (self.events_dir, "chunk_*.json"),
+            (self.summaries_dir, "sum_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
                 paths.extend(sorted(directory.glob(pattern)))
         if self.chapter_index_path.is_file():
             paths.append(self.chapter_index_path)
+        if self.avatars_dir.is_dir():
+            for path in sorted(self.avatars_dir.iterdir()):
+                if path.is_file() and AVATAR_FILE_RE.fullmatch(path.name):
+                    paths.append(path)
         return paths
 
     def normalize_story_relative(self, raw_path: Path | str) -> str | None:
@@ -1134,6 +1908,36 @@ class StateManager:
                     name[:-5]
                 ):
                     return text
+            elif parts[0] == "locations":
+                if name.endswith(".json") and LOCATION_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "factions":
+                if name.endswith(".json") and FACTION_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "items":
+                if name.endswith(".json") and ITEM_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "facts":
+                if name.endswith(".json") and FACT_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "events":
+                if name.endswith(".json") and _EVENT_CHUNK_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
+            elif parts[0] == "summaries":
+                if name.endswith(".json") and SUMMARY_ID_RE.fullmatch(
+                    name[:-5]
+                ):
+                    return text
             elif (
                 parts[0] == "chapters"
                 and (
@@ -1142,6 +1946,13 @@ class StateManager:
                 )
             ):
                 return text
+        if (
+            len(parts) == 3
+            and parts[0] == "assets"
+            and parts[1] == "avatars"
+            and AVATAR_FILE_RE.fullmatch(parts[2])
+        ):
+            return text
         raise StateError(f"不允许的故事文件路径：{text}")
 
     # -------------------------------------------------------------- Prompt 覆盖
@@ -1423,6 +2234,7 @@ class StateManager:
         sources: list[Path] = []
         for path in (
             self.world_path,
+            self.power_system_path,
             self.timeline_path,
             self.lorebook_path,
             self.scene_presets_path,
@@ -1432,12 +2244,22 @@ class StateManager:
         for directory, pattern in (
             (self.characters_dir, "char_*.json"),
             (self.scenes_dir, "scene_*.json"),
+            (self.locations_dir, "loc_*.json"),
+            (self.factions_dir, "fac_*.json"),
+            (self.items_dir, "item_*.json"),
+            (self.facts_dir, "fact_*.json"),
+            (self.events_dir, "chunk_*.json"),
+            (self.summaries_dir, "sum_*.json"),
             (self.chapters_dir, "*.md"),
         ):
             if directory.is_dir():
                 sources.extend(sorted(directory.glob(pattern)))
         if self.chapter_index_path.is_file():
             sources.append(self.chapter_index_path)
+        if self.avatars_dir.is_dir():
+            for path in sorted(self.avatars_dir.iterdir()):
+                if path.is_file() and AVATAR_FILE_RE.fullmatch(path.name):
+                    sources.append(path)
         return sources
 
     def _load_character_file(self, path: Path) -> Character:
@@ -1463,6 +2285,74 @@ class StateManager:
                 f"场景 ID 与文件名不一致：{path.name} 声明为 {scene.scene_id!r}"
             )
         return scene
+
+    def _load_location_file(self, path: Path) -> Location:
+        try:
+            loc = Location.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"地点存档校验失败：{path}\n{exc}") from exc
+        if loc.id != path.stem:
+            raise StateError(
+                f"地点 ID 与文件名不一致：{path.name} 声明为 {loc.id!r}"
+            )
+        return loc
+
+    def _load_faction_file(self, path: Path) -> Faction:
+        try:
+            fac = Faction.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"势力存档校验失败：{path}\n{exc}") from exc
+        if fac.id != path.stem:
+            raise StateError(
+                f"势力 ID 与文件名不一致：{path.name} 声明为 {fac.id!r}"
+            )
+        return fac
+
+    def _load_item_file(self, path: Path) -> Item:
+        try:
+            item = Item.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"物品存档校验失败：{path}\n{exc}") from exc
+        if item.id != path.stem:
+            raise StateError(
+                f"物品 ID 与文件名不一致：{path.name} 声明为 {item.id!r}"
+            )
+        return item
+
+    def _load_fact_file(self, path: Path) -> Fact:
+        try:
+            fact = Fact.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"事实存档校验失败：{path}\n{exc}") from exc
+        if fact.id != path.stem:
+            raise StateError(
+                f"事实 ID 与文件名不一致：{path.name} 声明为 {fact.id!r}"
+            )
+        return fact
+
+    def _load_event_chunk_file(self, path: Path) -> EventChunk:
+        try:
+            chunk = EventChunk.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"事件分块校验失败：{path}\n{exc}") from exc
+        expected_stem = f"chunk_{chunk.chunk_index:06d}"
+        if expected_stem != path.stem:
+            raise StateError(
+                f"事件分块文件名与 chunk_index 不一致："
+                f"{path.name} 声明为 {chunk.chunk_index}"
+            )
+        return chunk
+
+    def _load_summary_file(self, path: Path) -> SummaryNode:
+        try:
+            summary = SummaryNode.model_validate(self._read_json(path))
+        except ValidationError as exc:
+            raise StateError(f"摘要节点校验失败：{path}\n{exc}") from exc
+        if summary.id != path.stem:
+            raise StateError(
+                f"摘要 ID 与文件名不一致：{path.name} 声明为 {summary.id!r}"
+            )
+        return summary
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
@@ -1558,3 +2448,28 @@ class StateManager:
     def _require_chapter_id(chapter_id: str) -> None:
         if not CHAPTER_ID_RE.fullmatch(chapter_id):
             raise ValueError(f"非法章节 ID：{chapter_id!r}")
+
+    @staticmethod
+    def _require_location_id(location_id: str) -> None:
+        if not LOCATION_ID_RE.fullmatch(location_id):
+            raise ValueError(f"非法地点 ID：{location_id!r}")
+
+    @staticmethod
+    def _require_faction_id(faction_id: str) -> None:
+        if not FACTION_ID_RE.fullmatch(faction_id):
+            raise ValueError(f"非法势力 ID：{faction_id!r}")
+
+    @staticmethod
+    def _require_item_id(item_id: str) -> None:
+        if not ITEM_ID_RE.fullmatch(item_id):
+            raise ValueError(f"非法物品 ID：{item_id!r}")
+
+    @staticmethod
+    def _require_fact_id(fact_id: str) -> None:
+        if not FACT_ID_RE.fullmatch(fact_id):
+            raise ValueError(f"非法事实 ID：{fact_id!r}")
+
+    @staticmethod
+    def _require_summary_id(summary_id: str) -> None:
+        if not SUMMARY_ID_RE.fullmatch(summary_id):
+            raise ValueError(f"非法摘要 ID：{summary_id!r}")

@@ -1,5 +1,5 @@
 import { AlertOctagon, Loader2, RotateCcw } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DivineConsole } from '@/components/divine-console'
 import { InspectorPanel } from '@/components/inspector-panel'
@@ -11,6 +11,7 @@ import { CreateCharacterDialog } from '@/components/modals/create-character-dial
 import { CreateSceneDialog } from '@/components/modals/create-scene-dialog'
 import { EditSceneDialog } from '@/components/modals/edit-scene-dialog'
 import { HistoryDialog } from '@/components/modals/history-dialog'
+import { HotkeysDialog } from '@/components/modals/hotkeys-dialog'
 import { LorebookDialog } from '@/components/modals/lorebook-dialog'
 import { PromptEditorDialog } from '@/components/modals/prompt-editor-dialog'
 import { SettleDialog } from '@/components/modals/settle-dialog'
@@ -18,6 +19,7 @@ import { TemplateDialog } from '@/components/modals/template-dialog'
 import { UsageDialog } from '@/components/modals/usage-dialog'
 import { WorldConfigDialog } from '@/components/modals/world-config-dialog'
 import { WriterRoomDialog } from '@/components/modals/writer-room-dialog'
+import { useHotkeys } from '@/hooks/use-hotkeys'
 import { useSandboxData } from '@/hooks/use-sandbox-data'
 import { useStageRunner } from '@/hooks/use-stage-runner'
 import { useSandboxStore } from '@/store/sandbox-store'
@@ -31,6 +33,19 @@ export function Workbench() {
   const activeView = useSandboxStore((state) => state.activeView)
   const loading = useSandboxStore((state) => state.loading)
   const loadError = useSandboxStore((state) => state.loadError)
+
+  const focusInject = useCallback(() => {
+    const element = document.getElementById('divine-inject-input')
+    if (element instanceof HTMLTextAreaElement) {
+      element.focus()
+    }
+  }, [])
+
+  useHotkeys({
+    runTurn: runner.runTurn,
+    toggleAutoPlay: runner.toggleAutoPlay,
+    focusInject,
+  })
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -99,7 +114,11 @@ export function Workbench() {
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="relative min-h-0 flex-1 overflow-hidden">
             {activeView === 'MACRO' ? (
-              <MacroTimeline />
+              <MacroTimeline
+                onQuickTimeskip={(days) => {
+                  void runner.runTimeskip(days)
+                }}
+              />
             ) : (
               <MicroStage
                 onRetry={() => {
@@ -136,6 +155,7 @@ export function Workbench() {
       <LorebookDialog />
       <TemplateDialog />
       <PromptEditorDialog />
+      <HotkeysDialog />
     </div>
   )
 }

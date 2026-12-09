@@ -1,8 +1,14 @@
 import {
   Brain,
   Eye,
+  ImagePlus,
+  KeyRound,
   Link2,
   Loader2,
+  Palette,
+  Pin,
+  PinOff,
+  Plus,
   Save,
   ScrollText,
   ShieldAlert,
@@ -11,8 +17,12 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { toast } from 'sonner'
+import {
+  ACCENT_COLOR_OPTIONS,
+  CharacterAvatar,
+} from '@/components/character-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,14 +33,19 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
-import { joinPhrases, splitPhrases } from '@/lib/utils'
+import { cn, joinPhrases, splitPhrases } from '@/lib/utils'
 import {
   selectSelectedCharacter,
   useSandboxStore,
 } from '@/store/sandbox-store'
 import type {
+  AccentColor,
   Character,
+  CharacterKnowledgeResponse,
+  CharacterMemoriesResponse,
   CharacterPatch,
+  CharacterTier,
+  Persona,
   Relationship,
 } from '@/types/api'
 
@@ -38,7 +53,9 @@ interface InspectorForm {
   name: string
   origin: string
   coreObsession: string
+  tierLevel: CharacterTier
   location: string
+  locationId: string
   hp: string
   debuffs: string
   inventory: string
@@ -47,14 +64,19 @@ interface InspectorForm {
   abilities: string
   traits: string
   tier: string
+  realmId: string
+  stageIndex: string
   expProgress: number
   bottleneckLocked: boolean
   bottleneckRequirement: string
   worldview: string
   goal: string
   relationships: Record<string, Relationship>
+  coreCommitments: string
   revealedPhrases: string
   privateMemory: string
+  accentColor: AccentColor | null
+  sealText: string
 }
 
 function toForm(character: Character): InspectorForm {
@@ -62,7 +84,9 @@ function toForm(character: Character): InspectorForm {
     name: character.immutable_core.name,
     origin: character.immutable_core.origin,
     coreObsession: character.immutable_core.core_obsession,
+    tierLevel: character.tier_level ?? 'major',
     location: character.location,
+    locationId: character.location_id ?? '',
     hp: character.status.hp,
     debuffs: joinPhrases(character.status.debuffs),
     // 物品描述本身可能含逗号/顿号，必须换行分隔，避免保存时被拆碎。
@@ -72,14 +96,23 @@ function toForm(character: Character): InspectorForm {
     abilities: joinPhrases(character.evolving_profile.abilities),
     traits: joinPhrases(character.evolving_profile.traits),
     tier: character.progression.tier,
+    realmId: character.progression.realm_id ?? '',
+    stageIndex:
+      character.progression.stage_index !== null &&
+      character.progression.stage_index !== undefined
+        ? String(character.progression.stage_index)
+        : '',
     expProgress: character.progression.exp_progress,
     bottleneckLocked: character.progression.bottleneck.locked,
     bottleneckRequirement: character.progression.bottleneck.requirement,
     worldview: character.cognitive_card.subjective_worldview,
     goal: character.cognitive_card.current_goal,
     relationships: structuredClone(character.relationships),
+    coreCommitments: (character.core_commitments ?? []).join('\n'),
     revealedPhrases: joinPhrases(character.revealed_phrases),
     privateMemory: character.private_memory.join('\n'),
+    accentColor: character.visual?.accent_color ?? null,
+    sealText: character.visual?.seal_text ?? '',
   }
 }
 
@@ -100,12 +133,14 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
   }
 
   return {
+    tier_level: form.tierLevel,
     immutable_core: {
       name: form.name.trim(),
       origin: form.origin.trim(),
       core_obsession: form.coreObsession.trim(),
     },
     location: form.location.trim(),
+    location_id: form.locationId || null,
     status: {
       hp: form.hp.trim(),
       alive: character.status.alive,
@@ -123,6 +158,9 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
     },
     progression: {
       tier: form.tier.trim(),
+      realm_id: form.realmId || null,
+      stage_index:
+        form.stageIndex !== '' ? Number.parseInt(form.stageIndex, 10) : null,
       exp_progress: form.expProgress,
       bottleneck: {
         locked: form.bottleneckLocked,
@@ -135,11 +173,20 @@ function toPatch(form: InspectorForm, character: Character): CharacterPatch {
     },
     relationships,
     relationship_removals: relationshipRemovals,
+    core_commitments: form.coreCommitments
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 5),
     revealed_phrases: splitPhrases(form.revealedPhrases),
     private_memory: form.privateMemory
       .split(/\r?\n/)
       .map((item) => item.trim())
       .filter(Boolean),
+    visual: {
+      accent_color: form.accentColor,
+      seal_text: form.sealText.trim() || null,
+    },
   }
 }
 
@@ -166,7 +213,9 @@ function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
     a.name === b.name &&
     a.origin === b.origin &&
     a.coreObsession === b.coreObsession &&
+    a.tierLevel === b.tierLevel &&
     a.location === b.location &&
+    a.locationId === b.locationId &&
     a.hp === b.hp &&
     a.debuffs === b.debuffs &&
     a.inventory === b.inventory &&
@@ -175,13 +224,18 @@ function isSameForm(a: InspectorForm, b: InspectorForm): boolean {
     a.abilities === b.abilities &&
     a.traits === b.traits &&
     a.tier === b.tier &&
+    a.realmId === b.realmId &&
+    a.stageIndex === b.stageIndex &&
     a.expProgress === b.expProgress &&
     a.bottleneckLocked === b.bottleneckLocked &&
     a.bottleneckRequirement === b.bottleneckRequirement &&
     a.worldview === b.worldview &&
     a.goal === b.goal &&
+    a.coreCommitments === b.coreCommitments &&
     a.revealedPhrases === b.revealedPhrases &&
     a.privateMemory === b.privateMemory &&
+    a.accentColor === b.accentColor &&
+    a.sealText === b.sealText &&
     sameRelationships(a.relationships, b.relationships)
   )
 }
@@ -240,7 +294,9 @@ function mergeExternal(
     name: pick('name'),
     origin: pick('origin'),
     coreObsession: pick('coreObsession'),
+    tierLevel: pick('tierLevel'),
     location: pick('location'),
+    locationId: pick('locationId'),
     hp: pick('hp'),
     debuffs: pick('debuffs'),
     inventory: pick('inventory'),
@@ -249,6 +305,8 @@ function mergeExternal(
     abilities: pick('abilities'),
     traits: pick('traits'),
     tier: pick('tier'),
+    realmId: pick('realmId'),
+    stageIndex: pick('stageIndex'),
     expProgress: pick('expProgress'),
     bottleneckLocked: pick('bottleneckLocked'),
     bottleneckRequirement: pick('bottleneckRequirement'),
@@ -260,7 +318,10 @@ function mergeExternal(
       baseline.relationships,
     ),
     revealedPhrases: pick('revealedPhrases'),
+    coreCommitments: pick('coreCommitments'),
     privateMemory: pick('privateMemory'),
+    accentColor: pick('accentColor'),
+    sealText: pick('sealText'),
   }
 }
 
@@ -270,7 +331,7 @@ export function InspectorPanel() {
 
   if (!character) {
     return (
-      <aside className="flex w-11 shrink-0 flex-col items-center border-l border-border/80 bg-ink-900/60 py-4">
+      <aside className="hidden w-11 shrink-0 flex-col items-center border-l border-border/80 bg-ink-900/60 py-4 lg:flex">
         <Eye className="size-3.5 text-gold/50" />
         <span
           className="mt-3 font-display text-[10px] tracking-[0.3em] text-muted-foreground/50"
@@ -305,8 +366,13 @@ function InspectorBody({
 }) {
   const characters = useSandboxStore((state) => state.characters)
   const scenes = useSandboxStore((state) => state.scenes)
+  const powerSystem = useSandboxStore((state) => state.powerSystem)
+  const locationEntities = useSandboxStore((state) => state.locations)
+  const factionEntities = useSandboxStore((state) => state.factions)
+  const itemEntities = useSandboxStore((state) => state.items)
   const setCharacter = useSandboxStore((state) => state.setCharacter)
   const setCharacters = useSandboxStore((state) => state.setCharacters)
+  const bumpAvatarVersion = useSandboxStore((state) => state.bumpAvatarVersion)
   const isGenerating = useSandboxStore((state) => state.isGenerating)
   const isSettling = useSandboxStore((state) => state.isSettling)
   const isInjecting = useSandboxStore((state) => state.isInjecting)
@@ -315,8 +381,10 @@ function InspectorBody({
     isGenerating || isSettling || isInjecting || isTimeskipping
   const [form, setForm] = useState<InspectorForm>(() => toForm(character))
   const [saving, setSaving] = useState(false)
+  const [avatarBusy, setAvatarBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const avatarInputRef = useRef<HTMLInputElement>(null)
   const formRef = useRef(form)
   formRef.current = form
   const syncedRef = useRef(toForm(character))
@@ -385,6 +453,41 @@ function InspectorBody({
     }
   }
 
+  const handleAvatarUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.size > 512 * 1024) {
+      toast.error('头像图片不能超过 512 KB')
+      return
+    }
+    setAvatarBusy(true)
+    try {
+      const updated = await api.uploadCharacterAvatar(character.id, file)
+      setCharacter(updated)
+      bumpAvatarVersion(character.id)
+      toast.success('角色头像已更新')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '上传头像失败')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  const handleAvatarDelete = async () => {
+    setAvatarBusy(true)
+    try {
+      const updated = await api.deleteCharacterAvatar(character.id)
+      setCharacter(updated)
+      bumpAvatarVersion(character.id)
+      toast.success('已清除本地头像，回退为汉字印章')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '清除头像失败')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
   const save = async () => {
     // 用实时 store 判断，避免渲染快照在长请求开始/结束时过期。
     const live = useSandboxStore.getState()
@@ -438,31 +541,141 @@ function InspectorBody({
   }
 
   return (
-    <aside className="flex w-[340px] shrink-0 flex-col border-l border-border/80 bg-ink-900/70 shadow-[-20px_0_60px_-40px_rgba(0,0,0,0.9)]">
-      <div className="flex h-14 shrink-0 items-start justify-between border-b border-border/60 px-4 pt-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Eye className="size-3.5 text-gold/70" />
-            <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/60">
-              X-Ray
-            </span>
+    <>
+      <div
+        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside className="fixed inset-y-0 right-0 z-50 flex w-[340px] max-w-[92vw] shrink-0 flex-col border-l border-border/80 bg-ink-900/95 shadow-[-20px_0_60px_-40px_rgba(0,0,0,0.9)] backdrop-blur-xl lg:static lg:z-auto lg:bg-ink-900/70">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-border/60 px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <CharacterAvatar character={character} size="md" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Eye className="size-3.5 text-gold/70" />
+                <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/60">
+                  X-Ray
+                </span>
+              </div>
+              <h2 className="mt-0.5 truncate font-display text-lg tracking-[0.1em] text-foreground">
+                {character.immutable_core.name}
+              </h2>
+            </div>
           </div>
-          <h2 className="mt-0.5 truncate font-display text-lg tracking-[0.1em] text-foreground">
-            {character.immutable_core.name}
-          </h2>
+          <div className="flex items-center gap-1">
+            <Badge variant={character.status.alive ? 'jade' : 'cinnabar'}>
+              {character.status.alive ? '存世' : '陨落'}
+            </Badge>
+            <Button variant="ghost" size="icon-sm" onClick={onClose}>
+              <X className="size-3.5" />
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-1">
-          <Badge variant={character.status.alive ? 'jade' : 'cinnabar'}>
-            {character.status.alive ? '存世' : '陨落'}
-          </Badge>
-          <Button variant="ghost" size="icon-sm" onClick={onClose}>
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <section className="rounded-sm border border-cinnabar/25 bg-cinnabar/[0.035] p-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <section className="mb-4 rounded-sm border border-border/70 bg-white/[0.02] p-3">
+            <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/75">
+              <Palette className="size-3" />
+              视觉辨识度 · 色标 / 印章 / 头像
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground/70">
+                  <span>主题色标</span>
+                  <button
+                    type="button"
+                    onClick={() => update('accentColor', null)}
+                    className={cn(
+                      'rounded-[2px] px-1.5 py-0.5 text-[9.5px] transition-colors',
+                      form.accentColor === null
+                        ? 'bg-gold/15 text-gold'
+                        : 'text-muted-foreground/60 hover:text-foreground',
+                    )}
+                  >
+                    自动哈希
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {ACCENT_COLOR_OPTIONS.map((option) => {
+                    const active = form.accentColor === option.id
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => update('accentColor', option.id)}
+                        className={cn(
+                          'flex items-center gap-1.5 rounded-sm border px-2 py-1 text-[10px] transition-colors',
+                          active
+                            ? cn(option.border, option.bg, option.text)
+                            : 'border-border/60 text-muted-foreground/70 hover:border-border hover:text-foreground',
+                        )}
+                      >
+                        <span
+                          className={cn('size-2 rounded-full', option.swatch)}
+                        />
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="visual-seal">印章文字（1~2 字，留空取姓）</Label>
+                  <Input
+                    id="visual-seal"
+                    value={form.sealText}
+                    maxLength={2}
+                    placeholder={character.immutable_core.name.slice(0, 1)}
+                    onChange={(event) => update('sealText', event.target.value)}
+                    className="h-8 text-[12px]"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(event) => void handleAvatarUpload(event)}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || avatarBusy || saving}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="h-8 gap-1 px-2 text-[10.5px]"
+                    title="上传本地 PNG / JPEG / WebP（<= 512 KB）"
+                  >
+                    {avatarBusy ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <ImagePlus className="size-3" />
+                    )}
+                    头像
+                  </Button>
+                  {character.visual?.avatar_file ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy || avatarBusy || saving}
+                      onClick={() => void handleAvatarDelete()}
+                      className="h-8 px-2 text-[10.5px] text-muted-foreground/70 hover:text-cinnabar"
+                      title="清除本地头像"
+                    >
+                      清除
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-sm border border-cinnabar/25 bg-cinnabar/[0.035] p-3">
           <div className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-[hsl(var(--cinnabar-bright))]">
             <UserRound className="size-3" />
             不可变内核 · 天道特权编辑
@@ -553,14 +766,22 @@ function InspectorBody({
           </div>
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1.5">
-              <Label htmlFor="tier">境界</Label>
-              <Input
-                id="tier"
-                value={form.tier}
-                onChange={(event) => update('tier', event.target.value)}
-              />
+              <Label htmlFor="tier-level">角色分级</Label>
+              <select
+                id="tier-level"
+                value={form.tierLevel}
+                onChange={(event) =>
+                  update('tierLevel', event.target.value as CharacterTier)
+                }
+                className="h-9 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11.5px]"
+              >
+                <option value="protagonist">protagonist（主角）</option>
+                <option value="major">major（主要）</option>
+                <option value="minor">minor（次要）</option>
+                <option value="extra">extra（群演）</option>
+              </select>
             </div>
-            <div className="w-16 space-y-1.5">
+            <div className="w-20 space-y-1.5">
               <Label htmlFor="hp">伤势</Label>
               <Input
                 id="hp"
@@ -568,6 +789,78 @@ function InspectorBody({
                 onChange={(event) => update('hp', event.target.value)}
               />
             </div>
+          </div>
+          {powerSystem ? (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="realm-id">实体境界</Label>
+                <select
+                  id="realm-id"
+                  value={form.realmId}
+                  onChange={(event) => {
+                    const nextRealmId = event.target.value
+                    const realm = powerSystem.realms.find(
+                      (r) => r.id === nextRealmId,
+                    )
+                    update('realmId', nextRealmId)
+                    update('stageIndex', '')
+                    if (realm) update('tier', realm.name)
+                  }}
+                  className="h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px]"
+                >
+                  <option value="">自由文本境界</option>
+                  {powerSystem.realms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="stage-index">细分星级</Label>
+                <select
+                  id="stage-index"
+                  value={form.stageIndex}
+                  disabled={!form.realmId}
+                  onChange={(event) => {
+                    const idxText = event.target.value
+                    update('stageIndex', idxText)
+                    const realm = powerSystem.realms.find(
+                      (r) => r.id === form.realmId,
+                    )
+                    if (realm) {
+                      const idx = Number.parseInt(idxText, 10)
+                      const stage = Number.isFinite(idx)
+                        ? realm.stages[idx]
+                        : undefined
+                      update(
+                        'tier',
+                        stage ? `${realm.name}·${stage.name}` : realm.name,
+                      )
+                    }
+                  }}
+                  className="h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px] disabled:opacity-40"
+                >
+                  <option value="">无星级</option>
+                  {(
+                    powerSystem.realms.find((r) => r.id === form.realmId)
+                      ?.stages ?? []
+                  ).map((st, idx) => (
+                    <option key={st.name} value={String(idx)}>
+                      {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor="tier">境界展示名</Label>
+            <Input
+              id="tier"
+              value={form.tier}
+              onChange={(event) => update('tier', event.target.value)}
+            />
           </div>
           <div className="space-y-2 rounded-sm border border-border/60 p-2.5">
             <div className="flex items-center justify-between text-[11px]">
@@ -639,11 +932,59 @@ function InspectorBody({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="location">当前所在</Label>
+            {locationEntities.length > 0 ? (
+              <select
+                value={form.locationId}
+                onChange={(event) => {
+                  const nextId = event.target.value
+                  update('locationId', nextId)
+                  const loc = locationEntities.find((l) => l.id === nextId)
+                  if (loc) update('location', loc.name)
+                }}
+                className="mb-1 h-8 w-full rounded-sm border border-input bg-ink-800 px-2 text-[11px]"
+              >
+                <option value="">自由填写地点</option>
+                {locationEntities.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
             <Input
               id="location"
               value={form.location}
               onChange={(event) => update('location', event.target.value)}
             />
+          </div>
+          <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2">
+            <div className="text-[10px] text-muted-foreground/70">
+              所属势力与关键物品（单一事实来源，在世界设定中编辑）
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(character.faction_ids ?? []).map((fid) => {
+                const fac = factionEntities.find((f) => f.id === fid)
+                return (
+                  <Badge key={fid} variant="secondary" className="text-[9.5px]">
+                    {fac?.name ?? fid}
+                  </Badge>
+                )
+              })}
+              {(character.item_ids ?? []).map((iid) => {
+                const item = itemEntities.find((i) => i.id === iid)
+                return (
+                  <Badge key={iid} variant="default" className="text-[9.5px]">
+                    {item?.name ?? iid}
+                  </Badge>
+                )
+              })}
+              {(character.faction_ids ?? []).length === 0 &&
+              (character.item_ids ?? []).length === 0 ? (
+                <span className="text-[10px] text-muted-foreground/45">
+                  暂无绑定势力或关键物品
+                </span>
+              ) : null}
+            </div>
           </div>
         </section>
 
@@ -733,6 +1074,34 @@ function InspectorBody({
             )
           })}
         </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <CharacterKnowledgeSection character={character} busy={busy} />
+
+        <Separator className="my-4 bg-border/60" />
+
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
+              <Pin className="size-3" />
+              核心承诺（最多 5 条）
+            </div>
+            <span className="text-[9px] text-muted-foreground/45">
+              每行一条 · 永驻上下文
+            </span>
+          </div>
+          <Textarea
+            value={form.coreCommitments}
+            onChange={(event) => update('coreCommitments', event.target.value)}
+            placeholder="例如：三年之后必上云岚宗"
+            className="min-h-[60px] text-[11px]"
+          />
+        </section>
+
+        <Separator className="my-4 bg-border/60" />
+
+        <CharacterMemoriesSection character={character} busy={busy} />
 
         <Separator className="my-4 bg-border/60" />
 
@@ -862,5 +1231,429 @@ function InspectorBody({
         </p>
       </div>
     </aside>
+    </>
+  )
+}
+
+const SOURCE_BADGE: Record<'public' | 'direct' | 'faction', { label: string; variant: 'jade' | 'default' | 'secondary' }> = {
+  public: { label: '公开', variant: 'jade' },
+  direct: { label: '直知', variant: 'default' },
+  faction: { label: '势力', variant: 'secondary' },
+}
+
+function CharacterKnowledgeSection({
+  character,
+  busy,
+}: {
+  character: Character
+  busy: boolean
+}) {
+  const facts = useSandboxStore((state) => state.facts)
+  const setCharacter = useSandboxStore((state) => state.setCharacter)
+
+  const [knowledge, setKnowledge] = useState<CharacterKnowledgeResponse | null>(
+    null,
+  )
+  const [loadingKnowledge, setLoadingKnowledge] = useState(false)
+  const [newAlias, setNewAlias] = useState('')
+  const [newAppearance, setNewAppearance] = useState('')
+  const [savingPersona, setSavingPersona] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    setLoadingKnowledge(true)
+    api
+      .getCharacterKnowledge(character.id)
+      .then((res) => {
+        if (active) setKnowledge(res)
+      })
+      .catch(() => {
+        if (active) setKnowledge(null)
+      })
+      .finally(() => {
+        if (active) setLoadingKnowledge(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [character.id, character.acquaintances, facts])
+
+  const personas: Persona[] = character.personas ?? []
+
+  const addPersona = async () => {
+    const displayName = newAlias.trim()
+    if (!displayName) {
+      toast.error('化名不能为空')
+      return
+    }
+    setSavingPersona(true)
+    try {
+      const nextPersona: Persona = {
+        id: `psn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        display_name: displayName,
+        appearance: newAppearance.trim() || null,
+        cover_story: null,
+        is_true_identity: false,
+      }
+      const basePersonas =
+        personas.length > 0
+          ? personas
+          : [
+              {
+                id: `psn_${character.id}_true`,
+                display_name: character.immutable_core.name,
+                is_true_identity: true,
+              },
+            ]
+      const updated = await api.patchCharacter(character.id, {
+        personas: [...basePersonas, nextPersona],
+      })
+      setCharacter(updated)
+      setNewAlias('')
+      setNewAppearance('')
+      toast.success(`已添加化名面具「${displayName}」`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '保存面具失败')
+    } finally {
+      setSavingPersona(false)
+    }
+  }
+
+  const removePersona = async (personaId: string) => {
+    const next = personas.filter((p) => p.id !== personaId)
+    setSavingPersona(true)
+    try {
+      const updated = await api.patchCharacter(character.id, {
+        personas: next,
+      })
+      setCharacter(updated)
+      toast.success('已移除化名面具')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '移除面具失败')
+    } finally {
+      setSavingPersona(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
+          <KeyRound className="size-3" />
+          身份面具 & 他知道什么
+        </div>
+        {loadingKnowledge ? (
+          <Loader2 className="size-3 animate-spin text-muted-foreground/60" />
+        ) : null}
+      </div>
+
+      <div className="space-y-1.5 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+        <p className="text-[10px] font-medium text-muted-foreground/75">
+          身份面具（Personas）
+        </p>
+        <div className="space-y-1">
+          {personas.map((persona) => (
+            <div
+              key={persona.id}
+              className="flex items-center justify-between gap-2 rounded-sm border border-border/50 px-2 py-1 text-[11px]"
+            >
+              <div className="min-w-0 flex-1 truncate">
+                <span className="font-medium text-foreground/90">
+                  {persona.display_name}
+                </span>
+                {persona.is_true_identity ? (
+                  <Badge variant="default" className="ml-1.5 text-[9px]">
+                    真身
+                  </Badge>
+                ) : (
+                  <Badge variant="secondary" className="ml-1.5 text-[9px]">
+                    化名
+                  </Badge>
+                )}
+                {persona.appearance ? (
+                  <span className="ml-1.5 text-[10px] text-muted-foreground/60">
+                    {persona.appearance}
+                  </span>
+                ) : null}
+              </div>
+              {!persona.is_true_identity ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={savingPersona || busy}
+                  onClick={() => void removePersona(persona.id)}
+                  title="移除此化名"
+                >
+                  <Trash2 className="size-3 text-muted-foreground/60 hover:text-cinnabar" />
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5 pt-1">
+          <Input
+            value={newAlias}
+            onChange={(e) => setNewAlias(e.target.value)}
+            placeholder="新增化名（如：岩枭）"
+            className="h-7 flex-1 text-[11px]"
+          />
+          <Input
+            value={newAppearance}
+            onChange={(e) => setNewAppearance(e.target.value)}
+            placeholder="外观特征（可选）"
+            className="h-7 flex-1 text-[11px]"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={savingPersona || busy}
+            onClick={() => void addPersona()}
+            className="h-7 px-2 text-[10.5px]"
+          >
+            <Plus className="size-3" />
+            添加
+          </Button>
+        </div>
+      </div>
+
+      {knowledge ? (
+        <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+          <p className="text-[10px] font-medium text-muted-foreground/75">
+            已知事实（{knowledge.known_facts.length}）
+          </p>
+          {knowledge.known_facts.length === 0 ? (
+            <p className="text-[10.5px] text-muted-foreground/50">
+              尚未获知任何已登记事实。
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {knowledge.known_facts.map((item) => {
+                const badge = SOURCE_BADGE[item.source]
+                return (
+                  <div
+                    key={item.fact.id}
+                    className="flex items-start gap-1.5 text-[10.5px]"
+                  >
+                    <Badge variant={badge.variant} className="shrink-0 text-[9px]">
+                      {badge.label}
+                    </Badge>
+                    <span className="text-foreground/85">{item.fact.content}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <p className="pt-1 text-[10px] font-medium text-muted-foreground/75">
+            相识面具（{knowledge.acquaintances.length}）
+          </p>
+          {knowledge.acquaintances.length === 0 ? (
+            <p className="text-[10.5px] text-muted-foreground/50">
+              暂无相识记录。
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {knowledge.acquaintances.map((acq) => (
+                <Badge
+                  key={acq.character_id}
+                  variant={acq.knows_true_identity ? 'jade' : 'secondary'}
+                  className="text-[10px]"
+                >
+                  <Eye className="mr-1 size-2.5" />
+                  {acq.perceived_name}
+                  {acq.knows_true_identity ? '（知真身）' : '（未知真身）'}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function CharacterMemoriesSection({
+  character,
+  busy,
+}: {
+  character: Character
+  busy: boolean
+}) {
+  const setCharacter = useSandboxStore((state) => state.setCharacter)
+  const [data, setData] = useState<CharacterMemoriesResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [summarizing, setSummarizing] = useState(false)
+
+  const refresh = () => {
+    setLoading(true)
+    api
+      .getCharacterMemories(character.id)
+      .then((res) => setData(res))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    refresh()
+  }, [character.id, character.memories])
+
+  const togglePin = async (eventId: string, currentPinned: boolean) => {
+    setTogglingId(eventId)
+    try {
+      const updated = await api.patchCharacterMemory(character.id, eventId, {
+        pinned: !currentPinned,
+      })
+      setData(updated)
+      const nextRefs = updated.memories
+        .slice()
+        .reverse()
+        .map((m) => ({
+          event_id: m.event_id,
+          note: m.note,
+          importance: m.importance,
+          pinned: m.pinned,
+        }))
+      setCharacter({ ...character, memories: nextRefs })
+      toast.success(!currentPinned ? '已钉住该记忆' : '已取消钉住')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '更新记忆状态失败')
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  const triggerSummarize = async () => {
+    setSummarizing(true)
+    try {
+      const updated = await api.summarizeCharacterMemories(character.id)
+      setData(updated)
+      toast.success('已完成阶段记忆摘要压缩')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '阶段摘要生成失败')
+    } finally {
+      setSummarizing(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-gold/70">
+          <Brain className="size-3" />
+          事件记忆指针 & 阶段摘要
+        </div>
+        <div className="flex items-center gap-1.5">
+          {data ? (
+            <Badge variant="outline" className="text-[9px]">
+              钉住 {data.pinned_count}/{data.max_pinned}
+            </Badge>
+          ) : null}
+          {loading ? (
+            <Loader2 className="size-3 animate-spin text-muted-foreground/60" />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-sm border border-border/60 bg-white/[0.015] p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] font-medium text-muted-foreground/75">
+            主观记忆指针（{data?.memories.length ?? 0}）
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy || summarizing || !data || data.memories.length === 0}
+            onClick={() => void triggerSummarize()}
+            className="h-6 px-2 text-[10px]"
+          >
+            {summarizing ? (
+              <Loader2 className="mr-1 size-2.5 animate-spin" />
+            ) : (
+              <Sparkles className="mr-1 size-2.5" />
+            )}
+            压缩阶段摘要
+          </Button>
+        </div>
+
+        {!data || data.memories.length === 0 ? (
+          <p className="text-[10.5px] text-muted-foreground/50">
+            尚无事件库记忆指针（结算、快进或易主/破境后自动生成）。
+          </p>
+        ) : (
+          <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+            {data.memories.slice(0, 30).map((mem) => (
+              <div
+                key={mem.event_id}
+                className="flex items-start justify-between gap-2 rounded-sm border border-border/50 px-2 py-1.5 text-[10.5px]"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {mem.day ? (
+                      <Badge variant="outline" className="text-[9px]">
+                        第{mem.day}天
+                      </Badge>
+                    ) : null}
+                    <Badge
+                      variant={mem.importance >= 5 ? 'default' : 'secondary'}
+                      className="text-[9px]"
+                    >
+                      重要度 {mem.importance}
+                    </Badge>
+                    {mem.covered_by_summary_id ? (
+                      <Badge variant="ghost" className="text-[9px]">
+                        已压缩
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="leading-relaxed text-foreground/85">
+                    {mem.note}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={busy || togglingId === mem.event_id}
+                  onClick={() => void togglePin(mem.event_id, mem.pinned)}
+                  title={mem.pinned ? '取消钉住' : '钉住进上下文'}
+                >
+                  {mem.pinned ? (
+                    <Pin className="size-3 text-gold" />
+                  ) : (
+                    <PinOff className="size-3 text-muted-foreground/50" />
+                  )}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {data && data.summaries.length > 0 ? (
+          <div className="space-y-1 border-t border-border/50 pt-2">
+            <p className="text-[10px] font-medium text-muted-foreground/75">
+              阶段脉络摘要（{data.summaries.length}）
+            </p>
+            {data.summaries.map((node) => (
+              <div
+                key={node.id}
+                className="rounded-sm border border-border/40 bg-ink-900/40 px-2 py-1 text-[10.5px]"
+              >
+                <div className="mb-0.5 flex items-center gap-1.5">
+                  <Badge variant="jade" className="text-[9px]">
+                    第{node.day_start}~{node.day_end}天
+                  </Badge>
+                  <span className="text-[9.5px] text-muted-foreground/60">
+                    覆盖 {node.covered_event_ids.length} 条记忆
+                  </span>
+                </div>
+                <p className="text-foreground/80">{node.content}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </section>
   )
 }

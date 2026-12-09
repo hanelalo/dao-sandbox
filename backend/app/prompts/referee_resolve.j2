@@ -37,12 +37,22 @@
 
 【在场角色当前状态与随身物品】
 {{ character_states | json_pretty }}
+{% if power_brief is defined and power_brief %}
+
+{{ power_brief }}
+{% endif %}
 
 【本场客观事件（裁判全知，不含任何角色内心）】
 {{ visible_history }}
 
 【待裁决行动】
 角色【{{ actor_name }}】（ID：{{ actor_id }}）试图：{{ action_intent }}
+{% if actor_disguise_note is defined and actor_disguise_note %}
+【身份伪装提示（切勿对未识破者透底）】{{ actor_disguise_note }}
+{% endif %}
+{% if fate_dice_constraint is defined and fate_dice_constraint %}
+【命运骰硬约束】{{ fate_dice_constraint }}
+{% endif %}
 
 【裁决原则】
 1. 校验物理、战力与资源消耗的合理性，严禁嘴炮开挂、凭空获得未持有的物品，或无视伤势强行行动。角色只能动用其 inventory 中列出的物品；无主物件只能来自 local_state。

@@ -13,9 +13,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = BACKEND_DIR / "data"
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 
-# V1.6 数据/应用版本。manifest.json 与模板必须声明兼容版本。
-APP_VERSION = "1.6.0"
-SCHEMA_VERSION = "1.6.0"
+# V1.7 数据/应用版本。manifest.json 与模板必须声明兼容版本。
+APP_VERSION = "1.7.0"
+SCHEMA_VERSION = "1.7.0"
 
 StructuredOutputMode = Literal["json_object", "json_schema"]
 
@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     llm_api_max_retries: int = Field(default=2, ge=0, le=5)
     llm_backoff_seconds: float = Field(default=1.0, ge=0.0)
     request_timeout_seconds: float = Field(default=120.0, gt=0.0)
+    # V1.7 M19：单角色上下文字数/token 总预算。
+    character_context_budget: int = Field(default=12000, ge=500, le=200000)
+    # V1.7 M20：单场内同一角色小星级自然提升上限。
+    max_stage_gain_per_scene: int = Field(default=1, ge=0, le=10)
 
     @field_validator("data_dir", "pricing_file")
     @classmethod

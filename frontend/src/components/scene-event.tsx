@@ -1,14 +1,19 @@
 import {
+  AlertTriangle,
   Dices,
   Eye,
   Gavel,
   Quote,
   Sparkles,
   Undo2,
-  UserRound,
   X,
 } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
+import {
+  CharacterAvatar,
+  getAccentPalette,
+  resolveAccentColor,
+} from '@/components/character-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -85,6 +90,22 @@ function stateDiffChips(event: SceneEvent, characters: Character[]) {
         key: `inv-remove-${characterId}`,
         label: `${nameOf(characterId)} 失去：${change.inventory_remove.join('、')}`,
         tone: 'cinnabar',
+      })
+    }
+  }
+  for (const move of event.state_diff.location_moves ?? []) {
+    chips.push({
+      key: `move-${move.character_id}-${move.to_location_id}`,
+      label: `${nameOf(move.character_id)} 移动 → ${move.to_location_id}`,
+      tone: 'jade',
+    })
+  }
+  for (const rc of event.state_diff.realm_changes ?? []) {
+    if (rc.stage_delta) {
+      chips.push({
+        key: `realm-${rc.character_id}`,
+        label: `${nameOf(rc.character_id)} 境界 ${rc.stage_delta > 0 ? '+' : ''}${rc.stage_delta} 级`,
+        tone: 'jade',
       })
     }
   }
@@ -165,6 +186,14 @@ export function SceneEventCard({
           <p className="mt-1.5 font-display text-[14px] leading-relaxed text-[hsl(var(--gold))] text-shadow-gold">
             {event.referee_result}
           </p>
+          {event.fate_dice ? (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <Badge variant="outline" className="text-[9.5px] normal-case">
+                <Dices className="mr-1 size-2.5" />
+                命运骰：{event.fate_dice.tier}（{event.fate_dice.effective_roll}）
+              </Badge>
+            </div>
+          ) : null}
           {event.revealed_phrases.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1">
               {event.revealed_phrases.map((phrase) => (
@@ -185,6 +214,14 @@ export function SceneEventCard({
       )
     : null
   const chips = stateDiffChips(event, characters)
+  const actorChar = event.actor_id
+    ? characters.find((item) => item.id === event.actor_id)
+    : undefined
+  const actorPalette = getAccentPalette(
+    resolveAccentColor(
+      actorChar ?? { id: event.actor_id ?? 'char_unknown', visual: null },
+    ),
+  )
 
   return (
     <article className="animate-rise" style={style}>
@@ -192,9 +229,16 @@ export function SceneEventCard({
         <span className="flex size-5 items-center justify-center rounded-full border border-gold/25 bg-gold/[0.06] font-mono text-[9px] text-gold/70">
           {event.turn}
         </span>
-        <span className="flex items-center gap-1.5 font-display text-[13px] tracking-[0.08em] text-foreground/85">
-          <UserRound className="size-3 text-muted-foreground/60" />
-          {event.actor_name ?? event.actor_id ?? '未知角色'}
+        <span className="flex items-center gap-2 font-display text-[13px] tracking-[0.08em] text-foreground/85">
+          <CharacterAvatar
+            character={actorChar}
+            fallbackName={event.actor_name ?? event.actor_id ?? '未'}
+            fallbackId={event.actor_id ?? 'char_unknown'}
+            size="sm"
+          />
+          <span className={actorPalette.text}>
+            {event.actor_name ?? event.actor_id ?? '未知角色'}
+          </span>
         </span>
         <div className="hairline h-px flex-1" />
         {opportunity ? (
@@ -310,7 +354,12 @@ export function SceneEventCard({
           </div>
         ) : null}
 
-        <div className="relative rounded-sm border border-border/70 bg-white/[0.025] px-3.5 py-2.5">
+        <div
+          className={cn(
+            'relative rounded-sm border border-border/70 border-l-2 bg-white/[0.025] px-3.5 py-2.5',
+            actorPalette.border,
+          )}
+        >
           <Quote className="absolute right-2.5 top-2 size-4 text-gold/15" />
           {event.speech && event.speech.trim().length > 0 ? (
             <p className="pr-6 font-display text-[14.5px] leading-relaxed tracking-[0.02em] text-foreground/95">
@@ -324,15 +373,42 @@ export function SceneEventCard({
         </div>
 
         <div className="rounded-sm border border-dashed border-border/80 bg-ink-800/40 px-3 py-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Gavel className="size-3 text-gold/50" />
             <span className="text-[9px] uppercase tracking-[0.24em] text-muted-foreground/50">
               裁判 · 客观结果
             </span>
+            {event.fate_dice ? (
+              <Badge
+                variant={
+                  event.fate_dice.tier === '大成功' ||
+                  event.fate_dice.tier === '成功'
+                    ? 'default'
+                    : event.fate_dice.tier === '勉强'
+                      ? 'secondary'
+                      : 'cinnabar'
+                }
+                className="ml-auto text-[9.5px] normal-case"
+                title={`原始 ${event.fate_dice.raw_roll} / 修正 ${event.fate_dice.modifier} / 种子 ${event.fate_dice.seed}`}
+              >
+                <Dices className="mr-1 size-2.5" />
+                命运骰 · {event.fate_dice.tier}（{event.fate_dice.effective_roll}）
+              </Badge>
+            ) : null}
           </div>
           <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground/80">
             {event.referee_result}
           </p>
+          {event.rule_warnings && event.rule_warnings.length > 0 ? (
+            <div className="mt-2 space-y-1 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.08] px-2.5 py-1.5 text-[10.5px] text-[hsl(var(--cinnabar-bright))]">
+              {event.rule_warnings.map((warning, idx) => (
+                <div key={idx} className="flex items-start gap-1.5">
+                  <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                  <span>{warning}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {chips.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-1">
               {chips.map((chip) => (

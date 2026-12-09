@@ -24,6 +24,8 @@ class DataManifest(StrictModel):
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC)
     )
+    revision: int = Field(default=1, ge=1)
+    migration_notes: list[str] = Field(default_factory=list)
 
     @field_validator("schema_version")
     @classmethod

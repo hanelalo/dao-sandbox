@@ -4,12 +4,18 @@ import {
   Loader2,
   Plus,
   ScrollText,
+  Search,
   Settings2,
   Users,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  CharacterAvatar,
+  getAccentPalette,
+  resolveAccentColor,
+} from '@/components/character-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -24,6 +30,8 @@ import type { RumorItem } from '@/types/api'
 export function LeftPanel() {
   const world = useSandboxStore((state) => state.world)
   const characters = useSandboxStore((state) => state.characters)
+  const factionEntities = useSandboxStore((state) => state.factions)
+  const locationEntities = useSandboxStore((state) => state.locations)
   const scenes = useSandboxStore((state) => state.scenes)
   const selectedCharId = useSandboxStore((state) => state.selectedCharId)
   const currentSceneId = useSandboxStore((state) => state.currentSceneId)
@@ -39,6 +47,8 @@ export function LeftPanel() {
   const isInjecting = useSandboxStore((state) => state.isInjecting)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
   const setWorld = useSandboxStore((state) => state.setWorld)
+  const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
+  const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
   const busy =
     isGenerating || isSettling || isInjecting || isTimeskipping
 
@@ -52,7 +62,73 @@ export function LeftPanel() {
   const [newRumorText, setNewRumorText] = useState('')
   const [newRumorDays, setNewRumorDays] = useState('14')
   const [rumorSaving, setRumorSaving] = useState(false)
+  const [charSearch, setCharSearch] = useState('')
+  const [charGroupBy, setCharGroupBy] = useState<
+    'all' | 'tier' | 'faction' | 'location'
+  >('all')
+  const [poolScrollTop, setPoolScrollTop] = useState(0)
   const rumorDisabled = busy || rumorSaving || !world
+
+  const filteredCharacters = useMemo(() => {
+    const query = charSearch.trim().toLowerCase()
+    if (!query) return characters
+    return characters.filter((char) => {
+      const text = [
+        char.immutable_core.name,
+        char.evolving_profile.identity,
+        char.progression.tier,
+        char.location,
+      ]
+        .join(' ')
+        .toLowerCase()
+      return text.includes(query)
+    })
+  }, [charSearch, characters])
+
+  const groupedCharacters = useMemo(() => {
+    if (charGroupBy === 'all') return null
+    const buckets = new Map<string, typeof filteredCharacters>()
+    const tierLabels: Record<string, string> = {
+      protagonist: '主角',
+      major: '主要角色',
+      minor: '次要角色',
+      extra: '群演/路人',
+    }
+    for (const char of filteredCharacters) {
+      let groupLabel = '未分类'
+      if (charGroupBy === 'tier') {
+        groupLabel = tierLabels[char.tier_level ?? 'major'] ?? '主要角色'
+      } else if (charGroupBy === 'location') {
+        const loc = char.location_id
+          ? locationEntities.find((l) => l.id === char.location_id)
+          : null
+        groupLabel = loc?.name ?? (char.location || '未知地点')
+      } else if (charGroupBy === 'faction') {
+        const firstFac = char.faction_ids?.[0]
+        const fac = firstFac
+          ? factionEntities.find((f) => f.id === firstFac)
+          : null
+        groupLabel = fac?.name ?? '无门无派'
+      }
+      const list = buckets.get(groupLabel) ?? []
+      list.push(char)
+      buckets.set(groupLabel, list)
+    }
+    return Array.from(buckets.entries())
+  }, [charGroupBy, factionEntities, filteredCharacters, locationEntities])
+
+  const ROW_HEIGHT = 72
+  const VIEWPORT_HEIGHT = 340
+  const useVirtual = charGroupBy === 'all' && filteredCharacters.length > 25
+  const startIdx = useVirtual
+    ? Math.max(0, Math.floor(poolScrollTop / ROW_HEIGHT) - 3)
+    : 0
+  const visibleCount = useVirtual
+    ? Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + 6
+    : filteredCharacters.length
+  const visibleFlatChars = useVirtual
+    ? filteredCharacters.slice(startIdx, startIdx + visibleCount)
+    : filteredCharacters
 
   const saveRumors = async (next: RumorItem[], message: string) => {
     setRumorSaving(true)
@@ -108,26 +184,49 @@ export function LeftPanel() {
     Math.max(0, rumor.expires_day - currentDay)
 
   return (
-    <aside className="flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/55">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-3 pl-4">
-        <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/70">
-          山河概览
-        </span>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setWorldConfigOpen(true)}
-            disabled={busy}
-            title="世界设定（基调 / 规则 / 时钟 / 势力 / 传闻）"
-          >
-            <Settings2 className="size-3.5" />
-          </Button>
-          <span className="font-mono text-[10px] text-muted-foreground/40">
-            {characters.length} 人
+    <>
+      {leftDrawerOpen ? (
+        <div
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          onClick={() => setLeftDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <aside
+        className={cn(
+          'flex w-[260px] shrink-0 flex-col border-r border-border/80 bg-ink-900/95 backdrop-blur-xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 lg:bg-ink-900/55',
+          'fixed inset-y-0 left-0 z-50',
+          leftDrawerOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-3 pl-4">
+          <span className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground/70">
+            山河概览
           </span>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setWorldConfigOpen(true)}
+              disabled={busy}
+              title="世界设定（基调 / 规则 / 时钟 / 势力 / 传闻）"
+            >
+              <Settings2 className="size-3.5" />
+            </Button>
+            <span className="font-mono text-[10px] text-muted-foreground/40">
+              {characters.length} 人
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setLeftDrawerOpen(false)}
+              className="lg:hidden"
+              title="收起山河概览"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
         </div>
-      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
         <section>
@@ -192,80 +291,274 @@ export function LeftPanel() {
             <p className="rounded-sm border border-dashed border-border/60 px-2.5 py-3 text-[10.5px] leading-relaxed text-muted-foreground/50">
               当前世界暂无角色。点击上方「新建」手动或用 AI 生成原创角色。
             </p>
-          ) : null}
-          <div className="space-y-1">
-            {characters.map((character) => {
-              const selected = character.id === selectedCharId
-              const bottleneck =
-                character.progression.bottleneck.locked &&
-                character.progression.exp_progress >= 100
-              return (
-                <button
-                  key={character.id}
-                  type="button"
-                  onClick={() =>
-                    selectCharacter(selected ? null : character.id)
-                  }
-                  className={cn(
-                    'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
-                    selected
-                      ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
-                      : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'size-1.5 shrink-0 rounded-full',
-                          character.status.alive
-                            ? 'bg-jade'
-                            : 'bg-cinnabar',
-                        )}
-                      />
-                      <span className="truncate font-display text-[13.5px] tracking-wide text-foreground/90">
-                        {character.immutable_core.name}
-                      </span>
-                      {bottleneck ? (
-                        <span
-                          className="size-1.5 rounded-full bg-cinnabar shadow-[0_0_8px_hsl(var(--cinnabar))]"
-                          title="瓶颈已满，急需机缘"
-                        />
-                      ) : null}
+          ) : (
+            <div className="mb-2 space-y-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2 top-2 size-3 text-muted-foreground/45" />
+                <Input
+                  value={charSearch}
+                  onChange={(event) => {
+                    setCharSearch(event.target.value)
+                    setPoolScrollTop(0)
+                  }}
+                  placeholder="搜索角色名 / 境界 / 地点"
+                  className="h-7 pl-6 text-[10.5px]"
+                />
+              </div>
+              <div className="grid grid-cols-4 gap-1 rounded-sm border border-border/60 bg-ink-800/60 p-0.5 text-[9.5px]">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['tier', '分级'],
+                    ['faction', '势力'],
+                    ['location', '地点'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setCharGroupBy(mode)
+                      setPoolScrollTop(0)
+                    }}
+                    className={cn(
+                      'rounded-[2px] py-0.5 transition-colors',
+                      charGroupBy === mode
+                        ? 'bg-gold/15 text-gold'
+                        : 'text-muted-foreground/60 hover:text-foreground',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {groupedCharacters ? (
+            <div className="space-y-2.5">
+              {groupedCharacters.map(([groupLabel, items]) => (
+                <div key={groupLabel} className="space-y-1">
+                  <div className="flex items-center justify-between px-1 text-[9.5px] tracking-wide text-gold/70">
+                    <span className="truncate">{groupLabel}</span>
+                    <span className="font-mono text-muted-foreground/50">
+                      {items.length}
                     </span>
-                    <ChevronRight
-                      className={cn(
-                        'size-3 shrink-0 text-muted-foreground/30 transition-transform',
-                        selected && 'translate-x-0.5 text-gold/60',
-                      )}
-                    />
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
-                      {character.progression.tier} ·{' '}
-                      {character.evolving_profile.identity}
-                    </span>
-                    <span
+                  {items.map((character) => {
+                    const selected = character.id === selectedCharId
+                    const bottleneck =
+                      character.progression.bottleneck.locked &&
+                      character.progression.exp_progress >= 100
+                    const palette = getAccentPalette(
+                      resolveAccentColor(character),
+                    )
+                    return (
+                      <button
+                        key={character.id}
+                        type="button"
+                        onClick={() => {
+                          selectCharacter(selected ? null : character.id)
+                          setLeftDrawerOpen(false)
+                        }}
+                        className={cn(
+                          'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
+                          selected
+                            ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
+                            : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-r-full',
+                            palette.bar,
+                          )}
+                        />
+                        <div className="flex items-center justify-between gap-2 pl-1">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <CharacterAvatar character={character} size="sm" />
+                            <span className="min-w-0">
+                              <span className="flex items-center gap-1.5">
+                                <span className="truncate font-display text-[13.5px] tracking-wide text-foreground/90">
+                                  {character.immutable_core.name}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'size-1.5 shrink-0 rounded-full',
+                                    character.status.alive
+                                      ? 'bg-jade'
+                                      : 'bg-cinnabar',
+                                  )}
+                                />
+                                {bottleneck ? (
+                                  <span
+                                    className="size-1.5 rounded-full bg-cinnabar shadow-[0_0_8px_hsl(var(--cinnabar))]"
+                                    title="瓶颈已满，急需机缘"
+                                  />
+                                ) : null}
+                              </span>
+                            </span>
+                          </span>
+                          <ChevronRight
+                            className={cn(
+                              'size-3 shrink-0 text-muted-foreground/30 transition-transform',
+                              selected && 'translate-x-0.5 text-gold/60',
+                            )}
+                          />
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 pl-1">
+                          <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
+                            {character.progression.tier} ·{' '}
+                            {character.evolving_profile.identity}
+                          </span>
+                          <span
+                            className={cn(
+                              'shrink-0 text-[9.5px]',
+                              character.status.alive
+                                ? 'text-jade/80'
+                                : 'text-cinnabar',
+                            )}
+                          >
+                            {character.status.alive
+                              ? character.status.hp
+                              : '陨落'}
+                          </span>
+                        </div>
+                        <Progress
+                          value={character.progression.exp_progress}
+                          className="mt-1.5 h-0.5 bg-ink-700/80"
+                        />
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              onScroll={
+                useVirtual
+                  ? (e) => setPoolScrollTop(e.currentTarget.scrollTop)
+                  : undefined
+              }
+              style={
+                useVirtual
+                  ? { maxHeight: `${VIEWPORT_HEIGHT}px`, overflowY: 'auto' }
+                  : undefined
+              }
+            >
+              <div
+                style={
+                  useVirtual
+                    ? {
+                        height: `${filteredCharacters.length * ROW_HEIGHT}px`,
+                        position: 'relative',
+                      }
+                    : undefined
+                }
+                className={useVirtual ? undefined : 'space-y-1'}
+              >
+                {visibleFlatChars.map((character, idx) => {
+                  const selected = character.id === selectedCharId
+                  const bottleneck =
+                    character.progression.bottleneck.locked &&
+                    character.progression.exp_progress >= 100
+                  const palette = getAccentPalette(
+                    resolveAccentColor(character),
+                  )
+                  const absIdx = startIdx + idx
+                  return (
+                    <button
+                      key={character.id}
+                      type="button"
+                      onClick={() => {
+                        selectCharacter(selected ? null : character.id)
+                        setLeftDrawerOpen(false)
+                      }}
+                      style={
+                        useVirtual
+                          ? {
+                              position: 'absolute',
+                              top: `${absIdx * ROW_HEIGHT}px`,
+                              left: 0,
+                              right: 0,
+                              height: `${ROW_HEIGHT - 4}px`,
+                            }
+                          : undefined
+                      }
                       className={cn(
-                        'shrink-0 text-[9.5px]',
-                        character.status.alive
-                          ? 'text-jade/80'
-                          : 'text-cinnabar',
+                        'group relative w-full overflow-hidden rounded-sm border px-2.5 py-2 text-left transition-all',
+                        selected
+                          ? 'border-gold/40 bg-gold/[0.07] shadow-[inset_0_0_18px_hsl(var(--gold)/0.06)]'
+                          : 'border-transparent hover:border-border/80 hover:bg-white/[0.025]',
                       )}
                     >
-                      {character.status.alive
-                        ? character.status.hp
-                        : '陨落'}
-                    </span>
-                  </div>
-                  <Progress
-                    value={character.progression.exp_progress}
-                    className="mt-1.5 h-0.5 bg-ink-700/80"
-                  />
-                </button>
-              )
-            })}
-          </div>
+                      <span
+                        className={cn(
+                          'absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded-r-full',
+                          palette.bar,
+                        )}
+                      />
+                      <div className="flex items-center justify-between gap-2 pl-1">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <CharacterAvatar character={character} size="sm" />
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate font-display text-[13.5px] tracking-wide text-foreground/90">
+                                {character.immutable_core.name}
+                              </span>
+                              <span
+                                className={cn(
+                                  'size-1.5 shrink-0 rounded-full',
+                                  character.status.alive
+                                    ? 'bg-jade'
+                                    : 'bg-cinnabar',
+                                )}
+                              />
+                              {bottleneck ? (
+                                <span
+                                  className="size-1.5 rounded-full bg-cinnabar shadow-[0_0_8px_hsl(var(--cinnabar))]"
+                                  title="瓶颈已满，急需机缘"
+                                />
+                              ) : null}
+                            </span>
+                          </span>
+                        </span>
+                        <ChevronRight
+                          className={cn(
+                            'size-3 shrink-0 text-muted-foreground/30 transition-transform',
+                            selected && 'translate-x-0.5 text-gold/60',
+                          )}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2 pl-1">
+                        <span className="truncate text-[10px] tracking-wide text-muted-foreground/65">
+                          {character.progression.tier} ·{' '}
+                          {character.evolving_profile.identity}
+                        </span>
+                        <span
+                          className={cn(
+                            'shrink-0 text-[9.5px]',
+                            character.status.alive
+                              ? 'text-jade/80'
+                              : 'text-cinnabar',
+                          )}
+                        >
+                          {character.status.alive
+                            ? character.status.hp
+                            : '陨落'}
+                        </span>
+                      </div>
+                      <Progress
+                        value={character.progression.exp_progress}
+                        className="mt-1.5 h-0.5 bg-ink-700/80"
+                      />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         <Separator className="my-4 bg-border/60" />
@@ -292,7 +585,10 @@ export function LeftPanel() {
                   <button
                     key={scene.scene_id}
                     type="button"
-                    onClick={() => selectScene(scene.scene_id)}
+                    onClick={() => {
+                      selectScene(scene.scene_id)
+                      setLeftDrawerOpen(false)
+                    }}
                     className={cn(
                       'w-full rounded-sm border px-2.5 py-2 text-left transition-colors',
                       active
@@ -455,5 +751,6 @@ export function LeftPanel() {
         </p>
       </div>
     </aside>
+    </>
   )
 }

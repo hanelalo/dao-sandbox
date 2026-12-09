@@ -168,9 +168,10 @@
 
 ### Milestone 16：沙盒可视化与工作台质感升级
 - ⛔ ~~**动态人物关系图谱**~~：已移至 **M24 大世界工作台**，基于实体层支持按势力 / 弧线 / 地点筛选子图（见 `docs/07` §13）。
-- [ ] **角色视觉辨识度**：支持为角色分配主题色标与印章/头像（默认汉字印章 + 可选本地图片），贯穿角色池、微观舞台、时间轴与关系图谱，降低多人对戏扫读成本。
-- [ ] **导演工作流与上手引导**：优化空状态的新手引导与“立即开演”入口，提炼高频操作快捷入口并补充键盘快捷键（如单步推演、快捷降下天道、切换视图）。
+- [x] **角色视觉辨识度**：支持为角色分配主题色标与印章/头像（默认汉字印章 + 可选本地图片），贯穿角色池、微观舞台、时间轴与关系图谱，降低多人对戏扫读成本。
+- [x] **导演工作流与上手引导**：优化空状态的新手引导与“立即开演”入口，提炼高频操作快捷入口并补充键盘快捷键（如单步推演、快捷降下天道、切换视图）。
 - **验收标准（DoD）**：3~8 人局下多人对戏的发言归属一眼可辨；高频创作路径无需频繁翻找系统菜单；`npm run build` 零报错且窄屏布局正常。
+- **完成记录（2026-12-09）**：后端新增 `avatar_utils.py`（PNG/JPEG/WebP 魔数校验、<=512KB、禁 SVG/伪造扩展名），`CharacterVisual` / `CharacterVisualPatch` 防止 PATCH/POST 伪造 `avatar_file`，`StateManager` 扩展 `binary_writes` 与 `assets/avatars/` 原子存取，`POST/GET/DELETE /api/characters/{id}/avatar` 与删角色联动清理头像、时光机恢复及模板 zip 导出/导入；`seal_text` 接入秘密隔离安检。前端新增 `CharacterAvatar`（8 种传统色标 + ID 确定性哈希兜底 + 汉字印章 + 本地头像）贯穿角色池/舞台事件/直播草稿/时间轴/X 光面板/新建角色，新增 `OnboardingGuide` 开书三步指引、`useHotkeys`（`1`/`2`/`Space`/`I`/`N`/`?`）与 `HotkeysDialog`，以及 `<1024px` 窄屏左右滑出抽屉适配。验证：后端 `pytest -q` **338 passed**（含新增 `tests/test_v16_m16_visual_and_ux.py` 8 项）、`ruff check app tests scripts`、`mypy app`、前端 `npm run build` 与三个离线脚本均零报错通过，V1.6 正式收口。
 
 ### 🚫 V1.6 明确不做（Out of Scope）
 - ❌ 引入任何数据库或向量库（SQLite / Postgres / Redis / Chroma 等；所有已规划版本均不做，见 `docs/07` 决策 D-2 / D-3）
@@ -187,30 +188,34 @@
 - [x] **V1.7 / V2.0 设计基线**：`docs/07_Grand_World_Design.md`（2026-12-08），含目标量级、缺口分析、规划决策 D-1~D-5、数据布局与 1.6→1.7 迁移、各里程碑 Schema / API、ADR-V17 / V20、风险与测试矩阵；后续实现以该文档为准，每个里程碑开工前先细化对应章节。
 
 ### Milestone 17：世界底座实体化
-- [ ] **实体 Schema 与存储**：`power_system.json`（有序境界阶梯 + 星级 + 越阶规则）、`locations/`（地点树、相邻路程、控制势力）、`factions/`（成员与职位、敌友关系、实力）、`items/`（关键物品、唯一性、持有者 / 所在地、来历）；`StateManager.commit()` 增加实体引用完整性校验。
-- [ ] **角色分级与实体引用**：`Character` 新增 `tier_level`（protagonist / major / minor / extra）、`location_id`、`progression.realm_id / stage_index`；成员与持有关系以势力 / 物品实体为唯一事实来源。
-- [ ] **`WorldRepository` 内存索引**：启动加载 + 多维索引 + 随事务增量更新 + `.cache/` 派生缓存；推演热路径移除 `list_characters()` / `list_scenes()` 全量读盘。
-- [ ] **1.6 → 1.7 存档无损迁移**：境界 / 地点 / 势力自动实体化、默认身份面具、`hidden_truth` → Fact、`private_memory` → 事件（迁移在单事务中完成并完整备份）。
-- [ ] **基础实体管理 UI 与压测数据**：世界设定抽屉新增境界 / 地点 / 势力 / 物品 Tab；角色池分组 + 虚拟滚动 + 搜索 + 分页 API；`scripts/gen_stress_world.py` 确定性生成规模压测存档。
+- [x] **实体 Schema 与存储**：`power_system.json`（有序境界阶梯 + 星级 + 越阶规则）、`locations/`（地点树、相邻路程、控制势力）、`factions/`（成员与职位、敌友关系、实力）、`items/`（关键物品、唯一性、持有者 / 所在地、来历）；`StateManager.commit()` 增加实体引用完整性校验。
+- [x] **角色分级与实体引用**：`Character` 新增 `tier_level`（protagonist / major / minor / extra）、`location_id`、`progression.realm_id / stage_index`；成员与持有关系以势力 / 物品实体为唯一事实来源。
+- [x] **`WorldRepository` 内存索引**：启动加载 + 多维索引 + 随事务增量更新 + `.cache/` 派生缓存；推演热路径移除 `list_characters()` / `list_scenes()` 全量读盘。
+- [x] **1.6 → 1.7 存档无损迁移**：境界 / 地点 / 势力自动实体化、默认身份面具、hidden_truth → Fact、private_memory → 事件（M17 已完成境界/地点/势力实体化与单事务完整备份，默认面具/Fact 迁移随 M18 落地，事件库迁移随 M19 落地，见 `docs/07` §5.2）。
+- [x] **基础实体管理 UI 与压测数据**：世界设定抽屉新增境界 / 地点 / 势力 / 物品 Tab；角色池分组 + 虚拟滚动 + 搜索 + 分页 API；`scripts/gen_stress_world.py` 确定性生成规模压测存档。
 - **验收标准（DoD）**：3 套内置模板迁移后 Schema 与引用完整性全部通过；300 角色 / 1000 场景压测存档下冷启动 ≤ 3s、单轮非 LLM 开销 ≤ 200ms；V1.6 全部测试保持通过。
+- **完成记录（2026-12-09）**：`APP_VERSION` / `SCHEMA_VERSION` 升级至 `1.7.0`；新增 `entities.py`、`world_repository.py`、`migration_v17.py` 与 `/api/power_system`、`/api/locations`、`/api/factions`、`/api/items` CRUD 路由及 `/api/characters` 分页，打通 `StateManager` 单事务引用完整性校验、`WorldRepository` 增量钩子与 `.cache/index.json` 损坏静默重建，模板/时光机支持 1.7 实体与 `.cache/` 排除及自动迁移；前端世界设定抽屉新增四大实体管理 Tab，角色池支持分级分组、搜索与虚拟滚动，Inspector 下拉联动地点与势力。验证：`pytest -v` **346 passed**（含新增 `tests/test_v17_m17_entities.py` 8 项；300 角色 / 60 地点 / 20 势力 / 200 物品 / 1000 场景压测实测 `cold_start=0.092s`、`context=6.36ms`、`next_turn=15.77ms`，推演热路径 0 次全量读盘）、`ruff check app tests scripts`、`mypy app`、`npm run build` 及三个离线脚本全部通过。
 
 ### Milestone 18：事实账本与身份面具
-- [ ] **事实账本（Fact）**：`secret → restricted → public` 生命周期、按角色 / 势力知晓、揭示与公开化流程（公开化走审批）；场景 `hidden_truth` 等字段保留为编辑入口并自动同步为场景作用域 Fact。
-- [ ] **身份面具（Persona）与相识关系**：化名 / 伪装、`acquaintances` 记录“以为对方是谁、是否知道真身”、场景参与面具与 `hidden_presence`（如寄居戒指的灵魂）；删除向角色注入全体真名表的逻辑。
-- [ ] **观察者安检**：禁词按“本场相关实体 + 该角色不知道的事实 + critical 全局禁词 + 未识破的真名 + 他人内心”计算，复杂度与历史总量无关；新旧安检对照测试。
+- [x] **事实账本（Fact）**：`secret → restricted → public` 生命周期、按角色 / 势力知晓、揭示与公开化流程（公开化走审批）；场景 `hidden_truth` 等字段保留为编辑入口并自动同步为场景作用域 Fact。
+- [x] **身份面具（Persona）与相识关系**：化名 / 伪装、`acquaintances` 记录“以为对方是谁、是否知道真身”、场景参与面具与 `hidden_presence`（如寄居戒指的灵魂）；删除向角色注入全体真名表的逻辑。
+- [x] **观察者安检**：禁词按“本场相关实体 + 该角色不知道的事实 + critical 全局禁词 + 未识破的真名 + 他人内心”计算，复杂度与历史总量无关；新旧安检对照测试。
 - **验收标准（DoD）**：化名不泄露真名、`hidden_presence` 对非知情者（含选角模型）不可见、restricted 事实不越界、公开化后不再误伤；V1.6 全部隔离负向测试保持通过。
+- **完成记录（2026-12-09）**：新增 `schemas/knowledge.py`、`services/knowledge_service.py`、`api/facts.py` 与 `/api/characters/{id}/knowledge`；实现 `Fact`（`secret → restricted → public`）、`Persona`（唯一真身校验与默认真身面具）、`acquaintances` 与场景 `participant_options`（出场面具、`hidden_presence` 与 `hidden_aware_ids`），移除向角色注入全体真名表的逻辑并升级 1.6→1.7 迁移第 6 步；实现五项观察者安检规约（复杂度仅与相关实体成正比）与公开化二次确认防误伤机制；前端新增世界设定「事实账本」Tab、X 光抽屉「他知道什么」认知面板及开台化名/隐匿存在配置。验证：后端 `pytest -v` **354 passed**（含 `tests/test_v17_m18_knowledge.py` 8 项；300 角色/1000 场景压测实测 `next_turn=28.62ms` 且 0 次全量扫盘）、`ruff check app tests scripts`、`mypy app`、前端 `npm run build` 与三个离线脚本全部零报错通过。
 
 ### Milestone 19：全局事件库与记忆召回
-- [ ] **全局事件库**：`events/` 按 200 条分块整体原子覆盖；结算浓缩为场景摘要 + 关键节拍；破境 / 死亡 / 易主 / 势力变动 / 日常均写为事件；内存倒排索引。
-- [ ] **角色记忆指针与核心承诺**：`MemoryRef`（事件 + 主观解读 + 重要度 + 钉住）、`core_commitments`；复盘输出改为主观记忆写入。
-- [ ] **四路召回与上下文预算器**：钉住 / 实体触发 / 近期 / 分层摘要（角色阶段 → 弧线 → 卷）；token 预算分配；场内前缀稳定以命中缓存；本场历史过长时折叠前情；`world_rules` 角色可知版本注入角色 System。
+- [x] **全局事件库**：`events/` 按 200 条分块整体原子覆盖；结算浓缩为场景摘要 + 关键节拍；破境 / 死亡 / 易主 / 势力变动 / 日常均写为事件；内存倒排索引。
+- [x] **角色记忆指针与核心承诺**：`MemoryRef`（事件 + 主观解读 + 重要度 + 钉住）、`core_commitments`；复盘输出改为主观记忆写入。
+- [x] **四路召回与上下文预算器**：钉住 / 实体触发 / 近期 / 分层摘要（角色阶段 → 弧线 → 卷）；token 预算分配；场内前缀稳定以命中缓存；本场历史过长时折叠前情；`world_rules` 角色可知版本注入角色 System。
 - **验收标准（DoD）**：第 300 场时角色仍能正确引用第 1 场的核心事件；上下文不超预算；摘要与写回内容通过观察者安检。
+- **完成记录（2026-12-09）**：新增 `schemas/events.py`、`services/memory_service.py` 与 `api/events.py`；实现 `events/chunk_NNNNNN.json`（每块 200 条原子覆盖）与 `summaries/sum_*.json` 分层摘要存储、`StateManager` 引用完整性校验、`WorldRepository`（`_CACHE_VERSION = 3`）事件倒排索引与 1.6→1.7 迁移第 7 步（`private_memory` 无损转为 `legacy_memory` 事件 + `MemoryRef`）；实现四路记忆召回（`① 核心承诺/钉住 -> ④ 阶段摘要 -> ② 非自身实体触发 top 10 -> ③ 近期未覆盖 6 条`）与场内前缀稳定缓存、`CHARACTER_CONTEXT_BUDGET`（15%/30%/40%/15% 顺延分配）与快模型前情折叠（含观察者安检）、未覆盖记忆 >30 自动压缩最旧 20 条，以及 `world.character_rules_summary` 角色 System 常识注入；打通结算/快进/干预/破境/死亡/易主/势力变动全生命周期写事件与 `/api/characters/{id}/memories`、`/commitments`、`/api/world/rules-summary` 接口及前端 X 光记忆面板/世界常识编辑。验证：后端 `pytest -v` **363 passed**（含新增 `tests/test_v17_m19_memory.py` 9 项）、`ruff check app tests scripts`、`mypy app`、前端 `npm run build` 与三个离线脚本全部零报错通过。
 
 ### Milestone 20：规则护栏与裁判增强
-- [ ] **确定性境界比较提示**：基于境界阶梯与物品属性为裁判生成战力参考（不进入角色上下文）。
-- [ ] **`state_diff` 硬校验**：未持有物品不可用、unique 物品唯一持有、死者不可行动、单场境界变化上限、地点必须存在；死亡与易主一律走提案；校验失败带错重试。
-- [ ] **可选命运骰**：代码掷骰决定成功档位并写入事件，撤回 / 重骰可复现。
+- [x] **确定性境界比较提示**：基于境界阶梯与物品属性为裁判生成战力参考（不进入角色上下文）。
+- [x] **`state_diff` 硬校验**：未持有物品不可用、unique 物品唯一持有、死者不可行动、单场境界变化上限、地点必须存在；死亡与易主一律走提案；校验失败带错重试。
+- [x] **可选命运骰**：代码掷骰决定成功档位并写入事件，撤回 / 重骰可复现。
 - **验收标准（DoD）**：非法 diff 100% 被拦截；掷骰结果可复现。（可在 M18 完成后与 M19 并行）
+- **完成记录（2026-12-09）**：新增 `schemas/rules.py` 与 `services/rules_service.py`，扩展 `RefereeStateDiff`（`item_transfers`、`location_moves`、`realm_changes`、`deaths`）与 `Scene.pending_rule_proposals` / `SceneEvent.fate_dice` / `rule_warnings`；实现裁判专属 `power_brief`（Top 6 对、绝不进入角色上下文）、纯代码 `validate_state_diff` 硬校验与高影响提案路由（未持有物品、unique 冲突、死者再行动、超 `MAX_STAGE_GAIN_PER_SCENE` 与不存在地点 100% 拦截；带错重试裁判最多 2 次，耗尽则丢弃非法部分并保留叙事+标记「规则冲突已拦截」；死亡、易主与顺阶突破一律生成提案经 `POST /api/scenes/{id}/proposals/{proposal_id}` 审批落盘并写事件库；支持 `undo_turn` 同步回滚提案）及确定性命运骰（受境界差与异宝修正，写入 `SceneEvent` 支持撤回/同种子重骰精确复现）；前端增加命运骰开关、事件命运骰徽标、规则冲突拦截告警与舞台高影响提案审批卡片。验证：后端 `pytest -v` **367 passed**（含新增 `tests/test_v17_m20_rules.py` 4 项）、`ruff check app tests scripts`、`mypy app`、前端 `npm run build` 与三个离线脚本全部零报错通过，V1.7 正式收口。
 
 ### 🚫 V1.7 明确不做（Out of Scope）
 - ❌ 数据库、向量库

@@ -9,7 +9,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import ValidationError
 
@@ -27,10 +27,15 @@ from app.schemas.api import (
     CreateSceneRequest,
     ExpiredClockNotice,
     NextTurnPayload,
+    ResolveRuleProposalResponse,
     ScenePatch,
     UndoTurnPayload,
 )
 from app.schemas.character import Character
+from app.schemas.entities import Item
+from app.schemas.events import MAX_PINNED_MEMORIES, MemoryRef, WorldEvent
+from app.schemas.knowledge import Acquaintance, Fact
+from app.schemas.rules import FateDiceRoll
 from app.schemas.scene import (
     MAX_TURN_SNAPSHOTS,
     Scene,
@@ -41,6 +46,7 @@ from app.schemas.world import World
 from app.services.errors import (
     InvalidOperationError,
     OperationConflictError,
+    ResourceNotFoundError,
     SecretLeakError,
 )
 from app.services.guards import (
@@ -55,8 +61,14 @@ from app.services.guards import (
     validate_visible_to,
 )
 from app.services.history_service import HistoryService
+from app.services.knowledge_service import KnowledgeService, split_fact_clauses
 from app.services.lore_service import LoreService
+from app.services.memory_service import MemoryService, estimate_tokens
+from app.services.rules_service import RulesService, RulesValidationResult
 from app.services.scene_locks import SceneLocks
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +95,10 @@ class StageService:
         usage: UsageTracker | None = None,
         history: HistoryService | None = None,
         lore: LoreService | None = None,
+        repo: WorldRepository | None = None,
+        knowledge: KnowledgeService | None = None,
+        memory: MemoryService | None = None,
+        rules: RulesService | None = None,
     ) -> None:
         self._state = state
         self._context = context
@@ -90,7 +106,42 @@ class StageService:
         self._locks = locks
         self._usage = usage
         self._history = history
-        self._lore = lore or LoreService(state=state, context=context)
+        self._repo = repo
+        self._knowledge = knowledge or KnowledgeService(
+            state=state, repo=repo, context=context
+        )
+        self._lore = lore or LoreService(
+            state=state,
+            context=context,
+            repo=repo,
+            knowledge=self._knowledge,
+        )
+        self._memory = memory or MemoryService(
+            state=state,
+            repo=repo,
+            knowledge=self._knowledge,
+            context=context,
+            gateway=gateway,
+        )
+        self._rules = rules or RulesService(state=state, repo=repo)
+
+    def _list_scenes(self) -> list[Scene]:
+        if self._repo is not None:
+            return self._repo.list_scenes()
+        return self._state.list_scenes()
+
+    def _load_scene_fast(self, scene_id: str) -> Scene:
+        if self._repo is not None:
+            try:
+                return self._repo.get_scene(scene_id)
+            except FileNotFoundError:
+                pass
+        return load_scene_or_404(self._state, scene_id)
+
+    def _load_world_fast(self) -> World:
+        if self._repo is not None:
+            return self._repo.get_world()
+        return self._state.load_world()
 
     # ------------------------------------------------------------------ 创建
     def create_scene(self, request: CreateSceneRequest) -> Scene:
@@ -101,16 +152,32 @@ class StageService:
                 f"单场最多支持 {MAX_ACTIVE_PARTICIPANTS} 名参与者"
             )
 
+        participants_map: dict[str, Character] = {}
         for character_id in request.participants:
             character = load_character_or_404(self._state, character_id)
             ensure_alive(character, label="场景参与者")
+            participants_map[character_id] = character
 
-        existing_scenes = self._state.list_scenes()
-        active_scenes = [
-            existing
-            for existing in existing_scenes
-            if existing.status == "ACTIVE"
-        ]
+        for cid, option in request.participant_options.items():
+            if (
+                option.persona_id is not None
+                and participants_map[cid].persona_by_id(option.persona_id)
+                is None
+            ):
+                raise InvalidOperationError(
+                    f"角色 {cid} 不存在面具 {option.persona_id}"
+                )
+
+        existing_scenes = self._list_scenes()
+        active_scenes = (
+            self._repo.active_scenes()
+            if self._repo is not None
+            else [
+                existing
+                for existing in existing_scenes
+                if existing.status == "ACTIVE"
+            ]
+        )
         if active_scenes:
             raise OperationConflictError(
                 f"已有进行中的场景 {active_scenes[0].scene_id}，"
@@ -118,9 +185,18 @@ class StageService:
             )
 
         scene_id = request.scene_id or f"scene_{uuid.uuid4().hex[:8]}"
+        if self._state.scene_path(scene_id).exists():
+            raise OperationConflictError(f"场景已存在：{scene_id}")
         scene = request.to_scene(scene_id)
         world = self._state.load_world()
-        validate_scene_setup(self._context, self._state, world, scene)
+        validate_scene_setup(
+            self._context,
+            self._state,
+            world,
+            scene,
+            repo=self._repo,
+            knowledge=self._knowledge,
+        )
         # 新场景的隐藏真相 / 机缘可能让之前合法的公开词条变成泄露源；
         # 落盘前用“现有场景 + 新场景”重新跑一遍词条安检。
         lorebook = self._state.load_lorebook()
@@ -129,14 +205,26 @@ class StageService:
             [*existing_scenes, scene],
             lorebook.entries,
             [rumor.content for rumor in world.macro_state.public_rumors],
+            knowledge=self._knowledge,
         )
         # 首次操作前确保数据仓库已存在，避免新建场景被算进 initial 基线。
         if self._history is not None:
             self._history.ensure_repo()
-        try:
-            self._state.create_scene(scene)
-        except FileExistsError as exc:
-            raise OperationConflictError(f"场景已存在：{scene_id}") from exc
+        truth_fact, delete_fact_ids = self._knowledge.sync_scene_truth_fact(
+            scene
+        )
+        updated_acqs = self._knowledge.sync_scene_acquaintances(
+            scene,
+            participants_map,
+        )
+        self._state.commit(
+            StateWrites(
+                scene=scene,
+                characters=updated_acqs,
+                facts=[truth_fact] if truth_fact is not None else (),
+                delete_fact_ids=delete_fact_ids,
+            )
+        )
         if self._history is not None:
             self._history.commit(
                 "create_scene",
@@ -260,6 +348,10 @@ class StageService:
                     item.model_copy(deep=True)
                     for item in patch.hidden_opportunities
                 ]
+            if patch.participant_options is not None:
+                updated.participant_options = copy.deepcopy(
+                    patch.participant_options
+                )
 
             try:
                 updated = Scene.model_validate(
@@ -268,16 +360,29 @@ class StageService:
             except ValidationError as exc:
                 raise InvalidOperationError(f"场景校验失败：{exc}") from exc
 
+            participants_map = self._load_participants(updated)
+            for cid, option in updated.participant_options.items():
+                if (
+                    option.persona_id is not None
+                    and participants_map[cid].persona_by_id(option.persona_id)
+                    is None
+                ):
+                    raise InvalidOperationError(
+                        f"角色 {cid} 不存在面具 {option.persona_id}"
+                    )
+
             validate_scene_setup(
                 self._context,
                 self._state,
                 world,
                 updated,
                 exclude_scene_id=scene.scene_id,
+                repo=self._repo,
+                knowledge=self._knowledge,
             )
             other_scenes = [
                 item
-                for item in self._state.list_scenes()
+                for item in self._list_scenes()
                 if item.scene_id != scene.scene_id
             ]
             lorebook = self._state.load_lorebook()
@@ -286,11 +391,27 @@ class StageService:
                 [*other_scenes, updated],
                 lorebook.entries,
                 [rumor.content for rumor in world.macro_state.public_rumors],
+                knowledge=self._knowledge,
             )
 
+            truth_fact, delete_fact_ids = (
+                self._knowledge.sync_scene_truth_fact(updated)
+            )
+            updated_acqs = self._knowledge.sync_scene_acquaintances(
+                updated,
+                participants_map,
+            )
             if self._history is not None:
                 self._history.ensure_repo()
-            self._state.commit(StateWrites(scene=updated))
+            self._state.commit(
+                StateWrites(
+                    scene=updated,
+                    characters=updated_acqs,
+                    facts=[truth_fact] if truth_fact is not None else (),
+                    delete_fact_ids=delete_fact_ids,
+                )
+            )
+            self._memory.invalidate_scene_cache(updated.scene_id)
             if self._history is not None:
                 self._history.commit(
                     "patch_scene",
@@ -307,6 +428,10 @@ class StageService:
         event_text: str,
         visible_to: Sequence[str] | None = None,
         reveal_phrases: Sequence[str] = (),
+        reveal_fact_ids: Sequence[str] = (),
+        *,
+        use_fate_dice: bool = False,
+        fate_dice_seed: int | None = None,
     ) -> SceneEvent:
         async with self._locks.write_lock():
             scene = load_scene_or_404(self._state, scene_id)
@@ -316,21 +441,53 @@ class StageService:
             validate_visible_to(scene, visible_to, active_only=True)
             world = self._state.load_world()
             reveals = self._normalize_reveals(reveal_phrases, event_text)
-            forbidden_thoughts = list(
-                dict.fromkeys(
-                    thought
-                    for other_scene in self._state.list_scenes()
-                    for thought in self._context.other_private_thoughts(
-                        other_scene
+
+            explicit_facts: dict[str, Fact] = {}
+            for fact_id in reveal_fact_ids:
+                try:
+                    loaded = (
+                        self._repo.get_fact(fact_id)
+                        if self._repo is not None
+                        else self._state.load_fact(fact_id)
+                    )
+                except FileNotFoundError as exc:
+                    raise ResourceNotFoundError(f"事实不存在：{fact_id}") from exc
+                explicit_facts[loaded.id] = loaded
+
+            extra_allowed_fact_phrases: list[str] = [
+                *self._knowledge.public_fact_phrases()
+            ]
+            for fact in explicit_facts.values():
+                extra_allowed_fact_phrases.extend(split_fact_clauses(fact.content))
+                extra_allowed_fact_phrases.extend(fact.keywords)
+                if fact.identity_target_character_id is not None:
+                    target = self._load_character_safe(
+                        fact.identity_target_character_id
+                    )
+                    if target is not None:
+                        extra_allowed_fact_phrases.append(
+                            target.true_persona().display_name
+                        )
+
+            if self._repo is not None:
+                forbidden_thoughts = self._repo.all_other_private_thoughts()
+            else:
+                forbidden_thoughts = list(
+                    dict.fromkeys(
+                        thought
+                        for other_scene in self._state.list_scenes()
+                        for thought in self._context.other_private_thoughts(
+                            other_scene
+                        )
                     )
                 )
-            )
             self._validate_inject_event(
                 scene,
                 world,
                 event_text,
                 reveals,
                 forbidden_thoughts,
+                extra_allowed=extra_allowed_fact_phrases,
             )
 
             turn = self._next_turn(scene)
@@ -343,54 +500,153 @@ class StageService:
             else:
                 event_visible_to = None
 
+            fate_dice = (
+                self._rules.roll_divine_fate_dice(seed=fate_dice_seed)
+                if use_fate_dice
+                else None
+            )
             event = SceneEvent(
                 turn=turn,
                 type="DIVINE_INJECT",
                 referee_result=event_text,
                 visible_to=event_visible_to,
                 revealed_phrases=reveals,
+                fate_dice=fate_dice,
+            )
+            recipients = (
+                list(active) if visible_to is None else list(visible_to)
             )
             updated_characters: dict[str, Character] = {}
-            before_characters: list[Character] = []
+            before_characters: dict[str, Character] = {}
+
+            def ensure_char(cid: str) -> Character:
+                if cid not in updated_characters:
+                    loaded = load_character_or_404(self._state, cid)
+                    before_characters[cid] = loaded.model_copy(deep=True)
+                    updated_characters[cid] = loaded
+                return updated_characters[cid]
+
             if reveals:
-                recipients = (
-                    list(active) if visible_to is None else list(visible_to)
-                )
                 for character_id in recipients:
-                    character = load_character_or_404(
-                        self._state,
-                        character_id,
-                    )
-                    before_copy = character.model_copy(deep=True)
-                    changed = False
+                    character = ensure_char(character_id)
                     for phrase in reveals:
                         if phrase not in character.revealed_phrases:
                             character.revealed_phrases.append(phrase)
-                            changed = True
-                    if changed:
-                        before_characters.append(before_copy)
-                        updated_characters[character.id] = character
 
+            # 同步更新关联事实账本的 known_by 与 secrecy，并做轮前快照
+            candidate_facts: dict[str, Fact] = dict(explicit_facts)
+            if reveals:
+                scene_facts = (
+                    self._repo.facts_for_scene(scene.scene_id)
+                    if self._repo is not None
+                    else [
+                        item
+                        for item in self._state.list_facts()
+                        if item.scope_scene_id == scene.scene_id
+                    ]
+                )
+                for scene_fact in scene_facts:
+                    if any(
+                        phrase in scene_fact.content
+                        or phrase in scene_fact.keywords
+                        for phrase in reveals
+                    ):
+                        candidate_facts[scene_fact.id] = scene_fact
+
+            previous_facts: list[Fact] = []
+            updated_facts: list[Fact] = []
+            for fact in candidate_facts.values():
+                before_fact = fact.model_copy(deep=True)
+                next_fact = fact.model_copy(deep=True)
+                fact_changed = False
+                for cid in recipients:
+                    if cid not in next_fact.known_by:
+                        next_fact.known_by.append(cid)
+                        fact_changed = True
+                if next_fact.secrecy == "secret" and (
+                    recipients or fact.id in explicit_facts
+                ):
+                    next_fact.secrecy = "restricted"
+                    fact_changed = True
+                if fact_changed:
+                    previous_facts.append(before_fact)
+                    updated_facts.append(next_fact)
+                    if next_fact.identity_target_character_id is not None:
+                        target_id = next_fact.identity_target_character_id
+                        target_char = self._load_character_safe(target_id)
+                        if target_char is not None:
+                            true_psn = target_char.true_persona()
+                            for cid in recipients:
+                                if cid == target_id:
+                                    continue
+                                ch = ensure_char(cid)
+                                cur_acq = ch.acquaintances.get(target_id)
+                                if cur_acq is None or not cur_acq.knows_true_identity:
+                                    ch.acquaintances[target_id] = Acquaintance(
+                                        persona_id=(
+                                            cur_acq.persona_id
+                                            if cur_acq is not None
+                                            else true_psn.id
+                                        ),
+                                        knows_true_identity=True,
+                                    )
+
+            modified_before = [
+                before_characters[cid]
+                for cid, ch in updated_characters.items()
+                if ch != before_characters[cid]
+            ]
+            modified_chars = [
+                ch
+                for cid, ch in updated_characters.items()
+                if ch != before_characters[cid]
+            ]
             snapshot = TurnSnapshot(
                 turn=turn,
                 event_type="DIVINE_INJECT",
-                previous_characters=before_characters,
+                previous_characters=modified_before,
                 previous_local_state=copy.deepcopy(scene.local_state),
                 previous_ticking_clocks=[
                     clock.model_copy(deep=True)
                     for clock in scene.ticking_clocks
                 ],
                 added_rumor_ids=[],
+                previous_facts=previous_facts,
+                previous_proposal_count=len(scene.pending_rule_proposals),
                 extra_event_count=0,
             )
             scene.turn_snapshots = [*scene.turn_snapshots, snapshot][
                 -MAX_TURN_SNAPSHOTS:
             ]
             scene.events = [*scene.events, event]
-            # 天道揭示、轮前快照与场景事件必须一起生效，避免只写入一半。
+            divine_visible = (
+                list(event.visible_to)
+                if event.visible_to is not None
+                else list(scene.active_participants())
+            )
+            divine_tags: list[str] = [scene.scene_id, *divine_visible]
+            if scene.location_id is not None:
+                divine_tags.append(scene.location_id)
+            divine_event = WorldEvent(
+                id=self._memory.new_event_id("evt_div"),
+                day=world.clock.current_day,
+                kind="divine",
+                summary=event.referee_result or event_text.strip(),
+                location_id=scene.location_id,
+                participant_ids=divine_visible,
+                entity_tags=divine_tags,
+                importance=4,
+                visible_to=event.visible_to,
+                fact_ids=list(explicit_facts),
+                source_scene_id=scene.scene_id,
+            )
+            event_chunks = self._memory.prepare_append_events([divine_event])
+            # 天道揭示、事实更新、轮前快照与场景事件必须一起生效。
             self._state.commit(
                 StateWrites(
-                    characters=list(updated_characters.values()),
+                    characters=modified_chars,
+                    facts=updated_facts,
+                    event_chunks=event_chunks,
                     scene=scene,
                 )
             )
@@ -416,7 +672,7 @@ class StageService:
             main_event = removed_events[0]
             extra_events = removed_events[1:]
 
-            updated_scene, updated_world, restored_map = (
+            updated_scene, updated_world, restored_map, restored_facts = (
                 self._restore_from_snapshot(scene, world, snapshot, pop_count)
             )
 
@@ -428,6 +684,7 @@ class StageService:
                         updated_world if snapshot.added_rumor_ids else None
                     ),
                     characters=list(restored_map.values()),
+                    facts=restored_facts,
                     scene=updated_scene,
                     allow_immutable_core_change=True,
                 )
@@ -457,14 +714,17 @@ class StageService:
         self,
         scene_id: str,
         forced_actor_id: str | None = None,
+        *,
+        use_fate_dice: bool = False,
+        fate_dice_seed: int | None = None,
     ) -> AsyncIterator[StageEvent]:
         """推进一轮，依次产出 actor_picked -> char_delta* -> char_acted
         -> referee_delta* -> turn_done。
         """
         async with self._locks.write_lock():
-            scene = load_scene_or_404(self._state, scene_id)
+            scene = self._load_scene_fast(scene_id)
             ensure_scene_active(scene)
-            world = self._state.load_world()
+            world = self._load_world_fast()
             characters = self._load_participants(scene)
 
             async for stage_event in self._execute_turn_locked(
@@ -476,6 +736,8 @@ class StageService:
                 operation_name="next_turn",
                 git_commit_op=None,
                 allow_immutable_core_change=False,
+                use_fate_dice=use_fate_dice,
+                fate_dice_seed=fate_dice_seed,
             ):
                 yield stage_event
 
@@ -486,6 +748,8 @@ class StageService:
         *,
         forced_actor_id: str | None = None,
         director_note: str | None = None,
+        use_fate_dice: bool | None = None,
+        fate_dice_seed: int | None = None,
     ) -> AsyncIterator[StageEvent]:
         """重骰最后一轮角色演出（ADR-V16-07：内存还原推演，全通过再原子覆写）。"""
         async with self._locks.write_lock():
@@ -498,9 +762,14 @@ class StageService:
                     "仅支持重骰最后一轮角色演出（CHARACTER_TURN）；"
                     "天道注入事件请使用撤回功能"
                 )
+            resolved_use_dice = (
+                use_fate_dice
+                if use_fate_dice is not None
+                else (main_event.fate_dice is not None)
+            )
 
             world = self._state.load_world()
-            base_scene, base_world, restored_map = (
+            base_scene, base_world, restored_map, _restored_facts = (
                 self._restore_from_snapshot(scene, world, snapshot, pop_count)
             )
             disk_characters = self._load_participants(base_scene)
@@ -520,8 +789,244 @@ class StageService:
                 operation_name="regenerate_turn",
                 git_commit_op="regenerate_turn",
                 allow_immutable_core_change=True,
+                use_fate_dice=resolved_use_dice,
+                fate_dice_seed=fate_dice_seed,
             ):
                 yield stage_event
+
+    # ------------------------------------------------------------------ 提案审批
+    async def resolve_rule_proposal(
+        self,
+        scene_id: str,
+        proposal_id: str,
+        decision: Literal["approve", "reject"],
+    ) -> ResolveRuleProposalResponse:
+        async with self._locks.write_lock():
+            scene = load_scene_or_404(self._state, scene_id)
+            world = self._load_world_fast()
+            updated_scene = scene.model_copy(deep=True)
+            target_idx = next(
+                (
+                    idx
+                    for idx, item in enumerate(
+                        updated_scene.pending_rule_proposals
+                    )
+                    if item.id == proposal_id
+                ),
+                None,
+            )
+            if target_idx is None:
+                raise ResourceNotFoundError(f"提案不存在：{proposal_id}")
+            proposal = updated_scene.pending_rule_proposals[target_idx]
+            if proposal.status != "pending":
+                raise InvalidOperationError("该提案已处理，无法重复操作")
+
+            if decision == "reject":
+                next_prop = proposal.model_copy(update={"status": "rejected"})
+                updated_scene.pending_rule_proposals[target_idx] = next_prop
+                self._state.commit(StateWrites(scene=updated_scene))
+                return ResolveRuleProposalResponse(
+                    proposal=next_prop,
+                    scene=updated_scene,
+                )
+
+            modified_chars: list[Character] = []
+            modified_items: list[Item] = []
+            new_events: list[WorldEvent] = []
+
+            if proposal.kind == "death":
+                if proposal.character_id is None:
+                    raise InvalidOperationError("死亡提案缺少 character_id")
+                char = load_character_or_404(
+                    self._state, proposal.character_id
+                ).model_copy(deep=True)
+                char.status.alive = False
+                char.status.hp = "已死亡"
+                modified_chars.append(char)
+                tags: list[str] = [char.id, *char.faction_ids]
+                if char.location_id is not None:
+                    tags.append(char.location_id)
+                new_events.append(
+                    WorldEvent(
+                        id=self._memory.new_event_id("evt_die"),
+                        day=world.clock.current_day,
+                        kind="death",
+                        summary=(
+                            f"{char.immutable_core.name}身死道消"
+                            + (
+                                f"（{proposal.reason}）"
+                                if proposal.reason
+                                else ""
+                            )
+                        ),
+                        location_id=char.location_id,
+                        participant_ids=[char.id],
+                        entity_tags=tags,
+                        importance=5,
+                        visible_to=None,
+                        source_scene_id=scene.scene_id,
+                    )
+                )
+
+            elif proposal.kind == "item_transfer":
+                if proposal.item_id is None:
+                    raise InvalidOperationError("易主提案缺少 item_id")
+                try:
+                    item = (
+                        self._repo.get_item(proposal.item_id)
+                        if self._repo is not None
+                        else self._state.load_item(proposal.item_id)
+                    )
+                except FileNotFoundError as exc:
+                    raise ResourceNotFoundError(
+                        f"物品不存在：{proposal.item_id}"
+                    ) from exc
+                if item.holder_character_id != proposal.from_character_id:
+                    raise InvalidOperationError(
+                        f"物品「{item.name}」当前持有状态已变化，提案已失效"
+                    )
+                updated_item = item.model_copy(
+                    update={
+                        "holder_character_id": proposal.to_character_id,
+                        "location_id": proposal.to_location_id,
+                    }
+                )
+                touched_chars: dict[str, Character] = {}
+                participants: list[str] = []
+                if proposal.from_character_id is not None:
+                    old_char = load_character_or_404(
+                        self._state, proposal.from_character_id
+                    ).model_copy(deep=True)
+                    old_char.item_ids = [
+                        iid
+                        for iid in old_char.item_ids
+                        if iid != updated_item.id
+                    ]
+                    touched_chars[old_char.id] = old_char
+                    participants.append(old_char.id)
+                if proposal.to_character_id is not None:
+                    new_char = touched_chars.get(
+                        proposal.to_character_id
+                    ) or load_character_or_404(
+                        self._state, proposal.to_character_id
+                    ).model_copy(deep=True)
+                    if updated_item.id not in new_char.item_ids:
+                        new_char.item_ids.append(updated_item.id)
+                    touched_chars[new_char.id] = new_char
+                    if new_char.id not in participants:
+                        participants.append(new_char.id)
+
+                note = proposal.summary
+                evt = WorldEvent(
+                    id=self._memory.new_event_id("evt_itm"),
+                    day=world.clock.current_day,
+                    kind="item_transfer",
+                    summary=note,
+                    location_id=updated_item.location_id or scene.location_id,
+                    participant_ids=participants,
+                    entity_tags=[updated_item.id, *participants],
+                    importance=4,
+                    visible_to=None,
+                    source_scene_id=scene.scene_id,
+                )
+                new_events.append(evt)
+                updated_item = updated_item.model_copy(
+                    update={
+                        "provenance_event_ids": [
+                            *updated_item.provenance_event_ids,
+                            evt.id,
+                        ]
+                    }
+                )
+                for char in touched_chars.values():
+                    char.memories.append(
+                        MemoryRef(
+                            event_id=evt.id,
+                            note=note,
+                            importance=4,
+                            pinned=False,
+                        )
+                    )
+                modified_chars.extend(touched_chars.values())
+                modified_items.append(updated_item)
+
+            elif proposal.kind == "breakthrough":
+                if (
+                    proposal.character_id is None
+                    or proposal.target_realm_id is None
+                ):
+                    raise InvalidOperationError("破境提案缺少角色或目标境界")
+                ps = (
+                    self._repo.get_power_system()
+                    if self._repo is not None
+                    else self._state.load_power_system()
+                )
+                if (
+                    ps is None
+                    or ps.realm_by_id(proposal.target_realm_id) is None
+                ):
+                    raise InvalidOperationError("目标境界不存在，提案已失效")
+                char = load_character_or_404(
+                    self._state, proposal.character_id
+                ).model_copy(deep=True)
+                label = ps.format_realm_label(
+                    proposal.target_realm_id, proposal.target_stage_index
+                )
+                char.progression = char.progression.model_copy(
+                    update={
+                        "realm_id": proposal.target_realm_id,
+                        "stage_index": proposal.target_stage_index,
+                        "tier": label,
+                        "exp_progress": 0,
+                        "bottleneck": char.progression.bottleneck.model_copy(
+                            update={"locked": False}
+                        ),
+                    }
+                )
+                tags_brk: list[str] = [char.id, *char.faction_ids]
+                if char.location_id is not None:
+                    tags_brk.append(char.location_id)
+                evt = WorldEvent(
+                    id=self._memory.new_event_id("evt_brk"),
+                    day=world.clock.current_day,
+                    kind="breakthrough",
+                    summary=f"{char.immutable_core.name}跨阶突破至「{label}」",
+                    location_id=char.location_id,
+                    participant_ids=[char.id],
+                    entity_tags=tags_brk,
+                    importance=5,
+                    visible_to=None,
+                    source_scene_id=scene.scene_id,
+                )
+                new_events.append(evt)
+                pinned_cnt = sum(1 for m in char.memories if m.pinned)
+                char.memories.append(
+                    MemoryRef(
+                        event_id=evt.id,
+                        note=evt.summary,
+                        importance=5,
+                        pinned=(pinned_cnt < MAX_PINNED_MEMORIES),
+                    )
+                )
+                modified_chars.append(char)
+
+            next_prop = proposal.model_copy(update={"status": "approved"})
+            updated_scene.pending_rule_proposals[target_idx] = next_prop
+            event_chunks = self._memory.prepare_append_events(new_events)
+            self._state.commit(
+                StateWrites(
+                    scene=updated_scene,
+                    characters=modified_chars,
+                    items=modified_items,
+                    event_chunks=event_chunks,
+                )
+            )
+            return ResolveRuleProposalResponse(
+                proposal=next_prop,
+                scene=updated_scene,
+                characters=modified_chars,
+                items=modified_items,
+            )
 
     # ------------------------------------------------------------------ 内部核心
     async def _execute_turn_locked(
@@ -535,6 +1040,8 @@ class StageService:
         operation_name: str,
         git_commit_op: str | None,
         allow_immutable_core_change: bool,
+        use_fate_dice: bool = False,
+        fate_dice_seed: int | None = None,
     ) -> AsyncIterator[StageEvent]:
         cleaned_note = director_note.strip() if director_note else None
         if cleaned_note:
@@ -547,10 +1054,6 @@ class StageService:
                 scene_id=scene.scene_id,
             )
         try:
-            known_names = {
-                character.id: character.immutable_core.name
-                for character in self._state.list_characters()
-            }
             turn = self._next_turn(scene)
 
             actor = await self._pick_actor(
@@ -559,13 +1062,16 @@ class StageService:
                 characters,
                 forced_actor_id,
             )
+            actor_persona = self._knowledge.active_persona(actor, scene)
+            actor_display_name = actor_persona.display_name
+            known_names = self._knowledge.names_for(actor, scene)
             yield StageEvent(
                 "actor_picked",
                 {
                     "scene_id": scene.scene_id,
                     "turn": turn,
                     "actor_id": actor.id,
-                    "actor_name": actor.immutable_core.name,
+                    "actor_name": actor_display_name,
                 },
             )
 
@@ -628,12 +1134,25 @@ class StageService:
                     "scene_id": scene.scene_id,
                     "turn": turn,
                     "actor_id": actor.id,
-                    "actor_name": actor.immutable_core.name,
+                    "actor_name": actor_display_name,
                     "thought": action.thought,
                     "action_intent": action.action_intent,
                     "speech": action.speech,
                 },
             )
+
+            fate_dice: FateDiceRoll | None = (
+                self._rules.roll_fate_dice(
+                    actor,
+                    scene,
+                    characters,
+                    seed=fate_dice_seed,
+                )
+                if use_fate_dice
+                else None
+            )
+            power_brief = self._rules.power_brief(scene, characters)
+            fate_constraint = fate_dice.summary if fate_dice else None
 
             referee: RefereeOutput | None = None
             if self._supports_streaming():
@@ -659,6 +1178,8 @@ class StageService:
                             action,
                             scene,
                             characters,
+                            power_brief=power_brief,
+                            fate_dice_constraint=fate_constraint,
                             on_delta=on_ref_delta,
                         )
                     finally:
@@ -682,17 +1203,58 @@ class StageService:
                     action,
                     scene,
                     characters,
+                    power_brief=power_brief,
+                    fate_dice_constraint=fate_constraint,
                 )
 
             assert referee is not None
-            # 真实模型偶尔会反复“触发”同一机缘。重复触发不改变已发生的
-            # 事实，将其降级为普通叙事，避免一轮可玩的戏因模型措辞而
-            # 整轮失败；未知 ID 仍由 validate_triggered_opportunity 拒绝。
-            referee = self._normalize_repeat_opportunity(scene, referee)
-            validate_triggered_opportunity(
-                scene, referee.triggered_opportunity_id
-            )
-            self._validate_referee_output(scene, world, action, referee)
+            max_rule_retries = 2
+            rule_warnings: list[str] = []
+            validation = RulesValidationResult(sanitized_diff=referee.state_diff)
+            for attempt in range(max_rule_retries + 1):
+                referee = self._normalize_repeat_opportunity(scene, referee)
+                validate_triggered_opportunity(
+                    scene, referee.triggered_opportunity_id
+                )
+                self._validate_referee_output(
+                    scene,
+                    world,
+                    action,
+                    referee,
+                    actor=actor,
+                )
+                validation = self._rules.validate_state_diff(
+                    referee.state_diff,
+                    scene,
+                    characters,
+                    turn=turn,
+                )
+                if not validation.errors:
+                    break
+                if attempt < max_rule_retries:
+                    feedback = (
+                        "上一轮输出的 state_diff 违反了硬规则，"
+                        "请修正后重新输出合法结果：\n"
+                        + "\n".join(f"- {err}" for err in validation.errors)
+                    )
+                    referee = await self._resolve(
+                        world,
+                        actor,
+                        action,
+                        scene,
+                        characters,
+                        power_brief=power_brief,
+                        fate_dice_constraint=fate_constraint,
+                        rule_error_feedback=feedback,
+                    )
+                else:
+                    rule_warnings = [
+                        f"规则冲突已拦截：{err}" for err in validation.errors
+                    ]
+                    referee = referee.model_copy(
+                        update={"state_diff": validation.sanitized_diff}
+                    )
+
             (
                 updated_world,
                 updated_characters,
@@ -701,8 +1263,39 @@ class StageService:
                 world,
                 characters,
                 scene,
-                referee.state_diff,
+                validation.sanitized_diff,
             )
+            for cid, target_loc in validation.direct_location_moves:
+                if cid in updated_characters:
+                    updated_characters[cid].location_id = target_loc.id
+                    updated_characters[cid].location = target_loc.name
+
+            stage_events_to_log: list[WorldEvent] = []
+            for cid, next_idx, next_tier in validation.direct_stage_changes:
+                if cid in updated_characters:
+                    ch = updated_characters[cid]
+                    ch.progression = ch.progression.model_copy(
+                        update={
+                            "stage_index": next_idx,
+                            "tier": next_tier,
+                        }
+                    )
+                    stage_events_to_log.append(
+                        WorldEvent(
+                            id=self._memory.new_event_id("evt_brk"),
+                            day=world.clock.current_day,
+                            kind="breakthrough",
+                            summary=(
+                                f"{ch.immutable_core.name}在场景中晋升至「{next_tier}」"
+                            ),
+                            location_id=ch.location_id or scene.location_id,
+                            participant_ids=[ch.id],
+                            entity_tags=[ch.id, scene.scene_id],
+                            importance=4,
+                            visible_to=None,
+                            source_scene_id=scene.scene_id,
+                        )
+                    )
 
             before_rumor_ids = {
                 rumor.id for rumor in world.macro_state.public_rumors
@@ -714,21 +1307,33 @@ class StageService:
             ]
 
             active_ids = updated_scene.active_participants()
-            event_visible_to: list[str] | None = (
+            is_hidden_actor = updated_scene.is_hidden_presence(actor.id)
+            if is_hidden_actor:
+                aware = updated_scene.hidden_aware_ids(actor.id)
+                event_visible_to: list[str] | None = [
+                    cid for cid in active_ids if cid == actor.id or cid in aware
+                ]
+            elif updated_scene.exited_participants:
+                event_visible_to = list(active_ids)
+            else:
+                event_visible_to = None
+            clock_visible_to: list[str] | None = (
                 list(active_ids) if updated_scene.exited_participants else None
             )
             event = SceneEvent(
                 turn=turn,
                 type="CHARACTER_TURN",
                 actor_id=actor.id,
-                actor_name=actor.immutable_core.name,
+                actor_name=actor_display_name,
                 private_thought=action.thought,
                 action_intent=action.action_intent,
                 speech=action.speech,
                 referee_result=referee.referee_result,
                 visible_to=event_visible_to,
-                state_diff=referee.state_diff,
+                state_diff=validation.sanitized_diff,
                 triggered_opportunity_id=referee.triggered_opportunity_id,
+                fate_dice=fate_dice,
+                rule_warnings=rule_warnings,
             )
             if referee.triggered_opportunity_id is not None:
                 opportunity = updated_scene.opportunity(
@@ -774,7 +1379,7 @@ class StageService:
                                     f"【倒计时归零 · {clock.name}】"
                                     f"{clock.expiry_hook}"
                                 ),
-                                visible_to=event_visible_to,
+                                visible_to=clock_visible_to,
                             )
                         )
                         next_extra_turn += 1
@@ -794,6 +1399,7 @@ class StageService:
                     for clock in scene.ticking_clocks
                 ],
                 added_rumor_ids=added_rumor_ids,
+                previous_proposal_count=len(scene.pending_rule_proposals),
                 extra_event_count=len(extra_events),
             )
             updated_scene.turn_snapshots = [
@@ -805,16 +1411,25 @@ class StageService:
                 event,
                 *extra_events,
             ]
+            if validation.proposals:
+                updated_scene.pending_rule_proposals = [
+                    *updated_scene.pending_rule_proposals,
+                    *validation.proposals,
+                ]
 
             if git_commit_op is not None and self._history is not None:
                 self._history.ensure_repo()
 
+            turn_event_chunks = self._memory.prepare_append_events(
+                stage_events_to_log
+            )
             # 角色、世界与场景作为单个事务落盘；崩溃会回滚到本轮之前。
             self._state.commit(
                 StateWrites(
                     world=updated_world,
                     characters=list(updated_characters.values()),
                     scene=updated_scene,
+                    event_chunks=turn_event_chunks,
                     allow_immutable_core_change=allow_immutable_core_change,
                 )
             )
@@ -834,6 +1449,8 @@ class StageService:
                     for character_id in updated_scene.participants
                 ],
                 triggered_clocks=triggered_clocks,
+                rule_warnings=rule_warnings,
+                rule_proposals=validation.proposals,
                 usage=(
                     self._usage.summary_for(handle)
                     if self._usage is not None and handle is not None
@@ -850,6 +1467,16 @@ class StageService:
         return callable(getattr(self._gateway, "stream_structured", None))
 
     def _load_participants(self, scene: Scene) -> dict[str, Character]:
+        if self._repo is not None:
+            result: dict[str, Character] = {}
+            for character_id in scene.participants:
+                try:
+                    result[character_id] = self._repo.get_character(character_id)
+                except FileNotFoundError:
+                    result[character_id] = load_character_or_404(
+                        self._state, character_id
+                    )
+            return result
         return {
             character_id: load_character_or_404(self._state, character_id)
             for character_id in scene.participants
@@ -883,10 +1510,15 @@ class StageService:
         world: World,
         snapshot: TurnSnapshot,
         pop_count: int,
-    ) -> tuple[Scene, World, dict[str, Character]]:
+    ) -> tuple[Scene, World, dict[str, Character], list[Fact]]:
         updated_scene = scene.model_copy(deep=True)
         updated_scene.events = updated_scene.events[:-pop_count]
         updated_scene.turn_snapshots = updated_scene.turn_snapshots[:-1]
+        updated_scene.pending_rule_proposals = list(
+            updated_scene.pending_rule_proposals[
+                : snapshot.previous_proposal_count
+            ]
+        )
         updated_scene.local_state = copy.deepcopy(snapshot.previous_local_state)
         updated_scene.ticking_clocks = [
             clock.model_copy(deep=True)
@@ -906,7 +1538,10 @@ class StageService:
             character.id: character.model_copy(deep=True)
             for character in snapshot.previous_characters
         }
-        return updated_scene, updated_world, restored_map
+        restored_facts = [
+            fact.model_copy(deep=True) for fact in snapshot.previous_facts
+        ]
+        return updated_scene, updated_world, restored_map, restored_facts
 
     def _validate_director_note(
         self,
@@ -914,30 +1549,43 @@ class StageService:
         scene: Scene,
         director_note: str,
     ) -> None:
-        other_scenes = [
-            item
-            for item in self._state.list_scenes()
-            if item.scene_id != scene.scene_id
-        ]
-        extra_secrets = [
-            phrase
-            for item in other_scenes
-            for phrase in self._context.scene_secret_phrases(item)
-        ]
-        forbidden_thoughts = list(
-            dict.fromkeys(
-                [
-                    *self._context.other_private_thoughts(scene),
-                    *(
-                        thought
-                        for item in other_scenes
-                        for thought in self._context.other_private_thoughts(
-                            item
-                        )
-                    ),
-                ]
+        if self._repo is not None:
+            extra_secrets = self._repo.all_scene_secret_phrases(
+                exclude_scene_id=scene.scene_id
             )
-        )
+            forbidden_thoughts = list(
+                dict.fromkeys(
+                    [
+                        *self._context.other_private_thoughts(scene),
+                        *self._repo.all_other_private_thoughts(),
+                    ]
+                )
+            )
+        else:
+            other_scenes = [
+                item
+                for item in self._state.list_scenes()
+                if item.scene_id != scene.scene_id
+            ]
+            extra_secrets = [
+                phrase
+                for item in other_scenes
+                for phrase in self._context.scene_secret_phrases(item)
+            ]
+            forbidden_thoughts = list(
+                dict.fromkeys(
+                    [
+                        *self._context.other_private_thoughts(scene),
+                        *(
+                            thought
+                            for item in other_scenes
+                            for thought in self._context.other_private_thoughts(
+                                item
+                            )
+                        ),
+                    ]
+                )
+            )
         allowed = [
             *self._context.revealed_opportunity_phrases(
                 scene,
@@ -950,6 +1598,7 @@ class StageService:
                 broadcast_only=True,
                 active_only=True,
             ),
+            *self._knowledge.public_fact_phrases(),
         ]
         try:
             self._context.assert_text_safe(
@@ -961,9 +1610,19 @@ class StageService:
                 extra_secret_phrases=extra_secrets,
                 location="导演微调指令",
             )
+            self._knowledge.assert_observer_text_safe(
+                director_note,
+                None,
+                scene=scene,
+                active_audience_only=True,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden_thoughts,
+                location="导演微调指令",
+            )
         except ContextIsolationError as exc:
             raise InvalidOperationError(
-                "导演微调指令包含未公开的秘密或他人内心，请改写为角色可见的叙事引导"
+                "导演微调指令包含未公开的秘密、未识破真名或他人内心，"
+                "请改写为角色可见的叙事引导"
             ) from exc
 
     async def _pick_actor(
@@ -982,37 +1641,63 @@ class StageService:
                 active_only=True,
             )
 
-        alive = [
-            characters[character_id]
-            for character_id in scene.active_participants()
-            if characters[character_id].status.alive
-        ]
-        if not alive:
+        visible_alive = self._knowledge.pick_actor_participants(
+            scene, characters
+        )
+        if not visible_alive:
+            any_alive_hidden = any(
+                characters[cid].status.alive
+                for cid in scene.active_participants()
+            )
+            if any_alive_hidden:
+                raise OperationConflictError(
+                    "当前舞台仅剩隐匿存在角色，请由天道显式指定行动者"
+                )
             raise OperationConflictError("当前舞台没有在场的存活角色，无法继续推演")
 
+        pick_names = {
+            char.id: self._knowledge.active_persona(char, scene).display_name
+            for char in visible_alive
+        }
         prompt = self._context.render(
             "pick_actor.j2",
-            participants=self._context.pick_actor_participants(alive),
+            participants=self._context.pick_actor_participants(
+                visible_alive,
+                names=pick_names,
+            ),
             visible_history=self._context.format_pick_history(scene),
             forced_actor_id=None,
         )
+        public_facts = self._knowledge.public_fact_phrases()
+        pick_allowed = [
+            *self._context.revealed_opportunity_phrases(
+                scene,
+                broadcast_only=True,
+                include_details=True,
+                active_only=True,
+            ),
+            *self._context.revealed_event_phrases(
+                scene,
+                broadcast_only=True,
+                active_only=True,
+            ),
+            *public_facts,
+        ]
         self._context.assert_agent_output_safe(
             prompt,
             world,
             scene,
-            allowed_phrases=[
-                *self._context.revealed_opportunity_phrases(
-                    scene,
-                    broadcast_only=True,
-                    include_details=True,
-                    active_only=True,
-                ),
-                *self._context.revealed_event_phrases(
-                    scene,
-                    broadcast_only=True,
-                    active_only=True,
-                ),
-            ],
+            allowed_phrases=pick_allowed,
+            forbidden_private_thoughts=self._context.other_private_thoughts(
+                scene
+            ),
+            location="选角 Prompt",
+        )
+        self._knowledge.assert_observer_text_safe(
+            prompt,
+            None,
+            scene=scene,
+            allowed_phrases=pick_allowed,
             forbidden_private_thoughts=self._context.other_private_thoughts(
                 scene
             ),
@@ -1026,6 +1711,10 @@ class StageService:
             operation="pick_actor",
             scene_id=scene.scene_id,
         )
+        if scene.is_hidden_presence(result.actor_id):
+            raise InvalidOperationError(
+                f"自动选角不得选中隐匿存在角色：{result.actor_id}"
+            )
         return select_actor(
             scene,
             characters,
@@ -1045,15 +1734,110 @@ class StageService:
         on_delta: DeltaCallback | None = None,
     ) -> CharacterActionOutput:
         lore_entries = self._lore.select_for_character(world, actor, scene)
-        messages = self._context.build_character_messages(
-            world,
+        all_scenes_arg = (
+            self._list_scenes()
+            if lore_entries
+            else [scene]
+        )
+        spec = self._knowledge.security_spec_for(actor, scene=scene)
+        public_facts = self._knowledge.public_fact_phrases()
+        visible_pids = scene.visible_active_participants_for(actor.id)
+        total_budget = self._memory._settings.character_context_budget
+        raw_history = self._context.format_visible_history(actor, scene)
+        raw_recall = self._memory.recall(
             actor,
             scene,
-            known_names=known_names,
-            lore_entries=lore_entries,
-            all_scenes=self._state.list_scenes(),
-            director_note=director_note,
+            current_day=world.clock.current_day,
+            recall_budget=None,
         )
+        # 快速路径：记忆与本场历史明显在总预算安全范围内时跳过二次探测，保持低延迟
+        if (
+            estimate_tokens(raw_recall.text)
+            + estimate_tokens(raw_history)
+            + 2000
+            <= total_budget
+        ):
+            messages = self._context.build_character_messages(
+                world,
+                actor,
+                scene,
+                known_names=known_names,
+                lore_entries=lore_entries,
+                all_scenes=all_scenes_arg,
+                director_note=director_note,
+                observer_allowed_phrases=spec.allowed_phrases,
+                observer_forbidden_phrases=spec.forbidden_phrases,
+                observer_forbidden_true_names=spec.forbidden_true_names,
+                observer_private_thoughts=spec.forbidden_private_thoughts,
+                visible_participant_ids=visible_pids,
+                public_fact_phrases=public_facts,
+                memory_block_override=raw_recall.text,
+                history_text_override=raw_history,
+            )
+        else:
+            # 估算系统 + 动态固定部分，按比例分配并顺延剩余额度给记忆与本场历史
+            probe_messages = self._context.build_character_messages(
+                world,
+                actor,
+                scene,
+                known_names=known_names,
+                lore_entries=lore_entries,
+                all_scenes=all_scenes_arg,
+                director_note=director_note,
+                observer_allowed_phrases=spec.allowed_phrases,
+                observer_forbidden_phrases=spec.forbidden_phrases,
+                observer_forbidden_true_names=spec.forbidden_true_names,
+                observer_private_thoughts=spec.forbidden_private_thoughts,
+                visible_participant_ids=visible_pids,
+                public_fact_phrases=public_facts,
+                memory_block_override="",
+                history_text_override="",
+            )
+            fixed_sys = estimate_tokens(probe_messages[0]["content"])
+            fixed_intro_tail = estimate_tokens(
+                probe_messages[1]["content"]
+            ) + estimate_tokens(probe_messages[3]["content"])
+            recall_budget, history_budget = self._memory.allocate_budgets(
+                total_budget,
+                sys_tokens=fixed_sys,
+                dynamic_tokens=fixed_intro_tail
+                + estimate_tokens("本场已发生：\n"),
+                recall_tokens=estimate_tokens(raw_recall.text),
+                history_tokens=estimate_tokens(raw_history),
+            )
+            recalled = (
+                raw_recall
+                if estimate_tokens(raw_recall.text) <= recall_budget
+                else self._memory.recall(
+                    actor,
+                    scene,
+                    current_day=world.clock.current_day,
+                    recall_budget=recall_budget,
+                )
+            )
+            history_text = await self._memory.prepare_scene_history(
+                world,
+                actor,
+                scene,
+                history_budget=history_budget,
+            )
+            messages = self._context.build_character_messages(
+                world,
+                actor,
+                scene,
+                known_names=known_names,
+                lore_entries=lore_entries,
+                all_scenes=all_scenes_arg,
+                director_note=director_note,
+                observer_allowed_phrases=spec.allowed_phrases,
+                observer_forbidden_phrases=spec.forbidden_phrases,
+                observer_forbidden_true_names=spec.forbidden_true_names,
+                observer_private_thoughts=spec.forbidden_private_thoughts,
+                visible_participant_ids=visible_pids,
+                public_fact_phrases=public_facts,
+                memory_block_override=recalled.text,
+                history_text_override=history_text,
+            )
         plain_messages: list[dict[str, str]] = [
             {"role": message["role"], "content": message["content"]}
             for message in messages
@@ -1088,9 +1872,25 @@ class StageService:
         scene: Scene,
         characters: Mapping[str, Character],
         *,
+        power_brief: str = "",
+        fate_dice_constraint: str | None = None,
+        rule_error_feedback: str | None = None,
         on_delta: DeltaCallback | None = None,
     ) -> RefereeOutput:
         lore_entries = self._lore.select_for_referee(world, scene, characters)
+        actor_persona = self._knowledge.active_persona(actor, scene)
+        disguise_notes: list[str] = []
+        if not actor_persona.is_true_identity:
+            disguise_notes.append(
+                f"该角色真名为【{actor.immutable_core.name}】，本场当前以化名【{actor_persona.display_name}】示人；"
+                f"对外叙事请称呼【{actor_persona.display_name}】，切勿向未识破真身者透底。"
+            )
+        if scene.is_hidden_presence(actor.id):
+            aware = sorted(scene.hidden_aware_ids(actor.id))
+            disguise_notes.append(
+                f"该角色本场处于隐匿存在（hidden_presence），仅 {aware} 知晓其存在，"
+                "禁止生成公开传闻暴露其行踪。"
+            )
         prompt = self._context.render(
             "referee_resolve.j2",
             lore_entries=lore_entries,
@@ -1120,11 +1920,16 @@ class StageService:
                 }
                 for character_id in scene.active_participants()
             },
+            power_brief=power_brief,
             visible_history=self._context.format_referee_history(scene),
-            actor_name=actor.immutable_core.name,
+            actor_name=actor_persona.display_name,
             actor_id=actor.id,
+            actor_disguise_note=" ".join(disguise_notes),
+            fate_dice_constraint=fate_dice_constraint,
             action_intent=action.action_intent,
         )
+        if rule_error_feedback:
+            prompt = f"{prompt}\n\n{rule_error_feedback}"
         if on_delta is not None and self._supports_streaming():
             return await self._gateway.stream_structured(
                 [{"role": "user", "content": prompt}],
@@ -1154,6 +1959,8 @@ class StageService:
         actor: Character,
         action: CharacterActionOutput,
     ) -> None:
+        spec = self._knowledge.security_spec_for(actor, scene=scene)
+        public_facts = self._knowledge.public_fact_phrases()
         allowed = [
             *self._context.revealed_opportunity_phrases(
                 scene,
@@ -1165,11 +1972,20 @@ class StageService:
                 character_id=actor.id,
             ),
             *actor.revealed_phrases,
+            *spec.allowed_phrases,
+            *public_facts,
         ]
         known = self._context.character_known_phrases(actor)
-        forbidden = self._context.other_private_thoughts(
-            scene,
-            exclude_character_id=actor.id,
+        forbidden = list(
+            dict.fromkeys(
+                [
+                    *self._context.other_private_thoughts(
+                        scene,
+                        exclude_character_id=actor.id,
+                    ),
+                    *spec.forbidden_private_thoughts,
+                ]
+            )
         )
         for label, text in (
             ("thought", action.thought),
@@ -1185,6 +2001,14 @@ class StageService:
                 known_phrases=known,
                 location=f"{actor.immutable_core.name} 的 {label}",
             )
+            self._knowledge.assert_observer_text_safe(
+                text,
+                actor,
+                scene=scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"{actor.immutable_core.name} 的 {label}",
+            )
 
     def _validate_referee_output(
         self,
@@ -1192,9 +2016,12 @@ class StageService:
         world: World,
         action: CharacterActionOutput,
         referee: RefereeOutput,
+        *,
+        actor: Character | None = None,
     ) -> None:
         # 已经被当前在场广播触发的机缘，其名称/细节已经是公开线索；裁判可以
         # 在后续叙事中继续引用，但不能因此再次写入 triggered_opportunity_id。
+        public_facts = self._knowledge.public_fact_phrases()
         allowed: list[str] = [
             *self._context.revealed_event_phrases(
                 scene,
@@ -1207,6 +2034,7 @@ class StageService:
                 include_details=True,
                 active_only=True,
             ),
+            *public_facts,
         ]
         if referee.triggered_opportunity_id is not None:
             opportunity = scene.opportunity(referee.triggered_opportunity_id)
@@ -1260,11 +2088,24 @@ class StageService:
             )
             texts.append((f"scene_local_state.value[{key}]", text))
 
+        is_hidden_turn = (
+            actor is not None and scene.is_hidden_presence(actor.id)
+        )
         for label, text in texts:
             self._context.assert_text_safe(
                 text,
                 world,
                 scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"裁判 {label}",
+            )
+            # 对可见广播文本执行观察者安检（防止在广播文本里泄露化名真名、非公开 Fact）
+            self._knowledge.assert_observer_text_safe(
+                text,
+                actor if is_hidden_turn else None,
+                scene=scene,
+                active_audience_only=not is_hidden_turn,
                 allowed_phrases=allowed,
                 forbidden_private_thoughts=forbidden,
                 location=f"裁判 {label}",
@@ -1279,6 +2120,14 @@ class StageService:
                 rumor,
                 world,
                 scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden,
+                location=f"裁判 new_public_rumors[{index}]",
+            )
+            self._knowledge.assert_observer_text_safe(
+                rumor,
+                None,
+                scene=scene,
                 allowed_phrases=allowed,
                 forbidden_private_thoughts=forbidden,
                 location=f"裁判 new_public_rumors[{index}]",
@@ -1332,6 +2181,17 @@ class StageService:
                 reveals.append(cleaned)
         return reveals
 
+    def _load_character_safe(self, character_id: str) -> Character | None:
+        if self._repo is not None:
+            try:
+                return self._repo.get_character(character_id)
+            except FileNotFoundError:
+                return None
+        try:
+            return self._state.load_character(character_id)
+        except FileNotFoundError:
+            return None
+
     def _validate_inject_event(
         self,
         scene: Scene,
@@ -1339,6 +2199,8 @@ class StageService:
         event_text: str,
         reveals: Sequence[str],
         forbidden_private_thoughts: Sequence[str],
+        *,
+        extra_allowed: Sequence[str] = (),
     ) -> None:
         # ADR-V16-06 绝对红线：先检他人内心；命中内心绝不返回 candidates，
         # 也不允许通过 reveal_phrases 放行。
@@ -1351,6 +2213,7 @@ class StageService:
 
         allowed = [
             *reveals,
+            *extra_allowed,
             *self._context.revealed_opportunity_phrases(
                 scene,
                 broadcast_only=True,
@@ -1368,6 +2231,14 @@ class StageService:
                 event_text,
                 world,
                 scene,
+                allowed_phrases=allowed,
+                forbidden_private_thoughts=forbidden_private_thoughts,
+                location="天道事件",
+            )
+            self._knowledge.assert_observer_text_safe(
+                event_text,
+                None,
+                scene=scene,
                 allowed_phrases=allowed,
                 forbidden_private_thoughts=forbidden_private_thoughts,
                 location="天道事件",

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { ACCENT_COLOR_OPTIONS } from '@/components/character-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,9 +27,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { formatUsageBrief } from '@/lib/format'
-import { splitPhrases } from '@/lib/utils'
+import { cn, splitPhrases } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
 import type {
+  AccentColor,
   CreateCharacterRequest,
   Relationship,
   UsageSummary,
@@ -55,6 +57,8 @@ interface CharacterFormState {
   goal: string
   privateMemory: string
   relationships: Record<string, Relationship>
+  accentColor: AccentColor | null
+  sealText: string
 }
 
 function emptyForm(): CharacterFormState {
@@ -79,6 +83,8 @@ function emptyForm(): CharacterFormState {
     goal: '',
     privateMemory: '',
     relationships: {},
+    accentColor: null,
+    sealText: '',
   }
 }
 
@@ -105,6 +111,8 @@ function fromDraft(draft: CreateCharacterRequest): CharacterFormState {
     goal: draft.cognitive_card.current_goal,
     privateMemory: (draft.private_memory ?? []).join('\n'),
     relationships: structuredClone(draft.relationships ?? {}),
+    accentColor: draft.visual?.accent_color ?? null,
+    sealText: draft.visual?.seal_text ?? '',
   }
 }
 
@@ -257,6 +265,13 @@ export function CreateCharacterDialog() {
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean),
+      visual:
+        form.accentColor !== null || form.sealText.trim().length > 0
+          ? {
+              accent_color: form.accentColor,
+              seal_text: form.sealText.trim() || null,
+            }
+          : null,
     }
 
     setSubmitting(true)
@@ -382,6 +397,59 @@ export function CreateCharacterDialog() {
                     onChange={(event) => update('customId', event.target.value)}
                     placeholder="char_xie"
                     className="font-mono text-[11.5px]"
+                  />
+                </div>
+              </div>
+              <div className="grid gap-3 rounded-sm border border-border/60 bg-white/[0.015] p-2.5 md:grid-cols-[1fr_140px]">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-[10px] text-muted-foreground/75">
+                    <span>主题色标（可选）</span>
+                    <button
+                      type="button"
+                      onClick={() => update('accentColor', null)}
+                      className={cn(
+                        'rounded-[2px] px-1.5 py-0.5 text-[9.5px]',
+                        form.accentColor === null
+                          ? 'bg-gold/15 text-gold'
+                          : 'text-muted-foreground/60 hover:text-foreground',
+                      )}
+                    >
+                      自动分配
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCENT_COLOR_OPTIONS.map((option) => {
+                      const active = form.accentColor === option.id
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => update('accentColor', option.id)}
+                          className={cn(
+                            'flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] transition-colors',
+                            active
+                              ? cn(option.border, option.bg, option.text)
+                              : 'border-border/60 text-muted-foreground/70 hover:border-border',
+                          )}
+                        >
+                          <span
+                            className={cn('size-2 rounded-full', option.swatch)}
+                          />
+                          {option.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="new-char-seal">印章文字（1~2 字）</Label>
+                  <Input
+                    id="new-char-seal"
+                    value={form.sealText}
+                    maxLength={2}
+                    onChange={(event) => update('sealText', event.target.value)}
+                    placeholder={form.name.trim().slice(0, 1) || '取姓'}
+                    className="h-8 text-[11.5px]"
                   />
                 </div>
               </div>

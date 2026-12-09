@@ -18,6 +18,8 @@ from app.schemas.api import (
     NextTurnPayload,
     NextTurnRequest,
     RegenerateTurnRequest,
+    ResolveRuleProposalRequest,
+    ResolveRuleProposalResponse,
     ScenePatch,
     SettlePayload,
     SettleRequest,
@@ -82,6 +84,8 @@ async def next_turn(
     body: NextTurnRequest | None = None,
 ) -> StreamingResponse | dict[str, Any]:
     forced_actor_id = body.forced_actor_id if body is not None else None
+    use_fate_dice = body.use_fate_dice if body is not None else False
+    fate_dice_seed = body.fate_dice_seed if body is not None else None
     accept = http_request.headers.get("accept", "").lower()
 
     if "text/event-stream" in accept:
@@ -91,6 +95,8 @@ async def next_turn(
                 async for event in services.stage.next_turn(
                     scene_id,
                     forced_actor_id,
+                    use_fate_dice=use_fate_dice,
+                    fate_dice_seed=fate_dice_seed,
                 ):
                     yield format_sse(event.name, event.data)
             except Exception as exc:
@@ -123,7 +129,12 @@ async def next_turn(
         )
 
     last: dict[str, Any] | None = None
-    async for event in services.stage.next_turn(scene_id, forced_actor_id):
+    async for event in services.stage.next_turn(
+        scene_id,
+        forced_actor_id,
+        use_fate_dice=use_fate_dice,
+        fate_dice_seed=fate_dice_seed,
+    ):
         if event.name == "turn_done":
             last = event.data
     if last is None:
@@ -157,6 +168,8 @@ async def regenerate_turn(
 ) -> StreamingResponse | dict[str, Any]:
     forced_actor_id = body.forced_actor_id if body is not None else None
     director_note = body.director_note if body is not None else None
+    use_fate_dice = body.use_fate_dice if body is not None else None
+    fate_dice_seed = body.fate_dice_seed if body is not None else None
     accept = http_request.headers.get("accept", "").lower()
 
     if "text/event-stream" in accept:
@@ -167,6 +180,8 @@ async def regenerate_turn(
                     scene_id,
                     forced_actor_id=forced_actor_id,
                     director_note=director_note,
+                    use_fate_dice=use_fate_dice,
+                    fate_dice_seed=fate_dice_seed,
                 ):
                     yield format_sse(event.name, event.data)
             except Exception as exc:
@@ -201,6 +216,8 @@ async def regenerate_turn(
         scene_id,
         forced_actor_id=forced_actor_id,
         director_note=director_note,
+        use_fate_dice=use_fate_dice,
+        fate_dice_seed=fate_dice_seed,
     ):
         if event.name == "turn_done":
             last = event.data
@@ -220,6 +237,27 @@ async def inject(
         request.event_text,
         request.visible_to,
         request.reveal_phrases,
+        request.reveal_fact_ids,
+        use_fate_dice=request.use_fate_dice,
+        fate_dice_seed=request.fate_dice_seed,
+    )
+
+
+@router.post(
+    "/{scene_id}/proposals/{proposal_id}",
+    response_model=ResolveRuleProposalResponse,
+)
+async def resolve_rule_proposal(
+    scene_id: str,
+    proposal_id: str,
+    request: ResolveRuleProposalRequest,
+    services: ServicesDep,
+) -> ResolveRuleProposalResponse:
+    """作者审批或驳回由规则护栏拦截的高影响提案（死亡/易主/跨阶突破）。"""
+    return await services.stage.resolve_rule_proposal(
+        scene_id,
+        proposal_id,
+        request.decision,
     )
 
 

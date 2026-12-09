@@ -10,30 +10,49 @@ import type {
   ChapterMeta,
   ChapterPatch,
   Character,
+  CharacterKnowledgeResponse,
+  CharacterMemoriesResponse,
+  CharacterPageResponse,
   CharacterPatch,
+  CharacterTier,
   CommitDiffResult,
   CommitInfo,
   CreateCharacterRequest,
   CreateSceneRequest,
   DeleteChapterResponse,
   DeleteCharacterResponse,
+  EventListResponse,
+  Fact,
+  Faction,
+  FactionMember,
+  FactionRelation,
+  FactionStrength,
   HistoryOverview,
   InjectRequest,
+  Item,
+  ItemKind,
+  Location,
+  LocationKind,
   Lorebook,
   LoreEntry,
   LoreEntryDraft,
   LorePreviewRequest,
   LorePreviewResult,
+  MemoryRefPatch,
+  PowerSystem,
   PricingStatusResponse,
   PromptDetail,
   PromptInfo,
   PromptPreviewResult,
+  PublicizeFactResponse,
   ResetWorldRequest,
+  ResolveRuleProposalResponse,
   RestoreResult,
   Scene,
   SceneEvent,
   ScenePatch,
   ScenePreset,
+  Secrecy,
   SettlePayload,
   SettleRequest,
   TemplateCreateRequest,
@@ -48,8 +67,10 @@ import type {
   World,
   WorldOverview,
   WorldPatch,
+  WorldRulesSummaryDraftResponse,
   WriterPayload,
   WriterRenderRequest,
+  WorldEventKind,
 } from '@/types/api'
 
 const RAW_BASE =
@@ -227,6 +248,259 @@ export const api = {
     return request<WorldOverview>('/api/world/reset', jsonBody(payload))
   },
 
+  listCharactersPage(params?: {
+    tier?: CharacterTier
+    location_id?: string
+    faction_id?: string
+    q?: string
+    cursor?: string
+    limit?: number
+  }): Promise<CharacterPageResponse> {
+    const query = new URLSearchParams()
+    if (params?.tier) query.set('tier', params.tier)
+    if (params?.location_id) query.set('location_id', params.location_id)
+    if (params?.faction_id) query.set('faction_id', params.faction_id)
+    if (params?.q) query.set('q', params.q)
+    if (params?.cursor) query.set('cursor', params.cursor)
+    if (params?.limit) query.set('limit', String(params.limit))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<CharacterPageResponse>(`/api/characters${suffix}`)
+  },
+
+  /* ------------------------------ V1.7 entities --------------------------- */
+  getPowerSystem(): Promise<PowerSystem | null> {
+    return request<PowerSystem | null>('/api/power_system')
+  },
+
+  putPowerSystem(powerSystem: PowerSystem): Promise<PowerSystem> {
+    return request<PowerSystem>('/api/power_system', {
+      method: 'PUT',
+      body: JSON.stringify(powerSystem),
+    })
+  },
+
+  listLocations(params?: { parent_id?: string; q?: string }): Promise<Location[]> {
+    const query = new URLSearchParams()
+    if (params?.parent_id) query.set('parent_id', params.parent_id)
+    if (params?.q) query.set('q', params.q)
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<Location[]>(`/api/locations${suffix}`)
+  },
+
+  createLocation(payload: {
+    id?: string | null
+    name: string
+    kind: LocationKind
+    parent_id?: string | null
+    description: string
+    controlled_by?: string | null
+    adjacent?: Record<string, number>
+    danger_level?: number
+    tags?: string[]
+  }): Promise<Location> {
+    return request<Location>('/api/locations', jsonBody(payload))
+  },
+
+  patchLocation(
+    locationId: string,
+    patch: Partial<Omit<Location, 'id'>>,
+  ): Promise<Location> {
+    return request<Location>(
+      `/api/locations/${encodeURIComponent(locationId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteLocation(
+    locationId: string,
+    migrateTo?: string | null,
+  ): Promise<{ deleted: boolean; location_id: string; migrated_to: string | null }> {
+    const query = migrateTo
+      ? `?migrate_to=${encodeURIComponent(migrateTo)}`
+      : ''
+    return request(
+      `/api/locations/${encodeURIComponent(locationId)}${query}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  listFactions(q?: string): Promise<Faction[]> {
+    const suffix = q ? `?q=${encodeURIComponent(q)}` : ''
+    return request<Faction[]>(`/api/factions${suffix}`)
+  },
+
+  createFaction(payload: {
+    id?: string | null
+    name: string
+    description: string
+    hq_location_id?: string | null
+    members?: FactionMember[]
+    strength?: FactionStrength
+    relations?: Record<string, FactionRelation>
+    agenda?: string | null
+    tags?: string[]
+  }): Promise<Faction> {
+    return request<Faction>('/api/factions', jsonBody(payload))
+  },
+
+  patchFaction(
+    factionId: string,
+    patch: Partial<Omit<Faction, 'id'>>,
+  ): Promise<Faction> {
+    return request<Faction>(
+      `/api/factions/${encodeURIComponent(factionId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteFaction(
+    factionId: string,
+  ): Promise<{ deleted: boolean; faction_id: string }> {
+    return request(
+      `/api/factions/${encodeURIComponent(factionId)}`,
+      { method: 'DELETE' },
+    )
+  },
+
+  listItems(params?: {
+    holder_id?: string
+    location_id?: string
+    kind?: ItemKind
+    q?: string
+  }): Promise<Item[]> {
+    const query = new URLSearchParams()
+    if (params?.holder_id) query.set('holder_id', params.holder_id)
+    if (params?.location_id) query.set('location_id', params.location_id)
+    if (params?.kind) query.set('kind', params.kind)
+    if (params?.q) query.set('q', params.q)
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<Item[]>(`/api/items${suffix}`)
+  },
+
+  createItem(payload: {
+    id?: string | null
+    name: string
+    kind: ItemKind
+    grade?: string | null
+    unique?: boolean
+    holder_character_id?: string | null
+    location_id?: string | null
+    public_description: string
+    effects?: string[]
+  }): Promise<Item> {
+    return request<Item>('/api/items', jsonBody(payload))
+  },
+
+  patchItem(
+    itemId: string,
+    patch: Partial<Omit<Item, 'id'>> & { confirm_transfer?: boolean },
+  ): Promise<Item> {
+    return request<Item>(
+      `/api/items/${encodeURIComponent(itemId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  deleteItem(itemId: string): Promise<{ deleted: boolean; item_id: string }> {
+    return request(`/api/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    })
+  },
+
+  /* ----------------------------- V1.7 M18 Facts ---------------------------- */
+  listFacts(params?: {
+    secrecy?: Secrecy
+    subject_id?: string
+    scene_id?: string
+    critical?: boolean
+  }): Promise<Fact[]> {
+    const query = new URLSearchParams()
+    if (params?.secrecy) query.set('secrecy', params.secrecy)
+    if (params?.subject_id) query.set('subject_id', params.subject_id)
+    if (params?.scene_id) query.set('scene_id', params.scene_id)
+    if (params?.critical !== undefined) {
+      query.set('critical', params.critical ? 'true' : 'false')
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<Fact[]>(`/api/facts${suffix}`)
+  },
+
+  createFact(payload: {
+    id?: string | null
+    content: string
+    subject_ids: string[]
+    secrecy?: Secrecy
+    known_by?: string[]
+    known_by_factions?: string[]
+    scope_scene_id?: string | null
+    keywords?: string[]
+    critical?: boolean
+    identity_target_character_id?: string | null
+  }): Promise<Fact> {
+    return request<Fact>('/api/facts', jsonBody(payload))
+  },
+
+  patchFact(
+    factId: string,
+    patch: {
+      content?: string
+      subject_ids?: string[]
+      secrecy?: Exclude<Secrecy, 'public'>
+      known_by?: string[]
+      known_by_factions?: string[]
+      scope_scene_id?: string | null
+      clear_scope_scene_id?: boolean
+      keywords?: string[]
+      critical?: boolean
+      identity_target_character_id?: string | null
+      clear_identity_target?: boolean
+    },
+  ): Promise<Fact> {
+    return request<Fact>(`/api/facts/${encodeURIComponent(factId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    })
+  },
+
+  deleteFact(factId: string): Promise<{ deleted: boolean; fact_id: string }> {
+    return request(`/api/facts/${encodeURIComponent(factId)}`, {
+      method: 'DELETE',
+    })
+  },
+
+  revealFact(
+    factId: string,
+    payload: {
+      character_ids?: string[]
+      faction_ids?: string[]
+      event_id?: string | null
+      sync_identity_acquaintance?: boolean
+    },
+  ): Promise<Fact> {
+    return request<Fact>(
+      `/api/facts/${encodeURIComponent(factId)}/reveal`,
+      jsonBody(payload),
+    )
+  },
+
+  publicizeFact(
+    factId: string,
+    confirm: boolean,
+  ): Promise<PublicizeFactResponse> {
+    return request<PublicizeFactResponse>(
+      `/api/facts/${encodeURIComponent(factId)}/publicize`,
+      jsonBody({ confirm }),
+    )
+  },
+
+  getCharacterKnowledge(
+    characterId: string,
+  ): Promise<CharacterKnowledgeResponse> {
+    return request<CharacterKnowledgeResponse>(
+      `/api/characters/${encodeURIComponent(characterId)}/knowledge`,
+    )
+  },
+
   createCharacter(payload: CreateCharacterRequest): Promise<Character> {
     return request<Character>('/api/characters', jsonBody(payload))
   },
@@ -246,6 +520,33 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     })
+  },
+
+  uploadCharacterAvatar(characterId: string, file: File): Promise<Character> {
+    const form = new FormData()
+    form.append('file', file)
+    return requestForm<Character>(
+      `/api/characters/${encodeURIComponent(characterId)}/avatar`,
+      form,
+    )
+  },
+
+  deleteCharacterAvatar(characterId: string): Promise<Character> {
+    return request<Character>(
+      `/api/characters/${encodeURIComponent(characterId)}/avatar`,
+      { method: 'DELETE' },
+    )
+  },
+
+  characterAvatarUrl(
+    characterId: string,
+    avatarFile?: string | null,
+    version = 0,
+  ): string | null {
+    if (!avatarFile) return null
+    const params = new URLSearchParams({ f: avatarFile })
+    if (version > 0) params.set('v', String(version))
+    return `${API_BASE}/api/characters/${encodeURIComponent(characterId)}/avatar?${params.toString()}`
   },
 
   getScenePresets(): Promise<ScenePreset[]> {
@@ -310,6 +611,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     })
+  },
+
+  resolveRuleProposal(
+    sceneId: string,
+    proposalId: string,
+    decision: 'approve' | 'reject',
+  ): Promise<ResolveRuleProposalResponse> {
+    return request<ResolveRuleProposalResponse>(
+      `/api/scenes/${encodeURIComponent(sceneId)}/proposals/${encodeURIComponent(proposalId)}`,
+      jsonBody({ decision }),
+    )
   },
 
   settle(sceneId: string, payload: SettleRequest): Promise<SettlePayload> {
@@ -538,6 +850,84 @@ export const api = {
   commitDiff(sha: string): Promise<CommitDiffResult> {
     return request<CommitDiffResult>(
       `/api/history/commits/${encodeURIComponent(sha)}/diff`,
+    )
+  },
+
+  /* ------------------------- V1.7 M19 Events & Memory ----------------------- */
+  listEvents(params?: {
+    participant_id?: string
+    entity_id?: string
+    location_id?: string
+    kind?: WorldEventKind
+    day_from?: number
+    day_to?: number
+    limit?: number
+    offset?: number
+  }): Promise<EventListResponse> {
+    const query = new URLSearchParams()
+    if (params?.participant_id) {
+      query.set('participant_id', params.participant_id)
+    }
+    if (params?.entity_id) query.set('entity_id', params.entity_id)
+    if (params?.location_id) query.set('location_id', params.location_id)
+    if (params?.kind) query.set('kind', params.kind)
+    if (params?.day_from !== undefined) {
+      query.set('day_from', String(params.day_from))
+    }
+    if (params?.day_to !== undefined) {
+      query.set('day_to', String(params.day_to))
+    }
+    if (params?.limit !== undefined) query.set('limit', String(params.limit))
+    if (params?.offset !== undefined) query.set('offset', String(params.offset))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    return request<EventListResponse>(`/api/events${suffix}`)
+  },
+
+  getCharacterMemories(
+    characterId: string,
+  ): Promise<CharacterMemoriesResponse> {
+    return request<CharacterMemoriesResponse>(
+      `/api/characters/${encodeURIComponent(characterId)}/memories`,
+    )
+  },
+
+  patchCharacterMemory(
+    characterId: string,
+    eventId: string,
+    patch: MemoryRefPatch,
+  ): Promise<CharacterMemoriesResponse> {
+    return request<CharacterMemoriesResponse>(
+      `/api/characters/${encodeURIComponent(characterId)}/memories/${encodeURIComponent(eventId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    )
+  },
+
+  putCharacterCommitments(
+    characterId: string,
+    coreCommitments: string[],
+  ): Promise<Character> {
+    return request<Character>(
+      `/api/characters/${encodeURIComponent(characterId)}/commitments`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ core_commitments: coreCommitments }),
+      },
+    )
+  },
+
+  summarizeCharacterMemories(
+    characterId: string,
+  ): Promise<CharacterMemoriesResponse> {
+    return request<CharacterMemoriesResponse>(
+      `/api/characters/${encodeURIComponent(characterId)}/memories/summarize`,
+      jsonBody({}),
+    )
+  },
+
+  draftWorldRulesSummary(): Promise<WorldRulesSummaryDraftResponse> {
+    return request<WorldRulesSummaryDraftResponse>(
+      '/api/world/rules-summary',
+      jsonBody({}),
     )
   },
 }

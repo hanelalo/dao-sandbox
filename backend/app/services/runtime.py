@@ -10,11 +10,15 @@ from app.core.llm_gateway import LLMGateway
 from app.core.pricing_table import PricingTable
 from app.core.state_manager import StateManager
 from app.core.usage_tracker import UsageTracker
+from app.core.world_repository import WorldRepository
 from app.services.assist_service import AssistService
 from app.services.daily_service import DailyService
 from app.services.history_service import HistoryService
+from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
+from app.services.memory_service import MemoryService
 from app.services.prompt_service import PromptService
+from app.services.rules_service import RulesService
 from app.services.scene_locks import SceneLocks
 from app.services.settle_service import SettleService
 from app.services.stage_service import StageService
@@ -25,12 +29,16 @@ from app.services.writer_service import WriterService
 @dataclass(frozen=True)
 class Services:
     state: StateManager
+    repo: WorldRepository
     context: ContextBuilder
     gateway: LLMGateway
     locks: SceneLocks
     usage: UsageTracker
     history: HistoryService
+    knowledge: KnowledgeService
     lore: LoreService
+    memory: MemoryService
+    rules: RulesService
     templates: TemplateService
     prompts: PromptService
     assist: AssistService
@@ -51,6 +59,8 @@ def build_services(
     resolved_state = state
     if resolved_state is None:
         resolved_state = StateManager(resolved_settings.data_dir)
+    repo = WorldRepository(resolved_state)
+    resolved_state.attach_repository(repo)
 
     resolved_context = context or ContextBuilder(
         override_dir=resolved_state.prompts_dir
@@ -78,7 +88,30 @@ def build_services(
         settings=resolved_settings,
         context=resolved_context,
     )
-    lore = LoreService(state=resolved_state, context=resolved_context)
+    knowledge = KnowledgeService(
+        state=resolved_state,
+        repo=repo,
+        context=resolved_context,
+    )
+    lore = LoreService(
+        state=resolved_state,
+        context=resolved_context,
+        repo=repo,
+        knowledge=knowledge,
+    )
+    memory = MemoryService(
+        state=resolved_state,
+        repo=repo,
+        knowledge=knowledge,
+        context=resolved_context,
+        gateway=resolved_gateway,
+        settings=resolved_settings,
+    )
+    rules = RulesService(
+        state=resolved_state,
+        repo=repo,
+        settings=resolved_settings,
+    )
     templates = TemplateService(
         state=resolved_state,
         history=history,
@@ -89,12 +122,16 @@ def build_services(
 
     return Services(
         state=resolved_state,
+        repo=repo,
         context=resolved_context,
         gateway=resolved_gateway,
         locks=locks,
         usage=usage,
         history=history,
+        knowledge=knowledge,
         lore=lore,
+        memory=memory,
+        rules=rules,
         templates=templates,
         prompts=prompts,
         assist=AssistService(
@@ -111,6 +148,10 @@ def build_services(
             usage=usage,
             history=history,
             lore=lore,
+            repo=repo,
+            knowledge=knowledge,
+            memory=memory,
+            rules=rules,
         ),
         settle=SettleService(
             state=resolved_state,
@@ -120,6 +161,9 @@ def build_services(
             usage=usage,
             history=history,
             lore=lore,
+            repo=repo,
+            knowledge=knowledge,
+            memory=memory,
         ),
         daily=DailyService(
             state=resolved_state,
@@ -129,6 +173,9 @@ def build_services(
             usage=usage,
             history=history,
             lore=lore,
+            repo=repo,
+            knowledge=knowledge,
+            memory=memory,
         ),
         writer=WriterService(
             state=resolved_state,
@@ -138,5 +185,7 @@ def build_services(
             usage=usage,
             history=history,
             lore=lore,
+            repo=repo,
+            knowledge=knowledge,
         ),
     )

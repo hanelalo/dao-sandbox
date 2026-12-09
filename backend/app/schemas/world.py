@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
-from pydantic import Field, model_validator
+from typing import Any
+
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import ClockId, NonEmptyStr, RumorId, StrictModel, TrimmedStr
 
@@ -95,5 +97,14 @@ class MacroState(StrictModel):
 class World(StrictModel):
     meta: WorldMeta
     world_rules: NonEmptyStr
+    # V1.7 M19：面向角色 System 注入的世界常识摘要（绝不泄露秘密与禁词）。
+    character_rules_summary: TrimmedStr | None = None
     clock: WorldClock
     macro_state: MacroState
+
+    @field_validator("character_rules_summary", mode="before")
+    @classmethod
+    def _clean_character_rules_summary(cls, value: Any) -> Any:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value

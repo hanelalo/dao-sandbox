@@ -6,6 +6,8 @@ import {
   ScrollText,
   Sparkles,
 } from 'lucide-react'
+import { CharacterAvatar } from '@/components/character-avatar'
+import { OnboardingGuide } from '@/components/onboarding-guide'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
@@ -14,7 +16,11 @@ import { cn } from '@/lib/utils'
 import { useSandboxStore } from '@/store/sandbox-store'
 import type { DailyBrief, TimelineEntry } from '@/types/api'
 
-export function MacroTimeline() {
+interface MacroTimelineProps {
+  onQuickTimeskip: (days: number) => void
+}
+
+export function MacroTimeline({ onQuickTimeskip }: MacroTimelineProps) {
   const timeline = useSandboxStore((state) => state.timeline)
   const characters = useSandboxStore((state) => state.characters)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
@@ -69,6 +75,7 @@ export function MacroTimeline() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        <OnboardingGuide onQuickTimeskip={onQuickTimeskip} />
         {timeline.length === 0 ? (
           <div className="mx-auto flex max-w-xl flex-col items-center justify-center py-20 text-center">
             <div className="relative flex size-20 items-center justify-center">
@@ -136,7 +143,13 @@ export function MacroTimeline() {
                             className="group rounded-sm border border-border/60 bg-white/[0.015] p-3 transition-colors hover:border-gold/25"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
+                                <CharacterAvatar
+                                  character={character}
+                                  fallbackName={brief.name}
+                                  fallbackId={brief.character_id}
+                                  size="xs"
+                                />
                                 <span className="font-display text-[13px] tracking-wide text-foreground/90">
                                   {brief.name}
                                 </span>

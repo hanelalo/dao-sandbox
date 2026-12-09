@@ -20,11 +20,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.config import APP_VERSION, SCHEMA_VERSION, Settings, get_settings
+from app.core.avatar_utils import validate_avatar_filename_and_bytes
 from app.core.context_builder import ContextBuilder
 from app.core.state_manager import StateManager
 from app.schemas.chapter import ChapterIndex
 from app.schemas.character import Character
 from app.schemas.common import BRANCH_NAME_RE
+from app.schemas.entities import Faction, Item, Location, PowerSystem
 from app.schemas.history import (
     BranchInfo,
     CommitDiffFile,
@@ -33,6 +35,7 @@ from app.schemas.history import (
     HistoryOverview,
     RestoreResult,
 )
+from app.schemas.knowledge import Fact
 from app.schemas.lore import Lorebook
 from app.schemas.manifest import DataManifest
 from app.schemas.preset import ScenePresetLibrary
@@ -56,6 +59,7 @@ templates/
 exports/
 backups/
 snapshots/
+.cache/
 .transactions/
 imports/
 *.tmp
@@ -694,12 +698,30 @@ class HistoryService:
                     DataManifest.model_validate_json(payload)
                 elif path == "world.json":
                     World.model_validate_json(payload)
+                elif path == "power_system.json":
+                    PowerSystem.model_validate_json(payload)
                 elif path == "timeline.json":
                     Timeline.model_validate_json(payload)
                 elif path == "lorebook.json":
                     Lorebook.model_validate_json(payload)
                 elif path == "scene_presets.json":
                     ScenePresetLibrary.model_validate_json(payload)
+                elif path.startswith("locations/"):
+                    loc = Location.model_validate_json(payload)
+                    if loc.id != Path(path).stem:
+                        raise ValueError("地点 ID 与文件名不一致")
+                elif path.startswith("factions/"):
+                    fac = Faction.model_validate_json(payload)
+                    if fac.id != Path(path).stem:
+                        raise ValueError("势力 ID 与文件名不一致")
+                elif path.startswith("items/"):
+                    item = Item.model_validate_json(payload)
+                    if item.id != Path(path).stem:
+                        raise ValueError("物品 ID 与文件名不一致")
+                elif path.startswith("facts/"):
+                    fact = Fact.model_validate_json(payload)
+                    if fact.id != Path(path).stem:
+                        raise ValueError("事实 ID 与文件名不一致")
                 elif path.startswith("characters/"):
                     character = Character.model_validate_json(payload)
                     if character.id != Path(path).stem:
@@ -712,6 +734,11 @@ class HistoryService:
                     ChapterIndex.model_validate_json(payload)
                 elif path.startswith("chapters/"):
                     payload.decode("utf-8")
+                elif path.startswith("assets/avatars/"):
+                    validate_avatar_filename_and_bytes(
+                        Path(path).name,
+                        payload,
+                    )
             except (ValidationError, ValueError, UnicodeDecodeError) as exc:
                 raise InvalidOperationError(
                     f"提交中的 {path} 校验失败，拒绝恢复：{exc}"

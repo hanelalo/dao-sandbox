@@ -6,7 +6,11 @@ import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
+    from app.services.knowledge_service import KnowledgeService
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.secret_text import contains_secret, entry_match_surfaces
@@ -28,9 +32,18 @@ CONTENT_LIMIT = 4000
 
 
 class LoreService:
-    def __init__(self, *, state: StateManager, context: ContextBuilder) -> None:
+    def __init__(
+        self,
+        *,
+        state: StateManager,
+        context: ContextBuilder,
+        repo: WorldRepository | None = None,
+        knowledge: KnowledgeService | None = None,
+    ) -> None:
         self._state = state
         self._context = context
+        self._repo = repo
+        self._knowledge = knowledge
 
     # ------------------------------------------------------------------ 匹配
     @staticmethod
@@ -346,6 +359,8 @@ class LoreService:
         scenes: Sequence[Scene],
         entries: Sequence[LoreEntry],
         prior_public_rumors: Sequence[str] = (),
+        *,
+        knowledge: KnowledgeService | None = None,
     ) -> None:
         """公共词条复用公开传闻级安检；referee_only 仍禁止他人内心。"""
         self.validate_with_context(
@@ -354,6 +369,7 @@ class LoreService:
             scenes,
             entries,
             prior_public_rumors,
+            knowledge=knowledge or self._knowledge,
         )
 
     @staticmethod
@@ -363,14 +379,15 @@ class LoreService:
         scenes: Sequence[Scene],
         entries: Sequence[LoreEntry],
         prior_public_rumors: Sequence[str] = (),
+        *,
+        knowledge: KnowledgeService | None = None,
     ) -> None:
-        """与写入路径完全一致的词条安检，供模板导入/激活与时光机恢复复用。
-
-        `world` 仅为调用方对称保留；真正的校验只依赖 `scenes` 与已有公开
-        传闻。任何违规都抛 `InvalidOperationError`（HTTP 422）。
-        """
+        """与写入路径完全一致的词条安检，供模板导入/激活与时光机恢复复用。"""
         del world
         scene_list = list(scenes)
+        public_facts = (
+            knowledge.public_fact_phrases() if knowledge is not None else []
+        )
         private_thoughts = [
             thought
             for scene in scene_list
@@ -423,6 +440,7 @@ class LoreService:
                         text,
                         scene_list,
                         allowed_phrases=allowed_names,
+                        allowed_truth_phrases=public_facts,
                         forbidden_private_thoughts=private_thoughts,
                         location=location,
                     )
@@ -432,6 +450,18 @@ class LoreService:
                         allowed_phrases=allowed_details,
                         location=location,
                     )
+                    if knowledge is not None:
+                        knowledge.assert_observer_text_safe(
+                            text,
+                            None,
+                            allowed_phrases=[
+                                *allowed_names,
+                                *allowed_details,
+                                *public_facts,
+                            ],
+                            include_all_non_public=True,
+                            location=location,
+                        )
                 except ContextIsolationError as exc:
                     raise InvalidOperationError(
                         f"公共词条 {entry.id} 的 {label} 包含未公开的秘密或"
@@ -557,7 +587,11 @@ class LoreService:
 
     # ------------------------------------------------------------------ 内部
     def _all_known_scenes(self, scene: Scene | None = None) -> list[Scene]:
-        scenes = self._state.list_scenes()
+        scenes = (
+            self._repo.list_scenes()
+            if self._repo is not None
+            else self._state.list_scenes()
+        )
         if scene is not None and all(
             item.scene_id != scene.scene_id for item in scenes
         ):
@@ -577,6 +611,8 @@ class LoreService:
         `scenes` 始终取全部场景（可补入尚未落盘的新场景），避免只看当前
         场景而漏掉跨场景的 hidden_truth / 机缘 name/trigger/reward。
         """
+        if not entries:
+            return []
         scenes = self._all_known_scenes(scene)
         forbidden = [
             thought
@@ -588,12 +624,18 @@ class LoreService:
                 ),
             )
         ]
+        extra_allowed = (
+            self._knowledge.security_spec_for(character, scene=scene).allowed_phrases
+            if self._knowledge is not None
+            else ()
+        )
         return self._context.filter_character_lore_entries(
             world,
             character,
             scenes,
             entries,
             forbidden_private_thoughts=forbidden,
+            extra_allowed_phrases=extra_allowed,
         )
 
     def _build_entry(

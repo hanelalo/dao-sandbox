@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.config import SCHEMA_VERSION
 from app.core.context_builder import ContextBuilder
 from app.core.llm_gateway import LLMGateway
 from app.core.pricing_table import PricingTable
@@ -331,12 +332,14 @@ def test_manifest_migration_from_150_rebuilds_chapter_index(
     assert not state.chapter_index_path.exists()
 
     migrated = state.ensure_manifest()
-    assert migrated.schema_version == "1.6.0"
+    assert migrated.schema_version == SCHEMA_VERSION
     assert state.chapter_index_path.is_file()
     index = state.load_chapter_index()
     assert [item.chapter_id for item in index.chapters] == ["chapter_v15"]
     assert index.chapters[0].title == "旧版章节"
-    assert (state.backups_dir / "migrate_1.5.0_to_1.6.0" / "manifest.json").is_file()
+    assert (
+        state.backups_dir / f"migrate_1.5.0_to_{SCHEMA_VERSION}" / "manifest.json"
+    ).is_file()
 
 
 # ---------------------------------------------------------------------------

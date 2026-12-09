@@ -60,6 +60,7 @@ export interface MacroState {
 export interface World {
   meta: WorldMeta
   world_rules: string
+  character_rules_summary?: string | null
   clock: WorldClock
   macro_state: MacroState
 }
@@ -88,8 +89,185 @@ export interface Bottleneck {
   requirement: string
 }
 
+export type CharacterTier = 'protagonist' | 'major' | 'minor' | 'extra'
+
+export type LocationKind =
+  | 'continent'
+  | 'region'
+  | 'nation'
+  | 'city'
+  | 'site'
+  | 'building'
+  | 'realm_space'
+
+export type FactionRelation =
+  | 'allied'
+  | 'friendly'
+  | 'neutral'
+  | 'rival'
+  | 'hostile'
+  | 'vassal'
+  | 'suzerain'
+
+export type ItemKind =
+  | 'flame'
+  | 'technique'
+  | 'skill'
+  | 'pill'
+  | 'artifact'
+  | 'material'
+  | 'treasure'
+  | 'other'
+
+export interface RealmStage {
+  name: string
+}
+
+export interface Realm {
+  id: string
+  name: string
+  order: number
+  stages: RealmStage[]
+  breakthrough_rule?: string | null
+}
+
+export interface PowerSystem {
+  name: string
+  realms: Realm[]
+  cross_realm_rule: string
+}
+
+export interface Location {
+  id: string
+  name: string
+  kind: LocationKind
+  parent_id: string | null
+  description: string
+  controlled_by: string | null
+  adjacent: Record<string, number>
+  danger_level: number
+  tags: string[]
+}
+
+export interface FactionMember {
+  character_id: string
+  rank: string
+  public: boolean
+}
+
+export interface FactionStrength {
+  top_realm_id: string | null
+  size_level: number
+  summary: string
+}
+
+export interface Faction {
+  id: string
+  name: string
+  description: string
+  hq_location_id: string | null
+  members: FactionMember[]
+  strength: FactionStrength
+  relations: Record<string, FactionRelation>
+  agenda?: string | null
+  tags: string[]
+}
+
+export interface Item {
+  id: string
+  name: string
+  kind: ItemKind
+  grade?: string | null
+  unique: boolean
+  holder_character_id: string | null
+  location_id: string | null
+  public_description: string
+  effects: string[]
+  provenance_event_ids: string[]
+}
+
+export type Secrecy = 'secret' | 'restricted' | 'public'
+
+export interface Persona {
+  id: string
+  display_name: string
+  appearance?: string | null
+  cover_story?: string | null
+  is_true_identity: boolean
+}
+
+export interface Acquaintance {
+  persona_id: string
+  knows_true_identity: boolean
+}
+
+export interface ParticipantOption {
+  persona_id?: string | null
+  hidden_presence: boolean
+  aware_character_ids: string[]
+}
+
+export interface Fact {
+  id: string
+  content: string
+  subject_ids: string[]
+  secrecy: Secrecy
+  known_by: string[]
+  known_by_factions: string[]
+  scope_scene_id?: string | null
+  keywords: string[]
+  critical: boolean
+  origin_event_ids: string[]
+  revealed_event_ids: string[]
+  identity_target_character_id?: string | null
+}
+
+export interface FactRevealProposal {
+  fact_id: string
+  fact_content: string
+  character_ids: string[]
+  reason: string
+}
+
+export interface KnownFactView {
+  fact: Fact
+  source: 'public' | 'direct' | 'faction'
+}
+
+export interface AcquaintanceView {
+  character_id: string
+  perceived_name: string
+  persona_id: string
+  appearance?: string | null
+  cover_story?: string | null
+  knows_true_identity: boolean
+  true_name?: string | null
+}
+
+export interface CharacterKnowledgeResponse {
+  character_id: string
+  character_name: string
+  known_facts: KnownFactView[]
+  acquaintances: AcquaintanceView[]
+}
+
+export interface PublicizeFactResponse {
+  fact: Fact
+  requires_confirmation: boolean
+  summary: string
+  updated_characters: string[]
+}
+
+export interface CharacterPageResponse {
+  items: Character[]
+  total: number
+  next_cursor: string | null
+}
+
 export interface Progression {
   tier: string
+  realm_id?: string | null
+  stage_index?: number | null
   exp_progress: number
   bottleneck: Bottleneck
 }
@@ -104,9 +282,34 @@ export interface Relationship {
   impression: string
 }
 
+export type AccentColor =
+  | 'gold'
+  | 'jade'
+  | 'cinnabar'
+  | 'indigo'
+  | 'amber'
+  | 'plum'
+  | 'slate'
+  | 'teal'
+
+export interface CharacterVisual {
+  accent_color?: AccentColor | null
+  seal_text?: string | null
+  avatar_file?: string | null
+}
+
+export interface CharacterVisualPatch {
+  accent_color?: AccentColor | null
+  seal_text?: string | null
+}
+
 export interface Character {
   id: string
+  tier_level?: CharacterTier
   location: string
+  location_id?: string | null
+  faction_ids?: string[]
+  item_ids?: string[]
   status: CharacterStatus
   /** 随身物品与保命底牌：场内容易消耗、拾取或易主。 */
   inventory: string[]
@@ -117,6 +320,96 @@ export interface Character {
   relationships: Record<string, Relationship>
   private_memory: string[]
   revealed_phrases: string[]
+  visual?: CharacterVisual | null
+  personas?: Persona[]
+  acquaintances?: Record<string, Acquaintance>
+  memories?: MemoryRef[]
+  core_commitments?: string[]
+}
+
+export type WorldEventKind =
+  | 'scene_summary'
+  | 'scene_beat'
+  | 'daily'
+  | 'sim_step'
+  | 'divine'
+  | 'breakthrough'
+  | 'death'
+  | 'item_transfer'
+  | 'faction_change'
+  | 'legacy_memory'
+  | 'commitment'
+  | 'summary'
+
+export type SummaryScope = 'character' | 'arc' | 'volume'
+
+export interface WorldEvent {
+  id: string
+  day: number
+  kind: WorldEventKind
+  summary: string
+  location_id?: string | null
+  participant_ids: string[]
+  entity_tags: string[]
+  importance: number
+  visible_to?: string[] | null
+  fact_ids: string[]
+  source_scene_id?: string | null
+  arc_id?: string | null
+}
+
+export interface MemoryRef {
+  event_id: string
+  note: string
+  importance: number
+  pinned: boolean
+}
+
+export interface SummaryNode {
+  id: string
+  scope: SummaryScope
+  owner_character_id?: string | null
+  day_start: number
+  day_end: number
+  covered_event_ids: string[]
+  content: string
+  event_id?: string | null
+}
+
+export interface CharacterMemoryView {
+  event_id: string
+  note: string
+  importance: number
+  pinned: boolean
+  day?: number | null
+  kind?: WorldEventKind | null
+  summary?: string | null
+  covered_by_summary_id?: string | null
+}
+
+export interface CharacterMemoriesResponse {
+  character_id: string
+  core_commitments: string[]
+  memories: CharacterMemoryView[]
+  summaries: SummaryNode[]
+  pinned_count: number
+  max_pinned: number
+}
+
+export interface MemoryRefPatch {
+  note?: string
+  importance?: number
+  pinned?: boolean
+}
+
+export interface EventListResponse {
+  events: WorldEvent[]
+  total: number
+}
+
+export interface WorldRulesSummaryDraftResponse {
+  character_rules_summary: string
+  usage?: UsageSummary | null
 }
 
 export interface HiddenOpportunity {
@@ -134,12 +427,70 @@ export interface CharacterStateUpdate {
   inventory_remove?: string[]
 }
 
+export type FateDiceTier = '大成功' | '成功' | '勉强' | '失败' | '大失败'
+export type RuleProposalKind = 'death' | 'item_transfer' | 'breakthrough'
+export type RuleProposalStatus = 'pending' | 'approved' | 'rejected'
+
+export interface FateDiceRoll {
+  seed: number
+  raw_roll: number
+  modifier: number
+  effective_roll: number
+  tier: FateDiceTier
+  summary: string
+}
+
+export interface RuleProposal {
+  id: string
+  kind: RuleProposalKind
+  character_id?: string | null
+  item_id?: string | null
+  from_character_id?: string | null
+  to_character_id?: string | null
+  to_location_id?: string | null
+  target_realm_id?: string | null
+  target_stage_index?: number | null
+  summary: string
+  reason: string
+  turn: number
+  status: RuleProposalStatus
+}
+
+export interface ItemTransferDiff {
+  item_id: string
+  from_character_id?: string | null
+  to_character_id?: string | null
+  to_location_id?: string | null
+  reason?: string
+}
+
+export interface LocationMoveDiff {
+  character_id: string
+  to_location_id: string
+}
+
+export interface RealmChangeDiff {
+  character_id: string
+  new_realm_id?: string | null
+  stage_delta?: number
+  reason?: string
+}
+
+export interface DeathDiff {
+  character_id: string
+  reason?: string
+}
+
 /** 裁判 Diff：场景局部状态 → 场景，角色状态/物品 → 角色，大事件 → 天下公告板。 */
 export interface RefereeStateDiff {
   scene_local_state: Record<string, unknown>
   ticking_clocks: Record<string, number>
   character_updates: Record<string, CharacterStateUpdate>
   new_public_rumors: string[]
+  item_transfers?: ItemTransferDiff[]
+  location_moves?: LocationMoveDiff[]
+  realm_changes?: RealmChangeDiff[]
+  deaths?: DeathDiff[]
 }
 
 export interface SceneEvent {
@@ -155,6 +506,8 @@ export interface SceneEvent {
   state_diff: RefereeStateDiff
   triggered_opportunity_id: string | null
   revealed_phrases: string[]
+  fate_dice?: FateDiceRoll | null
+  rule_warnings?: string[]
 }
 
 export interface AftermathCharacterNote {
@@ -178,6 +531,7 @@ export interface TurnSnapshot {
   previous_local_state: Record<string, unknown>
   previous_ticking_clocks: TickingClock[]
   added_rumor_ids: string[]
+  previous_facts?: Fact[]
   extra_event_count?: number
 }
 
@@ -186,7 +540,9 @@ export interface Scene {
   mode: SceneMode
   status: SceneStatus
   location: string
+  location_id?: string | null
   participants: string[]
+  participant_options?: Record<string, ParticipantOption>
   /** V1.6：中途退场角色 ID 列表（participants 的子集）。 */
   exited_participants?: string[]
   initial_conflict: string
@@ -201,6 +557,7 @@ export interface Scene {
   ticking_clocks: TickingClock[]
   hidden_opportunities: HiddenOpportunity[]
   events: SceneEvent[]
+  pending_rule_proposals?: RuleProposal[]
   /** V1.6：最近最多 5 轮轮前快照，供撤回 / 重骰判断。 */
   turn_snapshots?: TurnSnapshot[]
   aftermath: AftermathOutput | null
@@ -236,6 +593,12 @@ export interface WorldOverview {
   timeline: Timeline
   lorebook: Lorebook
   scene_presets?: ScenePreset[]
+  power_system?: PowerSystem | null
+  locations?: Location[]
+  factions?: Faction[]
+  items?: Item[]
+  facts?: Fact[]
+  migration_notes?: string[]
 }
 
 export interface EvolutionProposal {
@@ -259,8 +622,17 @@ export interface NextTurnPayload {
   characters: Character[]
   /** 本轮刚归零的倒计时危机提示。 */
   triggered_clocks?: ExpiredClockNotice[]
+  rule_warnings?: string[]
+  rule_proposals?: RuleProposal[]
   /** 本轮所有 LLM 调用的消耗；旧后端可能省略。 */
   usage?: UsageSummary | null
+}
+
+export interface ResolveRuleProposalResponse {
+  proposal: RuleProposal
+  scene: Scene
+  characters: Character[]
+  items: Item[]
 }
 
 export interface UndoTurnPayload {
@@ -286,6 +658,7 @@ export interface ScenePatch {
   local_state?: Record<string, unknown>
   ticking_clocks?: TickingClock[]
   hidden_opportunities?: HiddenOpportunity[]
+  participant_options?: Record<string, ParticipantOption>
   add_participants?: string[]
   remove_participants?: string[]
 }
@@ -296,6 +669,7 @@ export interface SettlePayload {
   aftermath: AftermathOutput
   evolution_proposals: Record<string, EvolutionProposal>
   progression_proposals: Record<string, ProgressionProposal>
+  fact_reveal_proposals?: FactRevealProposal[]
   usage?: UsageSummary | null
 }
 
@@ -348,7 +722,9 @@ export interface CreateSceneRequest {
   scene_id?: string
   mode: SceneMode
   location: string
+  location_id?: string | null
   participants: string[]
+  participant_options?: Record<string, ParticipantOption>
   initial_conflict: string
   override_rules?: string | null
   hidden_truth?: string | null
@@ -362,6 +738,9 @@ export interface InjectRequest {
   event_text: string
   visible_to?: string[] | null
   reveal_phrases?: string[]
+  reveal_fact_ids?: string[]
+  use_fate_dice?: boolean
+  fate_dice_seed?: number | null
 }
 
 export interface SettleRequest {
@@ -373,12 +752,16 @@ export interface WorldPatch {
   // macro_state 的子字段都有默认值，因此允许局部提交（如只改传闻）。
   meta?: WorldMeta
   world_rules?: string
+  character_rules_summary?: string | null
+  clear_character_rules_summary?: boolean
   clock?: WorldClock
   macro_state?: Partial<MacroState>
 }
 
 export interface CharacterPatch {
+  tier_level?: CharacterTier
   location?: string
+  location_id?: string | null
   status?: CharacterStatus
   inventory?: string[]
   immutable_core?: ImmutableCore
@@ -389,6 +772,11 @@ export interface CharacterPatch {
   relationship_removals?: string[]
   private_memory?: string[]
   revealed_phrases?: string[]
+  visual?: CharacterVisualPatch | null
+  personas?: Persona[]
+  acquaintances?: Record<string, Acquaintance>
+  acquaintance_removals?: string[]
+  core_commitments?: string[]
 }
 
 export interface WriterRenderRequest {
@@ -724,7 +1112,9 @@ export interface ScenePreset {
 
 export interface CreateCharacterRequest {
   id?: string | null
+  tier_level?: CharacterTier
   location: string
+  location_id?: string | null
   status?: CharacterStatus
   inventory?: string[]
   immutable_core: ImmutableCore
@@ -734,6 +1124,9 @@ export interface CreateCharacterRequest {
   relationships?: Record<string, Relationship>
   private_memory?: string[]
   revealed_phrases?: string[]
+  visual?: CharacterVisualPatch | null
+  personas?: Persona[]
+  acquaintances?: Record<string, Acquaintance>
 }
 
 export interface DeleteCharacterResponse {

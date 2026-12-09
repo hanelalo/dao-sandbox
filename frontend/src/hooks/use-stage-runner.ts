@@ -168,6 +168,7 @@ export function useStageRunner() {
     if (!current || current.status !== 'ACTIVE') return
 
     const forcedForTurn = state.forcedNextActorId
+    const diceForTurn = state.useFateDice
 
     state.setGenerating(true)
     state.setStageError(null)
@@ -195,6 +196,7 @@ export function useStageRunner() {
     try {
       await streamNextTurn(sceneId, {
         forcedActorId: forcedForTurn,
+        useFateDice: diceForTurn,
         onEvent: (event) => {
           const store = getSandboxState()
           const stillCurrent = store.currentSceneId === sceneId
@@ -215,6 +217,12 @@ export function useStageRunner() {
               finished = event.data
               store.applyTurn(event.data)
               notifyExpiredClocks(event.data.triggered_clocks)
+              if (
+                event.data.rule_warnings &&
+                event.data.rule_warnings.length > 0
+              ) {
+                toast.warning(event.data.rule_warnings[0])
+              }
               break
             case 'error':
               streamError = { ...event.data, source: 'turn' }

@@ -398,12 +398,14 @@ async def test_sse_turn_done_payload_matches_frontend_contract(
             0
         ].removeprefix("data:")
     )
-    # V1.5 追加可选 usage，V1.6 追加 triggered_clocks；SSE 只新增字段，不删除既有字段。
+    # V1.5 追加 usage，V1.6 追加 triggered_clocks，V1.7 M20 追加规则护栏字段；只增不删。
     assert set(done_data) == {
         "event",
         "scene",
         "characters",
         "triggered_clocks",
+        "rule_warnings",
+        "rule_proposals",
         "usage",
     }
     assert done_data["usage"] is not None
@@ -413,6 +415,10 @@ async def test_sse_turn_done_payload_matches_frontend_contract(
         "ticking_clocks": {},
         "character_updates": {},
         "new_public_rumors": [],
+        "item_transfers": [],
+        "location_moves": [],
+        "realm_changes": [],
+        "deaths": [],
     }
     assert done_data["scene"]["scene_id"] == scene_id
     assert len(done_data["characters"]) == 3

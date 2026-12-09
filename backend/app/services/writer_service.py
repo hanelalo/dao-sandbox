@@ -8,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from app.core.context_builder import ContextBuilder, ContextIsolationError
 from app.core.llm_gateway import LLMGateway
@@ -32,8 +32,12 @@ from app.schemas.world import World
 from app.services.errors import InvalidOperationError, ResourceNotFoundError
 from app.services.guards import load_character_or_404, load_scene_or_404
 from app.services.history_service import HistoryService
+from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
 from app.services.scene_locks import SceneLocks
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
 
 OMNISCIENT_POV = "omniscient"
 PREVIOUS_EXCERPT_MAX_CHARS = 600
@@ -71,6 +75,8 @@ class WriterService:
         usage: UsageTracker | None = None,
         history: HistoryService | None = None,
         lore: LoreService | None = None,
+        repo: WorldRepository | None = None,
+        knowledge: KnowledgeService | None = None,
     ) -> None:
         self._state = state
         self._context = context
@@ -78,7 +84,16 @@ class WriterService:
         self._locks = locks or SceneLocks()
         self._usage = usage
         self._history = history
-        self._lore = lore or LoreService(state=state, context=context)
+        self._repo = repo
+        self._knowledge = knowledge or KnowledgeService(
+            state=state, repo=repo, context=context
+        )
+        self._lore = lore or LoreService(
+            state=state,
+            context=context,
+            repo=repo,
+            knowledge=self._knowledge,
+        )
 
     # -------------------------------------------------------------- 章节库 CRUD
     def list_chapters(
@@ -305,7 +320,11 @@ class WriterService:
 
             pov_character = self._resolve_pov(request.pov_char_id, scenes)
             world = self._state.load_world()
-            all_scenes = self._state.list_scenes()
+            all_scenes = (
+                self._repo.list_scenes()
+                if self._repo is not None
+                else self._state.list_scenes()
+            )
 
             style_instruction = (request.style_instruction or "").strip()
             previous_excerpt = ""
@@ -330,15 +349,34 @@ class WriterService:
                 style_instruction=style_instruction,
             )
 
+            public_facts = self._knowledge.public_fact_phrases()
             if pov_character is None:
                 reveal_phrases = [
-                    phrase
-                    for scene in scenes
-                    for phrase in self._context.revealed_event_phrases(scene)
+                    *public_facts,
+                    *[
+                        phrase
+                        for scene in scenes
+                        for phrase in self._context.revealed_event_phrases(scene)
+                    ],
                 ]
             else:
+                pov_spec_all = [
+                    *self._knowledge.security_spec_for(
+                        pov_character,
+                        extra_entity_ids=[sc.scene_id for sc in scenes],
+                    ).allowed_phrases,
+                    *(
+                        phrase
+                        for sc in scenes
+                        for phrase in self._knowledge.security_spec_for(
+                            pov_character, scene=sc
+                        ).allowed_phrases
+                    ),
+                ]
                 reveal_phrases = [
+                    *public_facts,
                     *pov_character.revealed_phrases,
+                    *pov_spec_all,
                     *[
                         phrase
                         for scene in scenes
@@ -385,6 +423,15 @@ class WriterService:
             extra_secret_phrases=hidden_truth_phrases,
             location="作家 Prompt",
         )
+        if pov_character is not None:
+            for sc in scenes:
+                self._knowledge.assert_observer_text_safe(
+                    prompt,
+                    pov_character,
+                    scene=sc,
+                    allowed_phrases=reveal_phrases,
+                    location="作家 Prompt",
+                )
         return _PreparedRender(
             request=request,
             world=world,
@@ -541,6 +588,7 @@ class WriterService:
         if not checks:
             return
 
+        public_facts = self._knowledge.public_fact_phrases()
         for kind, text in checks:
             try:
                 if pov_character is None:
@@ -552,11 +600,14 @@ class WriterService:
                         )
                     ]
                     revealed = [
-                        phrase
-                        for scene in all_scenes
-                        for phrase in self._context.revealed_event_phrases(
-                            scene
-                        )
+                        *public_facts,
+                        *[
+                            phrase
+                            for scene in all_scenes
+                            for phrase in self._context.revealed_event_phrases(
+                                scene
+                            )
+                        ],
                     ]
                     self._context.assert_text_safe(
                         text,
@@ -570,9 +621,13 @@ class WriterService:
                         ),
                     )
                 else:
-                    pov_allowed: list[str] = list(
-                        pov_character.revealed_phrases
-                    )
+                    pov_allowed: list[str] = [
+                        *public_facts,
+                        *pov_character.revealed_phrases,
+                        *self._knowledge.security_spec_for(
+                            pov_character
+                        ).allowed_phrases,
+                    ]
                     for scene in all_scenes:
                         if pov_character.id in scene.participants:
                             pov_allowed.extend(
@@ -636,6 +691,17 @@ class WriterService:
                                     else "文风指令"
                                 ),
                             )
+                            self._knowledge.assert_observer_text_safe(
+                                text,
+                                pov_character,
+                                scene=scene,
+                                allowed_phrases=pov_allowed,
+                                location=(
+                                    "上一章结尾"
+                                    if kind == "previous_excerpt"
+                                    else "文风指令"
+                                ),
+                            )
             except ContextIsolationError as exc:
                 if kind == "previous_excerpt":
                     raise InvalidOperationError(
@@ -686,6 +752,13 @@ class WriterService:
                         known_phrases=self._context.character_known_phrases(
                             prepared.pov_character
                         ),
+                        location=label,
+                    )
+                    self._knowledge.assert_observer_text_safe(
+                        text,
+                        prepared.pov_character,
+                        scene=scene,
+                        allowed_phrases=prepared.reveal_phrases,
                         location=label,
                     )
 

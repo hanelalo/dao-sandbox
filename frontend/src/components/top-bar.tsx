@@ -2,6 +2,8 @@ import {
   BookOpen,
   Clock3,
   Hourglass,
+  Keyboard,
+  PanelLeft,
   RefreshCw,
   ScrollText,
   Swords,
@@ -34,6 +36,9 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const activeView = useSandboxStore((state) => state.activeView)
   const setActiveView = useSandboxStore((state) => state.setActiveView)
   const setWriterOpen = useSandboxStore((state) => state.setWriterOpen)
+  const setHotkeysOpen = useSandboxStore((state) => state.setHotkeysOpen)
+  const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
+  const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
   const scenes = useSandboxStore((state) => state.scenes)
   const isGenerating = useSandboxStore((state) => state.isGenerating)
   const isSettling = useSandboxStore((state) => state.isSettling)
@@ -49,6 +54,15 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/80 bg-ink-900/75 px-4 backdrop-blur-xl">
       <div className="flex min-w-0 items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setLeftDrawerOpen(!leftDrawerOpen)}
+          className="lg:hidden"
+          title="展开 / 收起山河概览"
+        >
+          <PanelLeft className="size-4" />
+        </Button>
         <span className="seal size-9 shrink-0 text-[13px] leading-none">
           道
         </span>
@@ -153,6 +167,15 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
         </div>
 
         <SystemMenu />
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setHotkeysOpen(true)}
+          title="快捷键速查（?）"
+        >
+          <Keyboard className="size-3.5" />
+        </Button>
 
         <Button
           variant="ghost"

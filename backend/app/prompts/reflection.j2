@@ -28,6 +28,7 @@
 请以该角色的主观立场完成复盘，只输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
 {
   "memory_summary": "把本场经历压缩为 2 句话，允许带主观偏见与误判",
+  "importance": 3,
   "updated_worldview": "本场经历是否改变了你的主观世界观？给出更新后的版本",
   "updated_goal": "结合新认知、修为瓶颈与当前处境，给出下一步阶段目标",
   "relationship_updates": {"char_xxx": {"trust_delta": -10, "impression": "更新后的印象"}},
@@ -35,6 +36,7 @@
 }
 
 约束：
+- importance 为 1~5 的整数主观重要度（5 表示刻骨铭心，会自动钉住进入长期记忆）。
 - 只评价本场有实际互动的角色；无互动时 relationship_updates 输出空对象。
 - trust_delta 为 -100 至 100 的整数增量。
 - bottleneck_unlocked 仅在明确满足上方瓶颈条件时为 true。

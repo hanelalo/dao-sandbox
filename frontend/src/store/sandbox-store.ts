@@ -6,9 +6,14 @@ import type {
   CharActedData,
   CharDeltaData,
   Character,
+  Fact,
+  Faction,
   InjectRequest,
+  Item,
+  Location,
   Lorebook,
   NextTurnPayload,
+  PowerSystem,
   RefereeDeltaData,
   RumorItem,
   Scene,
@@ -104,6 +109,7 @@ interface SandboxState {
   isSettling: boolean
   isTimeskipping: boolean
   showThoughts: boolean
+  useFateDice: boolean
 
   /* inspectorSlice */
   selectedCharId: string | null
@@ -124,8 +130,18 @@ interface SandboxState {
   lorebookOpen: boolean
   templateOpen: boolean
   promptEditorOpen: boolean
+  hotkeysOpen: boolean
+  leftDrawerOpen: boolean
+  onboardingDismissed: boolean
+  avatarVersions: Record<string, number>
   lorebook: Lorebook
   scenePresets: ScenePreset[]
+  powerSystem: PowerSystem | null
+  locations: Location[]
+  factions: Faction[]
+  items: Item[]
+  facts: Fact[]
+  migrationNotes: string[]
   turnUsage: UsageSummary | null
   timeskipUsage: UsageSummary | null
 
@@ -157,6 +173,7 @@ interface SandboxState {
   setSettling: (value: boolean) => void
   setTimeskipping: (value: boolean) => void
   toggleThoughts: () => void
+  setUseFateDice: (value: boolean) => void
   applyTurn: (payload: NextTurnPayload) => void
   applyUndo: (payload: UndoTurnPayload) => void
   selectCharacter: (characterId: string | null) => void
@@ -174,8 +191,18 @@ interface SandboxState {
   setLorebookOpen: (value: boolean) => void
   setTemplateOpen: (value: boolean) => void
   setPromptEditorOpen: (value: boolean) => void
+  setHotkeysOpen: (value: boolean) => void
+  setLeftDrawerOpen: (value: boolean) => void
+  dismissOnboarding: () => void
+  bumpAvatarVersion: (characterId: string) => void
   setLorebook: (lorebook: Lorebook) => void
   setScenePresets: (presets: ScenePreset[]) => void
+  setPowerSystem: (powerSystem: PowerSystem | null) => void
+  setLocations: (locations: Location[]) => void
+  setFactions: (factions: Faction[]) => void
+  setItems: (items: Item[]) => void
+  setFacts: (facts: Fact[]) => void
+  dismissMigrationNotes: () => void
   setTimeskipUsage: (usage: UsageSummary | null) => void
 }
 
@@ -203,6 +230,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   isSettling: false,
   isTimeskipping: false,
   showThoughts: true,
+  useFateDice: false,
 
   selectedCharId: null,
 
@@ -220,8 +248,18 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   lorebookOpen: false,
   templateOpen: false,
   promptEditorOpen: false,
+  hotkeysOpen: false,
+  leftDrawerOpen: false,
+  onboardingDismissed: false,
+  avatarVersions: {},
   lorebook: { entries: [] },
   scenePresets: [],
+  powerSystem: null,
+  locations: [],
+  factions: [],
+  items: [],
+  facts: [],
+  migrationNotes: [],
   turnUsage: null,
   timeskipUsage: null,
 
@@ -250,6 +288,12 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         ),
         lorebook: overview.lorebook ?? { entries: [] },
         scenePresets: overview.scene_presets ?? [],
+        powerSystem: overview.power_system ?? null,
+        locations: overview.locations ?? [],
+        factions: overview.factions ?? [],
+        items: overview.items ?? [],
+        facts: overview.facts ?? [],
+        migrationNotes: overview.migration_notes ?? [],
         // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
         turnUsage: null,
         timeskipUsage: null,
@@ -259,6 +303,12 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         currentSceneId: currentStillExists
           ? state.currentSceneId
           : (fallbackScene?.scene_id ?? null),
+        avatarVersions: Object.fromEntries(
+          overview.characters.map((char) => [
+            char.id,
+            (state.avatarVersions[char.id] ?? 0) + 1,
+          ]),
+        ),
       }
     }),
 
@@ -368,6 +418,7 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   },
 
   setGenerating: (value) => set({ isGenerating: value }),
+  setUseFateDice: (value) => set({ useFateDice: value }),
   setAutoPlaying: (value) => set({ isAutoPlaying: value }),
   setForcedNextActorId: (characterId) =>
     set({ forcedNextActorId: characterId }),
@@ -569,8 +620,25 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       systemMenuOpen: false,
       isAutoPlaying: false,
     }),
+  setHotkeysOpen: (value) =>
+    set({ hotkeysOpen: value, systemMenuOpen: false }),
+  setLeftDrawerOpen: (value) => set({ leftDrawerOpen: value }),
+  dismissOnboarding: () => set({ onboardingDismissed: true }),
+  bumpAvatarVersion: (characterId) =>
+    set((state) => ({
+      avatarVersions: {
+        ...state.avatarVersions,
+        [characterId]: (state.avatarVersions[characterId] ?? 0) + 1,
+      },
+    })),
   setLorebook: (lorebook) => set({ lorebook }),
   setScenePresets: (scenePresets) => set({ scenePresets }),
+  setPowerSystem: (powerSystem) => set({ powerSystem }),
+  setLocations: (locations) => set({ locations }),
+  setFactions: (factions) => set({ factions }),
+  setItems: (items) => set({ items }),
+  setFacts: (facts) => set({ facts }),
+  dismissMigrationNotes: () => set({ migrationNotes: [] }),
   setTimeskipUsage: (usage) => set({ timeskipUsage: usage }),
 }))
 

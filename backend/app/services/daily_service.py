@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from app.core.context_builder import ContextBuilder
 from app.core.llm_gateway import LLMGateway
@@ -13,12 +14,18 @@ from app.core.usage_tracker import OperationHandle, UsageTracker
 from app.schemas.agent_io import DailyBriefOutput
 from app.schemas.api import ExpiredClockNotice, TimeskipPayload
 from app.schemas.character import Character
+from app.schemas.events import MemoryRef, WorldEvent
 from app.schemas.scene import Scene, SceneEvent
 from app.schemas.timeline import DailyBrief, TimelineEntry
 from app.schemas.world import World
 from app.services.history_service import HistoryService
+from app.services.knowledge_service import KnowledgeService
 from app.services.lore_service import LoreService
+from app.services.memory_service import MemoryService
 from app.services.scene_locks import SceneLocks
+
+if TYPE_CHECKING:
+    from app.core.world_repository import WorldRepository
 
 # 每天固定累积 2 点经验；纯代码结算，避免 LLM 自行篡改数值。
 EXP_PER_DAY = 2
@@ -36,6 +43,9 @@ class DailyService:
         usage: UsageTracker | None = None,
         history: HistoryService | None = None,
         lore: LoreService | None = None,
+        repo: WorldRepository | None = None,
+        knowledge: KnowledgeService | None = None,
+        memory: MemoryService | None = None,
     ) -> None:
         self._state = state
         self._context = context
@@ -43,7 +53,23 @@ class DailyService:
         self._locks = locks
         self._usage = usage
         self._history = history
-        self._lore = lore or LoreService(state=state, context=context)
+        self._repo = repo
+        self._knowledge = knowledge or KnowledgeService(
+            state=state, repo=repo, context=context
+        )
+        self._lore = lore or LoreService(
+            state=state,
+            context=context,
+            repo=repo,
+            knowledge=self._knowledge,
+        )
+        self._memory = memory or MemoryService(
+            state=state,
+            repo=repo,
+            knowledge=self._knowledge,
+            context=context,
+            gateway=gateway,
+        )
 
     async def timeskip(self, days: int) -> TimeskipPayload:
         if not 1 <= days <= MAX_TIMESKIP_DAYS:
@@ -56,8 +82,16 @@ class DailyService:
             if self._usage is not None:
                 handle = self._usage.start_operation("timeskip")
             try:
-                world = self._state.load_world()
-                characters = self._state.list_characters()
+                world = (
+                    self._repo.get_world()
+                    if self._repo is not None
+                    else self._state.load_world()
+                )
+                characters = (
+                    self._repo.list_characters()
+                    if self._repo is not None
+                    else self._state.list_characters()
+                )
                 alive = [
                     character
                     for character in characters
@@ -76,16 +110,20 @@ class DailyService:
                     for rumor in world.macro_state.public_rumors
                     if rumor.expires_day >= end_day
                 ]
-                known_names = {
-                    character.id: character.immutable_core.name
-                    for character in characters
-                }
-                scenes = self._state.list_scenes()
-                hidden_names = [
-                    phrase
-                    for scene in scenes
-                    for phrase in self._context.scene_secret_phrases(scene)
-                ]
+                scenes = (
+                    self._repo.list_scenes()
+                    if self._repo is not None
+                    else self._state.list_scenes()
+                )
+                hidden_names = (
+                    self._repo.all_scene_secret_phrases()
+                    if self._repo is not None
+                    else [
+                        phrase
+                        for scene in scenes
+                        for phrase in self._context.scene_secret_phrases(scene)
+                    ]
+                )
                 briefs = await asyncio.gather(
                     *[
                         self._brief(
@@ -95,7 +133,7 @@ class DailyService:
                             start_day,
                             end_day,
                             end_time_desc,
-                            known_names,
+                            self._knowledge.names_for(character),
                             hidden_names,
                             active_rumor_contents,
                         )
@@ -171,11 +209,34 @@ class DailyService:
 
                 updated_characters: dict[str, Character] = {}
                 timeline_briefs: list[DailyBrief] = []
+                daily_events: list[WorldEvent] = []
                 for character, output in zip(alive, briefs, strict=True):
                     updated = character.model_copy(deep=True)
                     exp_gained = _grow_experience(updated, days)
-                    updated.private_memory.append(
-                        f"【第{end_day}天·日常】{output.brief}"
+                    daily_note = f"【第{end_day}天·日常】{output.brief}"
+                    updated.private_memory.append(daily_note)
+                    tags: list[str] = [updated.id, *updated.faction_ids]
+                    if updated.location_id is not None:
+                        tags.append(updated.location_id)
+                    daily_evt = WorldEvent(
+                        id=self._memory.new_event_id("evt_daily"),
+                        day=end_day,
+                        kind="daily",
+                        summary=daily_note,
+                        location_id=updated.location_id,
+                        participant_ids=[updated.id],
+                        entity_tags=tags,
+                        importance=2,
+                        visible_to=[updated.id],
+                    )
+                    daily_events.append(daily_evt)
+                    updated.memories.append(
+                        MemoryRef(
+                            event_id=daily_evt.id,
+                            note=daily_note,
+                            importance=2,
+                            pinned=False,
+                        )
                     )
                     updated_characters[updated.id] = updated
                     timeline_briefs.append(
@@ -204,13 +265,15 @@ class DailyService:
                     update={"entries": [*timeline.entries, entry]}
                 )
 
-                # 角色、世界与时间轴作为单个事务落盘；崩溃时不会重复累加经验。
+                event_chunks = self._memory.prepare_append_events(daily_events)
+                # 角色、世界、事件与时间轴作为单个事务落盘；崩溃时不会重复累加经验。
                 self._state.commit(
                     StateWrites(
                         world=updated_world,
                         characters=list(updated_characters.values()),
                         scene=updated_active_scene,
                         timeline=updated_timeline,
+                        event_chunks=event_chunks,
                     )
                 )
                 if self._history is not None:
@@ -274,14 +337,28 @@ class DailyService:
             known_names=known_names,
             public_rumors=public_rumors,
         )
+        spec = self._knowledge.security_spec_for(character)
+        public_facts = self._knowledge.public_fact_phrases()
+        allowed = [
+            *character.revealed_phrases,
+            *spec.allowed_phrases,
+            *public_facts,
+        ]
         known = self._context.character_known_phrases(character)
         location = f"{character.immutable_core.name} 的日常简报"
         self._context.assert_agent_output_safe(
             prompt,
             world,
-            allowed_phrases=character.revealed_phrases,
+            allowed_phrases=allowed,
             known_phrases=known,
             extra_secret_phrases=hidden_names,
+            forbidden_private_thoughts=spec.forbidden_private_thoughts,
+            location=f"{location} Prompt",
+        )
+        self._knowledge.assert_observer_text_safe(
+            prompt,
+            character,
+            allowed_phrases=allowed,
             location=f"{location} Prompt",
         )
         output = await self._gateway.complete_structured(
@@ -295,9 +372,16 @@ class DailyService:
         self._context.assert_agent_output_safe(
             output.brief,
             world,
-            allowed_phrases=character.revealed_phrases,
+            allowed_phrases=allowed,
             known_phrases=known,
             extra_secret_phrases=hidden_names,
+            forbidden_private_thoughts=spec.forbidden_private_thoughts,
+            location=f"{location}输出",
+        )
+        self._knowledge.assert_observer_text_safe(
+            output.brief,
+            character,
+            allowed_phrases=allowed,
             location=f"{location}输出",
         )
         return output
