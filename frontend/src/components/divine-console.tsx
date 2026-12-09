@@ -35,20 +35,26 @@ import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { splitPhrases, cn } from '@/lib/utils'
 import {
+  DEFAULT_SCENE_RUNTIME,
+  isRuntimeBusy,
+  selectAnySceneBusy,
   selectCurrentScene,
   useSandboxStore,
 } from '@/store/sandbox-store'
 
 interface DivineConsoleProps {
-  runTurn: () => Promise<void>
-  toggleAutoPlay: () => void
-  submitInject: (payload: {
-    event_text: string
-    visible_to?: string[] | null
-    reveal_phrases?: string[]
-    use_fate_dice?: boolean
-  }) => Promise<boolean>
-  settleScene: (triggerEvolutionIds: string[]) => Promise<void>
+  runTurn: (sceneId?: string) => Promise<void>
+  toggleAutoPlay: (sceneId?: string) => void
+  submitInject: (
+    payload: {
+      event_text: string
+      visible_to?: string[] | null
+      reveal_phrases?: string[]
+      use_fate_dice?: boolean
+    },
+    sceneId?: string,
+  ) => Promise<boolean>
+  settleScene: (triggerEvolutionIds: string[], sceneId?: string) => Promise<void>
   runTimeskip: (days: number) => Promise<void>
 }
 
@@ -63,29 +69,35 @@ export function DivineConsole({
   const world = useSandboxStore((state) => state.world)
   const characters = useSandboxStore((state) => state.characters)
   const scene = useSandboxStore(selectCurrentScene)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isAutoPlaying = useSandboxStore((state) => state.isAutoPlaying)
-  const setAutoPlaying = useSandboxStore((state) => state.setAutoPlaying)
-  const forcedNextActorId = useSandboxStore(
-    (state) => state.forcedNextActorId,
-  )
-  const setForcedNextActorId = useSandboxStore(
-    (state) => state.setForcedNextActorId,
-  )
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
-  const isUndoing = useSandboxStore((state) => state.isUndoing)
-  const isSettling = useSandboxStore((state) => state.isSettling)
+  const sceneStates = useSandboxStore((state) => state.sceneStates)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
+  const setSceneAutoPlaying = useSandboxStore((state) => state.setSceneAutoPlaying)
+  const setSceneForcedNextActorId = useSandboxStore(
+    (state) => state.setSceneForcedNextActorId,
+  )
+  const setSceneUseFateDice = useSandboxStore((state) => state.setSceneUseFateDice)
+  const setSceneError = useSandboxStore((state) => state.setSceneError)
   const openTimeskipDialog = useSandboxStore((state) => state.openTimeskipDialog)
-  const useFateDice = useSandboxStore((state) => state.useFateDice)
-  const setUseFateDice = useSandboxStore((state) => state.setUseFateDice)
-  const pendingInject = useSandboxStore((state) => state.pendingInject)
-  const stageError = useSandboxStore((state) => state.stageError)
-  const setStageError = useSandboxStore((state) => state.setStageError)
 
-  // 长请求（推演 / inject / 撤回 / 结算 / 快进）期间统一视为 busy，避免并发请求撞到同一场景。
-  const busy =
-    isGenerating || isInjecting || isUndoing || isSettling || isTimeskipping
+  const rt = scene
+    ? (sceneStates[scene.scene_id] ?? DEFAULT_SCENE_RUNTIME)
+    : DEFAULT_SCENE_RUNTIME
+  const {
+    isGenerating,
+    isAutoPlaying,
+    forcedNextActorId,
+    isInjecting,
+    isUndoing,
+    isSettling,
+    useFateDice,
+    pendingInject,
+    stageError,
+  } = rt
+
+  // 当前舞台 Tab 的长请求期间视为本 Tab busy；快进期间全局 busy。
+  const busy = isTimeskipping || isRuntimeBusy(rt)
+  const macroBusy = isTimeskipping || anySceneBusy
 
   const [injectText, setInjectText] = useState('')
   const [revealText, setRevealText] = useState('')
@@ -173,8 +185,8 @@ export function DivineConsole({
   }
 
   const openSettle = () => {
-    // 打开确认框即停表，避免 1.5s 自动播放定时器在确认期间再触发一轮。
-    setAutoPlaying(false)
+    // 打开确认框即停掉当前 Tab 的自动播放。
+    if (scene) setSceneAutoPlaying(scene.scene_id, false)
     setEvolutionIds([])
     setSettleOpen(true)
   }
@@ -200,7 +212,7 @@ export function DivineConsole({
             <Button
               variant="default"
               size="sm"
-              disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
+              disabled={macroBusy}
               onClick={() => openTimeskipDialog(7)}
             >
               <FastForward className="size-3.5" />
@@ -209,7 +221,7 @@ export function DivineConsole({
             <Button
               variant="default"
               size="sm"
-              disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
+              disabled={macroBusy}
               onClick={() => openTimeskipDialog(30)}
             >
               <FastForward className="size-3.5" />
@@ -226,7 +238,7 @@ export function DivineConsole({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
+                disabled={macroBusy}
                 onClick={() => {
                   const days = Number.parseInt(customDays, 10)
                   if (!Number.isFinite(days) || days < 1 || days > 365) return
@@ -243,7 +255,7 @@ export function DivineConsole({
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={isTimeskipping || isGenerating || isInjecting || isSettling}
+                disabled={macroBusy}
                 onClick={() => void runTimeskip(7)}
                 title="兼容 V1 逐人简报快进（不启用势力模拟）"
                 className="text-[10.5px] text-muted-foreground/70"
@@ -288,7 +300,7 @@ export function DivineConsole({
           <Button
             variant={isAutoPlaying ? 'cinnabar' : 'outline'}
             size="sm"
-            onClick={toggleAutoPlay}
+            onClick={() => toggleAutoPlay()}
             disabled={
               !scene ||
               (scene.status !== 'ACTIVE' && !isAutoPlaying) ||
@@ -310,9 +322,14 @@ export function DivineConsole({
             </span>
             <Select
               value={forcedNextActorId ?? 'auto'}
-              onValueChange={(value) =>
-                setForcedNextActorId(value === 'auto' ? null : value)
-              }
+              onValueChange={(value) => {
+                if (scene) {
+                  setSceneForcedNextActorId(
+                    scene.scene_id,
+                    value === 'auto' ? null : value,
+                  )
+                }
+              }}
               disabled={!scene || scene.status !== 'ACTIVE' || busy}
             >
               <SelectTrigger className="h-8 w-[132px] text-[11.5px]">
@@ -333,8 +350,12 @@ export function DivineConsole({
             <input
               type="checkbox"
               checked={useFateDice}
-              onChange={(event) => setUseFateDice(event.target.checked)}
-              disabled={busy}
+              onChange={(event) => {
+                if (scene) {
+                  setSceneUseFateDice(scene.scene_id, event.target.checked)
+                }
+              }}
+              disabled={!scene || busy}
               className="accent-[hsl(var(--gold))]"
             />
             <span title="开启后由服务端生成确定性命运骰档位约束裁判">
@@ -353,7 +374,11 @@ export function DivineConsole({
               variant="cinnabar"
               size="sm"
               onClick={openSettle}
-              disabled={!scene || scene.status !== 'ACTIVE' || busy}
+              disabled={
+                !scene ||
+                scene.status === 'SETTLED' ||
+                busy
+              }
             >
               {isSettling ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -383,7 +408,7 @@ export function DivineConsole({
               </span>
               <button
                 type="button"
-                onClick={() => setStageError(null)}
+                onClick={() => scene && setSceneError(scene.scene_id, null)}
                 className="text-[10px] text-muted-foreground/70 hover:text-foreground"
               >
                 取消
@@ -442,7 +467,9 @@ export function DivineConsole({
               value={injectText}
               onChange={(event) => {
                 setInjectText(event.target.value)
-                if (stageError?.source === 'inject') setStageError(null)
+                if (scene && stageError?.source === 'inject') {
+                  setSceneError(scene.scene_id, null)
+                }
               }}
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {

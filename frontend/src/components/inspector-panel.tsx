@@ -35,6 +35,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { cn, joinPhrases, splitPhrases } from '@/lib/utils'
 import {
+  selectAnySceneBusy,
   selectSelectedCharacter,
   useSandboxStore,
 } from '@/store/sandbox-store'
@@ -404,12 +405,9 @@ function InspectorBody({
   const setCharacter = useSandboxStore((state) => state.setCharacter)
   const setCharacters = useSandboxStore((state) => state.setCharacters)
   const bumpAvatarVersion = useSandboxStore((state) => state.bumpAvatarVersion)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy =
-    isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
   const [form, setForm] = useState<InspectorForm>(() => toForm(character))
   const [saving, setSaving] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -464,7 +462,8 @@ function InspectorBody({
   const dirty = !isSameForm(form, syncedRef.current)
   const inActiveScene = scenes.some(
     (scene) =>
-      scene.status === 'ACTIVE' && scene.participants.includes(character.id),
+      (scene.status === 'ACTIVE' || scene.status === 'SUSPENDED') &&
+      scene.participants.includes(character.id),
   )
 
   const handleDelete = async () => {
@@ -522,12 +521,7 @@ function InspectorBody({
   const save = async () => {
     // 用实时 store 判断，避免渲染快照在长请求开始/结束时过期。
     const live = useSandboxStore.getState()
-    if (
-      live.isGenerating ||
-      live.isSettling ||
-      live.isInjecting ||
-      live.isTimeskipping
-    ) {
+    if (selectAnySceneBusy(live) || live.isTimeskipping) {
       toast.info('推演 / 结算进行中，请等待本轮落盘后再保存')
       return
     }

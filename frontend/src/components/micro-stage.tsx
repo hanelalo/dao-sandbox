@@ -8,6 +8,8 @@ import {
   Gavel,
   Hourglass,
   MapPin,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -31,6 +33,8 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
+  DEFAULT_SCENE_RUNTIME,
+  isRuntimeBusy,
   selectCurrentScene,
   useSandboxStore,
 } from '@/store/sandbox-store'
@@ -42,31 +46,28 @@ interface MicroStageProps {
     forcedActorId?: string | null
     directorNote?: string | null
   }) => void
+  onSuspend: (sceneId: string) => void
+  onResume: (sceneId: string) => void
 }
 
 export function MicroStage({
   onRetry,
   onUndo,
   onRegenerate,
+  onSuspend,
+  onResume,
 }: MicroStageProps) {
   const scene = useSandboxStore(selectCurrentScene)
+  const scenes = useSandboxStore((state) => state.scenes)
+  const sceneStates = useSandboxStore((state) => state.sceneStates)
+  const selectScene = useSandboxStore((state) => state.selectScene)
   const characters = useSandboxStore((state) => state.characters)
   const showThoughts = useSandboxStore((state) => state.showThoughts)
   const toggleThoughts = useSandboxStore((state) => state.toggleThoughts)
-  const pendingActor = useSandboxStore((state) => state.pendingActor)
-  const liveDraft = useSandboxStore((state) => state.liveDraft)
-  const liveEvent = useSandboxStore((state) => state.liveEvent)
-  const liveRefereeDraft = useSandboxStore((state) => state.liveRefereeDraft)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
-  const isUndoing = useSandboxStore((state) => state.isUndoing)
-  const isSettling = useSandboxStore((state) => state.isSettling)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const stageError = useSandboxStore((state) => state.stageError)
-  const setStageError = useSandboxStore((state) => state.setStageError)
+  const setSceneError = useSandboxStore((state) => state.setSceneError)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
   const setEditSceneOpen = useSandboxStore((state) => state.setEditSceneOpen)
-  const turnUsage = useSandboxStore((state) => state.turnUsage)
   const updateScene = useSandboxStore((state) => state.updateScene)
   const mergeCharacters = useSandboxStore((state) => state.mergeCharacters)
   const items = useSandboxStore((state) => state.items)
@@ -75,8 +76,26 @@ export function MicroStage({
     null,
   )
 
-  const busy =
-    isGenerating || isInjecting || isUndoing || isSettling || isTimeskipping
+  const rt = scene
+    ? (sceneStates[scene.scene_id] ?? DEFAULT_SCENE_RUNTIME)
+    : DEFAULT_SCENE_RUNTIME
+  const {
+    pendingActor,
+    liveDraft,
+    liveEvent,
+    liveRefereeDraft,
+    stageError,
+    turnUsage,
+    isTogglingStatus,
+  } = rt
+  const busy = isTimeskipping || isRuntimeBusy(rt)
+
+  // 顶部 Tab 展示全部未结算舞台（ACTIVE / SUSPENDED）以及当前正在回看的 SETTLED 场景。
+  const tabScenes = scenes.filter(
+    (item) =>
+      item.status !== 'SETTLED' ||
+      (scene !== null && item.scene_id === scene.scene_id),
+  )
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -187,6 +206,66 @@ export function MicroStage({
     <div className="relative flex h-full flex-col">
       <div className="stage-grid pointer-events-none absolute inset-0 opacity-60" />
 
+      {/* M22：多舞台并行 Tab 栏 */}
+      <div className="relative z-20 flex items-center gap-1.5 overflow-x-auto border-b border-border/70 bg-ink-950/85 px-3 py-1.5 backdrop-blur-md no-scrollbar">
+        {tabScenes.map((tab) => {
+          const isCurrent = tab.scene_id === scene.scene_id
+          const tabRt = sceneStates[tab.scene_id] ?? DEFAULT_SCENE_RUNTIME
+          const statusDotClass =
+            tab.status === 'ACTIVE'
+              ? tabRt.isAutoPlaying || tabRt.isGenerating
+                ? 'animate-pulse bg-jade'
+                : 'bg-jade/85'
+              : tab.status === 'SUSPENDED'
+                ? 'bg-amber-400'
+                : 'bg-muted-foreground/45'
+          const statusText =
+            tab.status === 'ACTIVE'
+              ? tabRt.isAutoPlaying
+                ? '自动'
+                : tabRt.isGenerating
+                  ? '演算'
+                  : 'LIVE'
+              : tab.status === 'SUSPENDED'
+                ? '挂起'
+                : 'SETTLED'
+          return (
+            <button
+              key={tab.scene_id}
+              type="button"
+              onClick={() => selectScene(tab.scene_id)}
+              className={cn(
+                'flex shrink-0 items-center gap-1.5 rounded-sm border px-2.5 py-1 text-[11px] transition-colors',
+                isCurrent
+                  ? 'border-gold/50 bg-gold/10 text-foreground'
+                  : 'border-border/60 bg-ink-900/50 text-muted-foreground hover:border-border hover:text-foreground/90',
+              )}
+              title={`${tab.location}（${statusText} · ${tab.events.length} 轮）`}
+            >
+              <span className={cn('size-1.5 rounded-full', statusDotClass)} />
+              <span className="max-w-[140px] truncate font-medium">
+                {tab.location}
+              </span>
+              <span className="font-mono text-[9.5px] opacity-65">
+                {statusText} · {tab.events.length}轮
+              </span>
+            </button>
+          )
+        })}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={isTimeskipping}
+          onClick={() => openCreateScene()}
+          className="ml-auto h-7 shrink-0 gap-1 px-2 text-[10.5px] text-gold/80 hover:text-gold"
+          title="平行开启另一个无角色重叠的舞台"
+        >
+          <Plus className="size-3" />
+          新开舞台
+        </Button>
+      </div>
+
       <div className="relative z-10 border-b border-border/70 bg-ink-900/55 px-5 py-3 backdrop-blur-md">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -200,7 +279,13 @@ export function MicroStage({
                 {sceneModeLabel(scene.mode)}
               </Badge>
               <Badge
-                variant={scene.status === 'ACTIVE' ? 'jade' : 'outline'}
+                variant={
+                  scene.status === 'ACTIVE'
+                    ? 'jade'
+                    : scene.status === 'SUSPENDED'
+                      ? 'default'
+                      : 'outline'
+                }
                 className="normal-case tracking-normal"
               >
                 <span
@@ -208,11 +293,26 @@ export function MicroStage({
                     'size-1.5 rounded-full',
                     scene.status === 'ACTIVE'
                       ? 'animate-pulse bg-jade'
-                      : 'bg-muted-foreground/50',
+                      : scene.status === 'SUSPENDED'
+                        ? 'bg-amber-400'
+                        : 'bg-muted-foreground/50',
                   )}
                 />
-                {scene.status === 'ACTIVE' ? '正在演算' : '已软着陆'}
+                {scene.status === 'ACTIVE'
+                  ? '正在演算'
+                  : scene.status === 'SUSPENDED'
+                    ? '已挂起（冻结）'
+                    : '已软着陆'}
               </Badge>
+              {scene.start_day != null ? (
+                <span className="font-mono text-[9.5px] text-muted-foreground/60">
+                  第 {scene.start_day}
+                  {scene.end_day != null && scene.end_day !== scene.start_day
+                    ? `–${scene.end_day}`
+                    : ''}
+                  天
+                </span>
+              ) : null}
               <span className="font-mono text-[9.5px] tracking-[0.16em] text-muted-foreground/40">
                 {scene.scene_id}
               </span>
@@ -269,16 +369,41 @@ export function MicroStage({
 
           <div className="flex shrink-0 items-center gap-2">
             {scene.status === 'ACTIVE' ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || isTogglingStatus}
+                  onClick={() => onSuspend(scene.scene_id)}
+                  className="h-8 gap-1.5 text-[11px]"
+                  title="挂起当前舞台（冻结参与者与倒计时），允许快进世界或切换其他舞台"
+                >
+                  <Pause className="size-3 text-amber-400" />
+                  挂起
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setEditSceneOpen(true)}
+                  className="h-8 gap-1.5 text-[11px]"
+                  title="场内动态拉入/退场角色、调整局部布景、倒计时与机缘"
+                >
+                  <SlidersHorizontal className="size-3 text-gold/75" />
+                  改局 / 增减角色
+                </Button>
+              </>
+            ) : scene.status === 'SUSPENDED' ? (
               <Button
-                variant="outline"
+                variant="gold"
                 size="sm"
-                disabled={busy}
-                onClick={() => setEditSceneOpen(true)}
+                disabled={busy || isTogglingStatus}
+                onClick={() => onResume(scene.scene_id)}
                 className="h-8 gap-1.5 text-[11px]"
-                title="场内动态拉入/退场角色、调整局部布景、倒计时与机缘"
+                title="恢复当前挂起舞台为进行中"
               >
-                <SlidersHorizontal className="size-3 text-gold/75" />
-                改局 / 增减角色
+                <Play className="size-3" />
+                恢复演戏
               </Button>
             ) : null}
             <div className="flex items-center gap-2 rounded-sm border border-border/70 bg-ink-900/60 px-2.5 py-1.5">
@@ -334,6 +459,14 @@ export function MicroStage({
                 </Badge>
               )
             })}
+          </div>
+        ) : null}
+
+        {scene.status === 'SUSPENDED' ? (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200">
+            <span>
+              本舞台已挂起：在场角色与副本倒计时保持冻结（不参与世界模拟快进），可随时点击「恢复演戏」或直接「喊卡结算」。
+            </span>
           </div>
         ) : null}
 
@@ -517,7 +650,7 @@ export function MicroStage({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setStageError(null)}
+              onClick={() => setSceneError(scene.scene_id, null)}
               className="shrink-0 text-muted-foreground hover:text-foreground"
             >
               <X className="size-3" />

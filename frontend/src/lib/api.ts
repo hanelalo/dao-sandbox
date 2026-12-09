@@ -612,6 +612,20 @@ export const api = {
     })
   },
 
+  suspendScene(sceneId: string): Promise<Scene> {
+    return request<Scene>(
+      `/api/scenes/${encodeURIComponent(sceneId)}/suspend`,
+      jsonBody({}),
+    )
+  },
+
+  resumeScene(sceneId: string): Promise<Scene> {
+    return request<Scene>(
+      `/api/scenes/${encodeURIComponent(sceneId)}/resume`,
+      jsonBody({}),
+    )
+  },
+
   undoTurn(sceneId: string): Promise<UndoTurnPayload> {
     return request<UndoTurnPayload>(
       `/api/scenes/${encodeURIComponent(sceneId)}/undo_turn`,

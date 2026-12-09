@@ -71,6 +71,7 @@ class TimeskipPreviewResponse(StrictModel):
     days: int = Field(ge=1, le=365)
     blocked_reason: str | None = None
     active_scene_ids: list[SceneId] = Field(default_factory=list)
+    suspended_scene_ids: list[SceneId] = Field(default_factory=list)
     l0_character_ids: list[CharacterId] = Field(default_factory=list)
     l1_character_ids: list[CharacterId] = Field(default_factory=list)
     l1_batches: list[list[CharacterId]] = Field(default_factory=list)

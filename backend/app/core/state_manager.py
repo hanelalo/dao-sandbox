@@ -1220,17 +1220,8 @@ class StateManager:
                 f.agenda is not None and f.agenda.location_intent_id is not None
                 for f in writes.factions
             )
-            or (
-                writes.scene is not None
-                and (
-                    writes.scene.location_id is not None
-                    or writes.scene.participant_options
-                )
-            )
-            or any(
-                sc.location_id is not None or sc.participant_options
-                for sc in writes.scenes
-            )
+            or writes.scene is not None
+            or bool(writes.scenes)
         )
         if not has_entity_writes:
             return
@@ -1483,6 +1474,21 @@ class StateManager:
                         f"场景 {sc.scene_id} 为角色 {cid} 配置了不存在的"
                         f"面具：{opt.persona_id}"
                     )
+
+        # 5b. 多舞台角色互斥（同一角色同一时刻最多在一个 ACTIVE/SUSPENDED 场景中）
+        if writes.scene is not None or writes.scenes:
+            participant_owner: dict[str, str] = {}
+            for sc in scenes.values():
+                if sc.status not in {"ACTIVE", "SUSPENDED"}:
+                    continue
+                for cid in sc.participants:
+                    prev_sid = participant_owner.get(cid)
+                    if prev_sid is not None and prev_sid != sc.scene_id:
+                        raise StateError(
+                            f"角色 {cid} 不能同时出现在多个未结算场景中："
+                            f"{prev_sid} 与 {sc.scene_id}"
+                        )
+                    participant_owner[cid] = sc.scene_id
 
         # 6. 事实账本引用完整性
         facts_to_check = (

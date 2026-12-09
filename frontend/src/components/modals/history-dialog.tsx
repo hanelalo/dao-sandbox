@@ -27,7 +27,7 @@ import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import { selectAnySceneBusy, useSandboxStore } from '@/store/sandbox-store'
 import type {
   CommitDiffResult,
   CommitInfo,
@@ -69,13 +69,9 @@ export function HistoryDialog() {
   const open = useSandboxStore((state) => state.historyOpen)
   const setOpen = useSandboxStore((state) => state.setHistoryOpen)
   const hydrate = useSandboxStore((state) => state.hydrate)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
-  const isUndoing = useSandboxStore((state) => state.isUndoing)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy =
-    isGenerating || isSettling || isInjecting || isUndoing || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
 
   const [overview, setOverview] = useState<HistoryOverview | null>(null)
   const [selectedSha, setSelectedSha] = useState<string | null>(null)

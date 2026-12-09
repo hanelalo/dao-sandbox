@@ -24,7 +24,10 @@ import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
 import { sceneModeLabel, shortId } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import {
+  selectAnySceneBusy,
+  useSandboxStore,
+} from '@/store/sandbox-store'
 import type { RumorItem } from '@/types/api'
 
 export function LeftPanel() {
@@ -42,15 +45,13 @@ export function LeftPanel() {
   const setWorldConfigOpen = useSandboxStore(
     (state) => state.setWorldConfigOpen,
   )
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const sceneStates = useSandboxStore((state) => state.sceneStates)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
   const setWorld = useSandboxStore((state) => state.setWorld)
   const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
   const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
-  const busy =
-    isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
 
   const factions = Object.entries(world?.macro_state.factions ?? {})
   const rumors = world?.macro_state.public_rumors ?? []
@@ -58,7 +59,6 @@ export function LeftPanel() {
   const activeRumors = rumors.filter(
     (rumor) => rumor.expires_day >= currentDay,
   )
-  const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
   const [newRumorText, setNewRumorText] = useState('')
   const [newRumorDays, setNewRumorDays] = useState('14')
   const [rumorSaving, setRumorSaving] = useState(false)
@@ -604,8 +604,13 @@ export function LeftPanel() {
                         className={cn(
                           'size-1.5 shrink-0 rounded-full',
                           scene.status === 'ACTIVE'
-                            ? 'animate-pulse-soft bg-jade'
-                            : 'bg-muted-foreground/40',
+                            ? sceneStates[scene.scene_id]?.isAutoPlaying ||
+                              sceneStates[scene.scene_id]?.isGenerating
+                              ? 'animate-pulse bg-jade'
+                              : 'animate-pulse-soft bg-jade'
+                            : scene.status === 'SUSPENDED'
+                              ? 'bg-amber-400'
+                              : 'bg-muted-foreground/40',
                         )}
                       />
                     </div>
@@ -614,8 +619,14 @@ export function LeftPanel() {
                         {sceneModeLabel(scene.mode)} · {scene.events.length} 轮
                       </span>
                       <span className="font-mono">
-                        {scene.status === 'ACTIVE' ? 'LIVE' : 'SETTLED'} ·{' '}
-                        {shortId(scene.scene_id)}
+                        {scene.status === 'ACTIVE'
+                          ? sceneStates[scene.scene_id]?.isAutoPlaying
+                            ? 'AUTO'
+                            : 'LIVE'
+                          : scene.status === 'SUSPENDED'
+                            ? '挂起'
+                            : 'SETTLED'}{' '}
+                        · {shortId(scene.scene_id)}
                       </span>
                     </div>
                   </button>
@@ -730,21 +741,15 @@ export function LeftPanel() {
           variant="default"
           className="w-full justify-start"
           onClick={() => openCreateScene()}
-          disabled={busy || hasActiveScene}
+          disabled={isTimeskipping}
           title={
-            busy
-              ? '当前有操作在进行，请稍后再开启新场景'
-              : hasActiveScene
-                ? '当前有进行中的场景，请先喊卡结算'
-                : undefined
+            isTimeskipping
+              ? '世界快进进行中，请稍后再开启新场景'
+              : '开启新舞台（支持与现有未结算舞台并行，角色不可重叠）'
           }
         >
           <Plus className="size-3.5" />
-          {busy
-            ? '操作进行中……'
-            : hasActiveScene
-              ? '进行中场景：先喊卡结算'
-              : '开启新场景 / 副本'}
+          {isTimeskipping ? '快进进行中……' : '开启新场景 / 副本'}
         </Button>
         <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-muted-foreground/40">
           点击角色可开启 X 光透视；支持随时新建原创角色或通过剧本管理切换世界。

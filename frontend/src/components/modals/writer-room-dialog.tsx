@@ -202,7 +202,7 @@ export function WriterRoomDialog() {
     (scene) => scene.status === 'SETTLED' && scene.events.length > 0,
   )
   const activeSceneCount = scenes.filter(
-    (scene) => scene.status === 'ACTIVE',
+    (scene) => scene.status === 'ACTIVE' || scene.status === 'SUSPENDED',
   ).length
 
   const selectedParticipants = new Set<string>()

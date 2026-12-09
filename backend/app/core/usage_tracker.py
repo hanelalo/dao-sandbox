@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -30,6 +32,9 @@ BY_SCENE_LIMIT_DAYS = 90
 BY_SCENE_LIMIT_COUNT = 100
 
 Tier = Literal["strong", "fast"]
+_CURRENT_OPERATION: contextvars.ContextVar[OperationHandle | None] = (
+    contextvars.ContextVar("usage_current_operation", default=None)
+)
 
 
 @dataclass
@@ -40,6 +45,9 @@ class OperationHandle:
     scene_id: str | None = None
     records: list[UsageRecord] = field(default_factory=list)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    context_token: contextvars.Token[OperationHandle | None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def to_summary(self, pricing: PricingTable) -> UsageSummary:
         return _summarize(self.records, pricing.currency)
@@ -76,8 +84,21 @@ class UsageTracker:
         scene_id: str | None = None,
     ) -> OperationHandle:
         handle = OperationHandle(operation=operation, scene_id=scene_id)
+        handle.context_token = _CURRENT_OPERATION.set(handle)
         self._active.append(handle)
         return handle
+
+    def _resolve_active_handle(
+        self, scene_id: str | None
+    ) -> OperationHandle | None:
+        if scene_id:
+            for item in reversed(self._active):
+                if item.scene_id == scene_id:
+                    return item
+        ctx_handle = _CURRENT_OPERATION.get()
+        if ctx_handle is not None and ctx_handle in self._active:
+            return ctx_handle
+        return self._active[-1] if self._active else None
 
     def record(
         self,
@@ -110,7 +131,7 @@ class UsageTracker:
         else:
             # 厂商未返回 usage：不估算 Token 或费用。
             pricing_status, cost = "unconfigured", None
-        handle = self._active[-1] if self._active else None
+        handle = self._resolve_active_handle(scene_id)
         call_index = (len(handle.records) + 1) if handle is not None else 1
         record = UsageRecord(
             id=(
@@ -149,6 +170,10 @@ class UsageTracker:
         self,
         handle: OperationHandle,
     ) -> UsageSummary:
+        if handle.context_token is not None and _CURRENT_OPERATION.get() is handle:
+            with suppress(ValueError):
+                _CURRENT_OPERATION.reset(handle.context_token)
+            handle.context_token = None
         if handle in self._active:
             self._active.remove(handle)
         if handle.records:

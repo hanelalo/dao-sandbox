@@ -167,88 +167,98 @@ async def patch_character(
     patch: CharacterPatch,
     services: ServicesDep,
 ) -> Character:
-    async with services.locks.write_lock():
-        current = load_character_or_404(services.state, character_id)
-        updated = _sync_character_entity_displays(services, patch.apply(current))
-        world = services.repo.get_world()
-        validate_character_visible_fields(
-            services.context,
-            services.state,
-            world,
-            updated,
-            repo=services.repo,
-            knowledge=services.knowledge,
-        )
-        allow_immutable_change = (
-            patch.immutable_core is not None
-            and patch.immutable_core != current.immutable_core
-        )
-        new_events: list[WorldEvent] = []
-        tags: list[str] = [updated.id, *updated.faction_ids]
-        if updated.location_id is not None:
-            tags.append(updated.location_id)
-        prog_changed = (
+    open_scene = services.repo.open_scene_for_character(character_id)
+    scene_ids = [open_scene.scene_id] if open_scene is not None else []
+    async with services.locks.scene_locks(scene_ids), services.locks.world_lock():
+        return _patch_character_locked(character_id, patch, services)
+
+
+def _patch_character_locked(
+    character_id: str,
+    patch: CharacterPatch,
+    services: ServicesDep,
+) -> Character:
+    current = load_character_or_404(services.state, character_id)
+    updated = _sync_character_entity_displays(services, patch.apply(current))
+    world = services.repo.get_world()
+    validate_character_visible_fields(
+        services.context,
+        services.state,
+        world,
+        updated,
+        repo=services.repo,
+        knowledge=services.knowledge,
+    )
+    allow_immutable_change = (
+        patch.immutable_core is not None
+        and patch.immutable_core != current.immutable_core
+    )
+    new_events: list[WorldEvent] = []
+    tags: list[str] = [updated.id, *updated.faction_ids]
+    if updated.location_id is not None:
+        tags.append(updated.location_id)
+    prog_changed = (
+        updated.progression.realm_id != current.progression.realm_id
+        or updated.progression.tier != current.progression.tier
+        or updated.progression.stage_index != current.progression.stage_index
+    )
+    if prog_changed:
+        is_cross_realm = (
             updated.progression.realm_id != current.progression.realm_id
             or updated.progression.tier != current.progression.tier
-            or updated.progression.stage_index != current.progression.stage_index
         )
-        if prog_changed:
-            is_cross_realm = (
-                updated.progression.realm_id != current.progression.realm_id
-                or updated.progression.tier != current.progression.tier
+        imp = 5 if is_cross_realm else 4
+        summary_text = (
+            f"{updated.immutable_core.name}突破至"
+            f"「{updated.progression.tier}」"
+        )
+        evt = WorldEvent(
+            id=services.memory.new_event_id("evt_brk"),
+            day=world.clock.current_day,
+            kind="breakthrough",
+            summary=summary_text,
+            location_id=updated.location_id,
+            participant_ids=[updated.id],
+            entity_tags=tags,
+            importance=imp,
+            visible_to=None,
+        )
+        new_events.append(evt)
+        pinned_count = sum(1 for m in updated.memories if m.pinned)
+        updated.memories.append(
+            MemoryRef(
+                event_id=evt.id,
+                note=summary_text,
+                importance=imp,
+                pinned=(imp >= 5 and pinned_count < MAX_PINNED_MEMORIES),
             )
-            imp = 5 if is_cross_realm else 4
-            summary_text = (
-                f"{updated.immutable_core.name}突破至"
-                f"「{updated.progression.tier}」"
-            )
-            evt = WorldEvent(
-                id=services.memory.new_event_id("evt_brk"),
+        )
+    if current.status.alive and not updated.status.alive:
+        new_events.append(
+            WorldEvent(
+                id=services.memory.new_event_id("evt_die"),
                 day=world.clock.current_day,
-                kind="breakthrough",
-                summary=summary_text,
+                kind="death",
+                summary=f"{updated.immutable_core.name}身死道消",
                 location_id=updated.location_id,
                 participant_ids=[updated.id],
                 entity_tags=tags,
-                importance=imp,
+                importance=5,
                 visible_to=None,
             )
-            new_events.append(evt)
-            pinned_count = sum(1 for m in updated.memories if m.pinned)
-            updated.memories.append(
-                MemoryRef(
-                    event_id=evt.id,
-                    note=summary_text,
-                    importance=imp,
-                    pinned=(imp >= 5 and pinned_count < MAX_PINNED_MEMORIES),
-                )
+        )
+    event_chunks = services.memory.prepare_append_events(new_events)
+    try:
+        services.state.commit(
+            StateWrites(
+                characters=[updated],
+                event_chunks=event_chunks,
+                allow_immutable_core_change=allow_immutable_change,
             )
-        if current.status.alive and not updated.status.alive:
-            new_events.append(
-                WorldEvent(
-                    id=services.memory.new_event_id("evt_die"),
-                    day=world.clock.current_day,
-                    kind="death",
-                    summary=f"{updated.immutable_core.name}身死道消",
-                    location_id=updated.location_id,
-                    participant_ids=[updated.id],
-                    entity_tags=tags,
-                    importance=5,
-                    visible_to=None,
-                )
-            )
-        event_chunks = services.memory.prepare_append_events(new_events)
-        try:
-            services.state.commit(
-                StateWrites(
-                    characters=[updated],
-                    event_chunks=event_chunks,
-                    allow_immutable_core_change=allow_immutable_change,
-                )
-            )
-        except StateError as exc:
-            raise InvalidOperationError(str(exc)) from exc
-        return updated
+        )
+    except StateError as exc:
+        raise InvalidOperationError(str(exc)) from exc
+    return updated
 
 
 @router.delete(
@@ -266,11 +276,12 @@ async def delete_character(
         active_with_target = [
             scene.scene_id
             for scene in scenes
-            if scene.status == "ACTIVE" and character_id in scene.participants
+            if scene.status in {"ACTIVE", "SUSPENDED"}
+            and character_id in scene.participants
         ]
         if active_with_target:
             raise OperationConflictError(
-                f"角色 {target.immutable_core.name} 正在进行中的场景 "
+                f"角色 {target.immutable_core.name} 在未结算场景 "
                 f"{active_with_target[0]} 中，请先喊卡结算后再删除"
             )
 

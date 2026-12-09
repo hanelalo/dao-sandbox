@@ -15,7 +15,11 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { urgencyLevel } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import {
+  selectAnySceneBusy,
+  selectCurrentScene,
+  useSandboxStore,
+} from '@/store/sandbox-store'
 import type { ActiveView } from '@/types/api'
 
 interface TopBarProps {
@@ -43,17 +47,23 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
   const leftDrawerOpen = useSandboxStore((state) => state.leftDrawerOpen)
   const setLeftDrawerOpen = useSandboxStore((state) => state.setLeftDrawerOpen)
   const scenes = useSandboxStore((state) => state.scenes)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const currentScene = useSandboxStore(selectCurrentScene)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  // 长请求期间禁止刷新与开作家室，避免读半提交状态或并发长请求。
-  const busy = isGenerating || isSettling || isInjecting || isTimeskipping
+  // 任意舞台长请求或快进期间禁止刷新与开作家室，避免读半提交状态。
+  const busy = anySceneBusy || isTimeskipping
 
-  const activeScene = scenes.find((scene) => scene.status === 'ACTIVE')
+  const activeScenes = scenes.filter((scene) => scene.status === 'ACTIVE')
+  const suspendedScenes = scenes.filter(
+    (scene) => scene.status === 'SUSPENDED',
+  )
+  const clockSourceScene =
+    currentScene && currentScene.status !== 'SETTLED'
+      ? currentScene
+      : (activeScenes[0] ?? suspendedScenes[0])
   const pendingProposals = proposals.filter((p) => p.status === 'pending').length
-  // 副本倒计时只属于当前场景，不再挂在世界时钟上。
-  const clocks = activeScene?.ticking_clocks ?? []
+  // 副本倒计时优先展示当前选中开放舞台，其次展示首个活跃/挂起舞台。
+  const clocks = clockSourceScene?.ticking_clocks ?? []
 
   return (
     <header className="relative z-30 flex h-16 shrink-0 items-center gap-4 border-b border-border/80 bg-ink-900/75 px-4 backdrop-blur-xl">
@@ -137,13 +147,23 @@ export function TopBar({ refreshing, onRefresh }: TopBarProps) {
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {activeScene ? (
+        {activeScenes.length > 0 ? (
           <Badge
             variant="jade"
             className="hidden normal-case tracking-normal lg:inline-flex"
           >
             <span className="size-1.5 animate-pulse rounded-full bg-jade" />
-            场次进行中
+            {activeScenes.length === 1
+              ? '场次进行中'
+              : `${activeScenes.length} 场并行中`}
+          </Badge>
+        ) : null}
+        {suspendedScenes.length > 0 ? (
+          <Badge
+            variant="secondary"
+            className="hidden normal-case tracking-normal text-amber-300 lg:inline-flex"
+          >
+            {suspendedScenes.length} 场挂起
           </Badge>
         ) : null}
 

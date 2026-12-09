@@ -132,6 +132,12 @@ export function Workbench() {
                 onRegenerate={(options) => {
                   void runner.regenerateLastTurn(options)
                 }}
+                onSuspend={(sceneId) => {
+                  void runner.suspendScene(sceneId)
+                }}
+                onResume={(sceneId) => {
+                  void runner.resumeScene(sceneId)
+                }}
               />
             )}
           </main>

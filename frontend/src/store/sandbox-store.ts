@@ -1,4 +1,3 @@
-import { toast } from 'sonner'
 import { create } from 'zustand'
 import type {
   ActiveView,
@@ -20,6 +19,7 @@ import type {
   Scene,
   SceneMode,
   ScenePreset,
+  SceneStatus,
   SettlePayload,
   StageErrorData,
   TimelineEntry,
@@ -43,10 +43,17 @@ export interface CreateScenePrefill {
   maxParticipants?: number
 }
 
-/** 后端按随机 scene_id 文件名排序；前端统一成“进行中优先、日志多者优先、ID 兜底”的稳定顺序。 */
+const STATUS_RANK: Record<SceneStatus, number> = {
+  ACTIVE: 0,
+  SUSPENDED: 1,
+  SETTLED: 2,
+}
+
+/** 后端按随机 scene_id 文件名排序；前端统一成“进行中 > 挂起 > 已结算、日志多者优先、ID 兜底”的稳定顺序。 */
 function sortScenes(scenes: Scene[]): Scene[] {
   return [...scenes].sort((a, b) => {
-    if (a.status !== b.status) return a.status === 'ACTIVE' ? -1 : 1
+    const rankDiff = STATUS_RANK[a.status] - STATUS_RANK[b.status]
+    if (rankDiff !== 0) return rankDiff
     return (
       b.events.length - a.events.length ||
       a.scene_id.localeCompare(b.scene_id)
@@ -86,18 +93,8 @@ export interface QueuedInject {
   payload: InjectRequest
 }
 
-interface SandboxState {
-  /* worldSlice */
-  world: World | null
-  characters: Character[]
-  scenes: Scene[]
-  timeline: TimelineEntry[]
-  activeView: ActiveView
-  loading: boolean
-  loadError: string | null
-
-  /* stageSlice */
-  currentSceneId: string | null
+/** V2.0 M22：每个舞台 Tab 独立的运行时状态，互不干扰。 */
+export interface SceneRuntimeState {
   isGenerating: boolean
   isAutoPlaying: boolean
   forcedNextActorId: string | null
@@ -110,9 +107,66 @@ interface SandboxState {
   isInjecting: boolean
   isUndoing: boolean
   isSettling: boolean
+  isTogglingStatus: boolean
+  useFateDice: boolean
+  turnUsage: UsageSummary | null
+}
+
+export const DEFAULT_SCENE_RUNTIME: SceneRuntimeState = Object.freeze({
+  isGenerating: false,
+  isAutoPlaying: false,
+  forcedNextActorId: null,
+  pendingActor: null,
+  liveDraft: null,
+  liveEvent: null,
+  liveRefereeDraft: null,
+  stageError: null,
+  pendingInject: null,
+  isInjecting: false,
+  isUndoing: false,
+  isSettling: false,
+  isTogglingStatus: false,
+  useFateDice: false,
+  turnUsage: null,
+})
+
+function updateRuntime(
+  sceneStates: Record<string, SceneRuntimeState>,
+  sceneId: string,
+  updater: (prev: SceneRuntimeState) => Partial<SceneRuntimeState>,
+): Record<string, SceneRuntimeState> {
+  const prev = sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME
+  return {
+    ...sceneStates,
+    [sceneId]: { ...prev, ...updater(prev) },
+  }
+}
+
+export function isRuntimeBusy(rt: SceneRuntimeState): boolean {
+  return (
+    rt.isGenerating ||
+    rt.isInjecting ||
+    rt.isUndoing ||
+    rt.isSettling ||
+    rt.isTogglingStatus
+  )
+}
+
+interface SandboxState {
+  /* worldSlice */
+  world: World | null
+  characters: Character[]
+  scenes: Scene[]
+  timeline: TimelineEntry[]
+  activeView: ActiveView
+  loading: boolean
+  loadError: string | null
+
+  /* stageSlice (M22：按场景 ID 隔离运行态) */
+  currentSceneId: string | null
+  sceneStates: Record<string, SceneRuntimeState>
   isTimeskipping: boolean
   showThoughts: boolean
-  useFateDice: boolean
 
   /* inspectorSlice */
   selectedCharId: string | null
@@ -126,7 +180,7 @@ interface SandboxState {
   writerOpen: boolean
   worldConfigOpen: boolean
 
-  /* systemSlice (V1.5 / V1.6) */
+  /* systemSlice (V1.5 / V1.6 / V1.7 / V2.0) */
   systemMenuOpen: boolean
   historyOpen: boolean
   usageOpen: boolean
@@ -149,7 +203,6 @@ interface SandboxState {
   timeskipDialogOpen: boolean
   timeskipDialogDays: number
   migrationNotes: string[]
-  turnUsage: UsageSummary | null
   timeskipUsage: UsageSummary | null
 
   hydrate: (overview: WorldOverview) => void
@@ -165,22 +218,26 @@ interface SandboxState {
   appendTimeline: (entry: TimelineEntry) => void
   setActiveView: (view: ActiveView) => void
   selectScene: (sceneId: string) => void
-  setGenerating: (value: boolean) => void
-  setAutoPlaying: (value: boolean) => void
-  setForcedNextActorId: (characterId: string | null) => void
-  setPendingActor: (actor: ActorPickedData | null) => void
-  appendCharDelta: (delta: CharDeltaData) => void
-  setLiveEvent: (event: CharActedData | null) => void
-  appendRefereeDelta: (delta: RefereeDeltaData) => void
-  clearLiveDrafts: () => void
-  setStageError: (error: StageFailure | null) => void
-  setPendingInject: (payload: QueuedInject | null) => void
-  setInjecting: (value: boolean) => void
-  setUndoing: (value: boolean) => void
-  setSettling: (value: boolean) => void
+
+  setSceneGenerating: (sceneId: string, value: boolean) => void
+  setSceneAutoPlaying: (sceneId: string, value: boolean) => void
+  pauseAllAutoPlay: () => void
+  setSceneForcedNextActorId: (sceneId: string, characterId: string | null) => void
+  setScenePendingActor: (sceneId: string, actor: ActorPickedData | null) => void
+  appendSceneCharDelta: (sceneId: string, delta: CharDeltaData) => void
+  setSceneLiveEvent: (sceneId: string, event: CharActedData | null) => void
+  appendSceneRefereeDelta: (sceneId: string, delta: RefereeDeltaData) => void
+  clearSceneLiveDrafts: (sceneId: string) => void
+  setSceneError: (sceneId: string, error: StageFailure | null) => void
+  setScenePendingInject: (sceneId: string, payload: QueuedInject | null) => void
+  setSceneInjecting: (sceneId: string, value: boolean) => void
+  setSceneUndoing: (sceneId: string, value: boolean) => void
+  setSceneSettling: (sceneId: string, value: boolean) => void
+  setSceneTogglingStatus: (sceneId: string, value: boolean) => void
+  setSceneUseFateDice: (sceneId: string, value: boolean) => void
+
   setTimeskipping: (value: boolean) => void
   toggleThoughts: () => void
-  setUseFateDice: (value: boolean) => void
   applyTurn: (payload: NextTurnPayload) => void
   applyUndo: (payload: UndoTurnPayload) => void
   selectCharacter: (characterId: string | null) => void
@@ -218,7 +275,23 @@ interface SandboxState {
   setTimeskipUsage: (usage: UsageSummary | null) => void
 }
 
-export const useSandboxStore = create<SandboxState>()((set, get) => ({
+function pauseStates(
+  sceneStates: Record<string, SceneRuntimeState>,
+): Record<string, SceneRuntimeState> {
+  const next: Record<string, SceneRuntimeState> = {}
+  let changed = false
+  for (const [sid, rt] of Object.entries(sceneStates)) {
+    if (rt.isAutoPlaying) {
+      next[sid] = { ...rt, isAutoPlaying: false }
+      changed = true
+    } else {
+      next[sid] = rt
+    }
+  }
+  return changed ? next : sceneStates
+}
+
+export const useSandboxStore = create<SandboxState>()((set) => ({
   world: null,
   characters: [],
   scenes: [],
@@ -228,21 +301,9 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   loadError: null,
 
   currentSceneId: null,
-  isGenerating: false,
-  isAutoPlaying: false,
-  forcedNextActorId: null,
-  pendingActor: null,
-  liveDraft: null,
-  liveEvent: null,
-  liveRefereeDraft: null,
-  stageError: null,
-  pendingInject: null,
-  isInjecting: false,
-  isUndoing: false,
-  isSettling: false,
+  sceneStates: {},
   isTimeskipping: false,
   showThoughts: true,
-  useFateDice: false,
 
   selectedCharId: null,
 
@@ -276,22 +337,29 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
   timeskipDialogOpen: false,
   timeskipDialogDays: 30,
   migrationNotes: [],
-  turnUsage: null,
   timeskipUsage: null,
 
   hydrate: (overview) =>
     set((state) => {
       const orderedScenes = sortScenes(overview.scenes)
+      const validIds = new Set(orderedScenes.map((sc) => sc.scene_id))
       const currentStillExists = state.currentSceneId
-        ? orderedScenes.some((scene) => scene.scene_id === state.currentSceneId)
+        ? validIds.has(state.currentSceneId)
         : false
       const selectedStillExists = state.selectedCharId
         ? overview.characters.some((char) => char.id === state.selectedCharId)
         : false
       const fallbackScene =
         orderedScenes.find((scene) => scene.status === 'ACTIVE') ??
+        orderedScenes.find((scene) => scene.status === 'SUSPENDED') ??
         orderedScenes[0] ??
         null
+      const nextStates: Record<string, SceneRuntimeState> = {}
+      for (const [sid, rt] of Object.entries(state.sceneStates)) {
+        if (validIds.has(sid)) {
+          nextStates[sid] = { ...rt, turnUsage: null }
+        }
+      }
       return {
         world: overview.world,
         characters: overview.characters,
@@ -311,8 +379,8 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
         facts: overview.facts ?? [],
         proposals: overview.proposals ?? [],
         migrationNotes: overview.migration_notes ?? [],
+        sceneStates: nextStates,
         // 回滚 / 激活 / 刷新后必须清空上一世界的消耗，避免陈旧费用残留。
-        turnUsage: null,
         timeskipUsage: null,
         loading: false,
         loadError: null,
@@ -372,12 +440,18 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       const nextScenes = state.scenes.map((item) =>
         item.scene_id === scene.scene_id ? scene : item,
       )
-      // 状态从 ACTIVE → SETTLED 后立即重排，避免列表要等下次 hydrate 才归位。
+      const nextStates =
+        scene.status !== 'ACTIVE'
+          ? updateRuntime(state.sceneStates, scene.scene_id, () => ({
+              isAutoPlaying: false,
+            }))
+          : state.sceneStates
       return {
         scenes:
           previous && previous.status !== scene.status
             ? sortScenes(nextScenes)
             : nextScenes,
+        sceneStates: nextStates,
       }
     }),
 
@@ -399,61 +473,73 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       if (view === 'MICRO' && !state.currentSceneId) {
         const fallback =
           state.scenes.find((scene) => scene.status === 'ACTIVE') ??
+          state.scenes.find((scene) => scene.status === 'SUSPENDED') ??
           state.scenes[0] ??
           null
         return { activeView: view, currentSceneId: fallback?.scene_id ?? null }
       }
       return {
         activeView: view,
-        isAutoPlaying: view === 'MACRO' ? false : state.isAutoPlaying,
+        sceneStates:
+          view === 'MACRO' ? pauseStates(state.sceneStates) : state.sceneStates,
       }
     }),
 
-  selectScene: (sceneId) => {
-    const state = get()
-    if (state.currentSceneId === sceneId) {
-      set({ activeView: 'MICRO' })
-      return
-    }
-    const hadQueuedInject = state.pendingInject !== null
+  selectScene: (sceneId) =>
+    // M22：切换场景 Tab 绝不中断其他 Tab 的自动播放、流式生成或排队天道事件。
     set({
       currentSceneId: sceneId,
       activeView: 'MICRO',
-      stageError: null,
-      pendingActor: null,
-      liveDraft: null,
-      liveEvent: null,
-      liveRefereeDraft: null,
-      isAutoPlaying: false,
-      forcedNextActorId: null,
-      pendingInject: null,
-      turnUsage: null,
-    })
-    if (hadQueuedInject) {
-      toast.info('已切换场景，排队的天道事件已取消')
-    }
-  },
+    }),
 
-  setGenerating: (value) => set({ isGenerating: value }),
-  setUseFateDice: (value) => set({ useFateDice: value }),
-  setAutoPlaying: (value) => set({ isAutoPlaying: value }),
-  setForcedNextActorId: (characterId) =>
-    set({ forcedNextActorId: characterId }),
-  setPendingActor: (actor) => set({ pendingActor: actor }),
-  appendCharDelta: (delta) =>
+  setSceneGenerating: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isGenerating: value,
+      })),
+    })),
+
+  setSceneAutoPlaying: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isAutoPlaying: value,
+      })),
+    })),
+
+  pauseAllAutoPlay: () =>
+    set((state) => ({
+      sceneStates: pauseStates(state.sceneStates),
+    })),
+
+  setSceneForcedNextActorId: (sceneId, characterId) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        forcedNextActorId: characterId,
+      })),
+    })),
+
+  setScenePendingActor: (sceneId, actor) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        pendingActor: actor,
+      })),
+    })),
+
+  appendSceneCharDelta: (sceneId, delta) =>
     set((state) => {
+      const currentRt = state.sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME
       const base: LiveCharDraft =
-        state.liveDraft &&
-        state.liveDraft.scene_id === delta.scene_id &&
-        state.liveDraft.turn === delta.turn
-          ? state.liveDraft
+        currentRt.liveDraft &&
+        currentRt.liveDraft.scene_id === delta.scene_id &&
+        currentRt.liveDraft.turn === delta.turn
+          ? currentRt.liveDraft
           : {
               scene_id: delta.scene_id,
               turn: delta.turn,
               actor_id: delta.actor_id,
               actor_name:
-                state.pendingActor?.actor_id === delta.actor_id
-                  ? state.pendingActor.actor_name
+                currentRt.pendingActor?.actor_id === delta.actor_id
+                  ? currentRt.pendingActor.actor_name
                   : (state.characters.find((c) => c.id === delta.actor_id)
                       ?.immutable_core.name ?? delta.actor_id),
               thought: '',
@@ -461,52 +547,117 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
               speech: '',
             }
       return {
-        liveDraft: {
-          ...base,
-          [delta.field]: base[delta.field] + delta.delta,
-        },
+        sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+          liveDraft: {
+            ...base,
+            [delta.field]: base[delta.field] + delta.delta,
+          },
+        })),
       }
     }),
-  setLiveEvent: (event) => set({ liveEvent: event, liveDraft: null }),
-  appendRefereeDelta: (delta) =>
+
+  setSceneLiveEvent: (sceneId, event) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        liveEvent: event,
+        liveDraft: null,
+      })),
+    })),
+
+  appendSceneRefereeDelta: (sceneId, delta) =>
     set((state) => {
+      const currentRt = state.sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME
       const base: LiveRefereeDraft =
-        state.liveRefereeDraft &&
-        state.liveRefereeDraft.scene_id === delta.scene_id &&
-        state.liveRefereeDraft.turn === delta.turn
-          ? state.liveRefereeDraft
+        currentRt.liveRefereeDraft &&
+        currentRt.liveRefereeDraft.scene_id === delta.scene_id &&
+        currentRt.liveRefereeDraft.turn === delta.turn
+          ? currentRt.liveRefereeDraft
           : { scene_id: delta.scene_id, turn: delta.turn, text: '' }
       return {
-        liveRefereeDraft: {
-          ...base,
-          text: base.text + delta.delta,
-        },
+        sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+          liveRefereeDraft: {
+            ...base,
+            text: base.text + delta.delta,
+          },
+        })),
       }
     }),
-  clearLiveDrafts: () =>
-    set({ pendingActor: null, liveDraft: null, liveEvent: null, liveRefereeDraft: null }),
-  setStageError: (error) => set({ stageError: error }),
-  setPendingInject: (payload) => set({ pendingInject: payload }),
-  setInjecting: (value) => set({ isInjecting: value }),
-  setUndoing: (value) => set({ isUndoing: value }),
-  setSettling: (value) => set({ isSettling: value }),
+
+  clearSceneLiveDrafts: (sceneId) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        pendingActor: null,
+        liveDraft: null,
+        liveEvent: null,
+        liveRefereeDraft: null,
+      })),
+    })),
+
+  setSceneError: (sceneId, error) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        stageError: error,
+      })),
+    })),
+
+  setScenePendingInject: (sceneId, payload) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        pendingInject: payload,
+      })),
+    })),
+
+  setSceneInjecting: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isInjecting: value,
+      })),
+    })),
+
+  setSceneUndoing: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isUndoing: value,
+      })),
+    })),
+
+  setSceneSettling: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isSettling: value,
+      })),
+    })),
+
+  setSceneTogglingStatus: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        isTogglingStatus: value,
+      })),
+    })),
+
+  setSceneUseFateDice: (sceneId, value) =>
+    set((state) => ({
+      sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+        useFateDice: value,
+      })),
+    })),
+
   setTimeskipping: (value) => set({ isTimeskipping: value }),
 
   toggleThoughts: () => set((state) => ({ showThoughts: !state.showThoughts })),
 
   applyTurn: (payload) =>
     set((state) => {
+      const sceneId = payload.scene.scene_id
+      const rt = state.sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME
       const byId = new Map(state.characters.map((char) => [char.id, char]))
       for (const char of payload.characters) byId.set(char.id, char)
-      const forced = state.forcedNextActorId
+      const forced = rt.forcedNextActorId
         ? payload.characters.find(
-            (char) => char.id === state.forcedNextActorId,
+            (char) => char.id === rt.forcedNextActorId,
           )
         : null
-      const stillCurrent = state.currentSceneId === payload.scene.scene_id
-      // turn_done 不带 world；裁判认定的大事件传闻需要同步进天下公告板。
-      // 后端会为传闻生成真实 ID 与保质期，这里先构造等价本地条目，
-      // 下一次 GET /api/world 会以服务端数据为准。
+
       const newRumors = payload.event.state_diff.new_public_rumors
       const currentDay = state.world?.clock.current_day ?? 1
       const existingContents = new Set(
@@ -541,102 +692,127 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       return {
         world,
         scenes: state.scenes.map((scene) =>
-          scene.scene_id === payload.scene.scene_id ? payload.scene : scene,
+          scene.scene_id === sceneId ? payload.scene : scene,
         ),
         characters: Array.from(byId.values()),
-        // 旧场景的 turn_done 不应清掉当前场景自己的实时状态/注入错误。
-        pendingActor: stillCurrent ? null : state.pendingActor,
-        liveDraft: stillCurrent ? null : state.liveDraft,
-        liveEvent: stillCurrent ? null : state.liveEvent,
-        liveRefereeDraft: stillCurrent ? null : state.liveRefereeDraft,
-        stageError: stillCurrent ? null : state.stageError,
-        isGenerating: false,
-        forcedNextActorId: forced?.status.alive
-          ? state.forcedNextActorId
-          : null,
-        turnUsage: usage,
+        sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+          pendingActor: null,
+          liveDraft: null,
+          liveEvent: null,
+          liveRefereeDraft: null,
+          stageError: null,
+          isGenerating: false,
+          forcedNextActorId: forced?.status.alive ? rt.forcedNextActorId : null,
+          turnUsage: usage,
+        })),
       }
     }),
 
   applyUndo: (payload) =>
     set((state) => {
+      const sceneId = payload.scene.scene_id
       const byId = new Map(state.characters.map((char) => [char.id, char]))
       for (const char of payload.characters) byId.set(char.id, char)
-      const stillCurrent = state.currentSceneId === payload.scene.scene_id
       return {
         world: payload.world,
         scenes: state.scenes.map((scene) =>
-          scene.scene_id === payload.scene.scene_id ? payload.scene : scene,
+          scene.scene_id === sceneId ? payload.scene : scene,
         ),
         characters: Array.from(byId.values()),
-        pendingActor: stillCurrent ? null : state.pendingActor,
-        liveDraft: stillCurrent ? null : state.liveDraft,
-        liveEvent: stillCurrent ? null : state.liveEvent,
-        liveRefereeDraft: stillCurrent ? null : state.liveRefereeDraft,
-        stageError: stillCurrent ? null : state.stageError,
-        isUndoing: false,
+        sceneStates: updateRuntime(state.sceneStates, sceneId, () => ({
+          pendingActor: null,
+          liveDraft: null,
+          liveEvent: null,
+          liveRefereeDraft: null,
+          stageError: null,
+          isUndoing: false,
+        })),
       }
     }),
 
   selectCharacter: (characterId) => set({ selectedCharId: characterId }),
 
-  openCreateScene: (prefill) => {
-    // V1 为单舞台：已有 ACTIVE 场景时必须先喊卡，避免角色同时出现在两场。
-    const state = get()
-    if (
-      state.isGenerating ||
-      state.isSettling ||
-      state.isInjecting ||
-      state.isUndoing ||
-      state.isTimeskipping
-    ) {
-      toast.info('当前有操作在进行，请稍后再开启新场景')
-      return
-    }
-    if (state.scenes.some((scene) => scene.status === 'ACTIVE')) {
-      toast.info('已有进行中的场景，请先喊卡结算后再开启新场景')
-      return
-    }
-    set({
-      createSceneOpen: true,
-      createScenePrefill: prefill ?? null,
-      isAutoPlaying: false,
-    })
-  },
+  openCreateScene: (prefill) =>
+    set((state) => {
+      if (state.isTimeskipping) {
+        return state
+      }
+      return {
+        createSceneOpen: true,
+        createScenePrefill: prefill ?? null,
+      }
+    }),
 
   closeCreateScene: () =>
     set({ createSceneOpen: false, createScenePrefill: null }),
 
   setEditSceneOpen: (value) =>
-    set({ editSceneOpen: value, isAutoPlaying: false }),
+    set((state) => ({
+      editSceneOpen: value,
+      sceneStates:
+        value && state.currentSceneId
+          ? updateRuntime(state.sceneStates, state.currentSceneId, () => ({
+              isAutoPlaying: false,
+            }))
+          : state.sceneStates,
+    })),
 
-  setCreateCharOpen: (value) =>
-    set({ createCharOpen: value, isAutoPlaying: false }),
+  setCreateCharOpen: (value) => set({ createCharOpen: value }),
 
-  openSettle: (payload) => set({ settleData: payload, isSettling: false }),
+  openSettle: (payload) =>
+    set((state) => ({
+      settleData: payload,
+      sceneStates: updateRuntime(
+        state.sceneStates,
+        payload.scene.scene_id,
+        () => ({ isSettling: false }),
+      ),
+    })),
   closeSettle: () => set({ settleData: null }),
 
   setWriterOpen: (value) =>
-    set({ writerOpen: value, isAutoPlaying: false }),
+    set((state) => ({
+      writerOpen: value,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
 
   setWorldConfigOpen: (value) =>
-    set({ worldConfigOpen: value, isAutoPlaying: false }),
+    set((state) => ({
+      worldConfigOpen: value,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
 
   setSystemMenuOpen: (value) => set({ systemMenuOpen: value }),
   setHistoryOpen: (value) =>
-    set({ historyOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+    set((state) => ({
+      historyOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   setUsageOpen: (value) =>
-    set({ usageOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+    set((state) => ({
+      usageOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   setLorebookOpen: (value) =>
-    set({ lorebookOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+    set((state) => ({
+      lorebookOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   setTemplateOpen: (value) =>
-    set({ templateOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+    set((state) => ({
+      templateOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   setPromptEditorOpen: (value) =>
-    set({
+    set((state) => ({
       promptEditorOpen: value,
       systemMenuOpen: false,
-      isAutoPlaying: false,
-    }),
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   setHotkeysOpen: (value) =>
     set({ hotkeysOpen: value, systemMenuOpen: false }),
   setLeftDrawerOpen: (value) => set({ leftDrawerOpen: value }),
@@ -668,13 +844,17 @@ export const useSandboxStore = create<SandboxState>()((set, get) => ({
       }
     }),
   setProposalsOpen: (value) =>
-    set({ proposalsOpen: value, systemMenuOpen: false, isAutoPlaying: false }),
+    set((state) => ({
+      proposalsOpen: value,
+      systemMenuOpen: false,
+      sceneStates: value ? pauseStates(state.sceneStates) : state.sceneStates,
+    })),
   openTimeskipDialog: (days = 30) =>
-    set({
+    set((state) => ({
       timeskipDialogOpen: true,
       timeskipDialogDays: days,
-      isAutoPlaying: false,
-    }),
+      sceneStates: pauseStates(state.sceneStates),
+    })),
   closeTimeskipDialog: () => set({ timeskipDialogOpen: false }),
   dismissMigrationNotes: () => set({ migrationNotes: [] }),
   setTimeskipUsage: (usage) => set({ timeskipUsage: usage }),
@@ -687,6 +867,37 @@ export function selectCurrentScene(state: SandboxState): Scene | null {
   return (
     state.scenes.find((scene) => scene.scene_id === state.currentSceneId) ?? null
   )
+}
+
+export function selectSceneRuntime(
+  state: SandboxState,
+  sceneId: string | null | undefined,
+): SceneRuntimeState {
+  if (!sceneId) return DEFAULT_SCENE_RUNTIME
+  return state.sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME
+}
+
+export function selectCurrentSceneRuntime(
+  state: SandboxState,
+): SceneRuntimeState {
+  return selectSceneRuntime(state, state.currentSceneId)
+}
+
+export function selectSceneBusy(
+  state: SandboxState,
+  sceneId: string | null | undefined,
+): boolean {
+  if (state.isTimeskipping) return true
+  if (!sceneId) return false
+  return isRuntimeBusy(state.sceneStates[sceneId] ?? DEFAULT_SCENE_RUNTIME)
+}
+
+export function selectAnySceneBusy(state: SandboxState): boolean {
+  return Object.values(state.sceneStates).some(isRuntimeBusy)
+}
+
+export function selectAnyAutoPlaying(state: SandboxState): boolean {
+  return Object.values(state.sceneStates).some((rt) => rt.isAutoPlaying)
 }
 
 export function selectSelectedCharacter(

@@ -169,26 +169,37 @@ class StageService:
                 )
 
         existing_scenes = self._list_scenes()
-        active_scenes = (
-            self._repo.active_scenes()
+        open_scenes = (
+            self._repo.open_scenes()
             if self._repo is not None
             else [
                 existing
                 for existing in existing_scenes
-                if existing.status == "ACTIVE"
+                if existing.status in {"ACTIVE", "SUSPENDED"}
             ]
         )
-        if active_scenes:
-            raise OperationConflictError(
-                f"已有进行中的场景 {active_scenes[0].scene_id}，"
-                "请先喊卡结算后再开启新场景"
-            )
+        for open_scene in open_scenes:
+            overlap = [
+                cid
+                for cid in request.participants
+                if cid in open_scene.participants
+            ]
+            if overlap:
+                cid = overlap[0]
+                name = participants_map[cid].immutable_core.name
+                raise OperationConflictError(
+                    f"角色 {name}（{cid}）已在未结算场景 "
+                    f"{open_scene.scene_id}（{open_scene.status}）中，"
+                    "同一角色不能同时参与多个舞台"
+                )
 
         scene_id = request.scene_id or f"scene_{uuid.uuid4().hex[:8]}"
         if self._state.scene_path(scene_id).exists():
             raise OperationConflictError(f"场景已存在：{scene_id}")
-        scene = request.to_scene(scene_id)
         world = self._state.load_world()
+        scene = request.to_scene(
+            scene_id, start_day=world.clock.current_day
+        )
         validate_scene_setup(
             self._context,
             self._state,
@@ -234,192 +245,276 @@ class StageService:
             )
         return scene
 
-    # ------------------------------------------------------------------ 动态改局
-    async def patch_scene(self, scene_id: str, patch: ScenePatch) -> Scene:
-        """在 ACTIVE 场景进行中动态改局（进退场、布景、倒计时、机缘）。"""
-        async with self._locks.write_lock():
+    # ------------------------------------------------------------------ 挂起 / 恢复
+    async def suspend_scene(self, scene_id: str) -> Scene:
+        """将进行中场景挂起（冻结参与者与倒计时），允许世界快进或聚焦其他舞台。"""
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
             scene = load_scene_or_404(self._state, scene_id)
-            ensure_scene_active(scene)
-            world = self._state.load_world()
-            updated = scene.model_copy(deep=True)
-
-            prev_active = list(updated.active_participants())
-            next_participants = list(updated.participants)
-            next_exited = list(updated.exited_participants)
-
-            for character_id in patch.add_participants:
-                character = load_character_or_404(self._state, character_id)
-                ensure_alive(character, label="进场角色")
-                if character_id not in next_participants:
-                    next_participants.append(character_id)
-                if character_id in next_exited:
-                    next_exited.remove(character_id)
-
-            for character_id in patch.remove_participants:
-                if character_id not in prev_active:
-                    raise InvalidOperationError(
-                        f"角色 {character_id} 当前不在舞台上，无法退场"
-                    )
-                if character_id not in next_exited:
-                    next_exited.append(character_id)
-
-            next_active = [
-                cid for cid in next_participants if cid not in next_exited
-            ]
-            if len(next_active) > MAX_ACTIVE_PARTICIPANTS:
-                raise InvalidOperationError(
-                    f"单场同时在场角色最多 {MAX_ACTIVE_PARTICIPANTS} 人"
+            if scene.status == "SUSPENDED":
+                raise OperationConflictError(
+                    f"场景 {scene_id} 已处于挂起状态"
                 )
-            alive_active = [
-                cid
-                for cid in next_active
-                if load_character_or_404(self._state, cid).status.alive
-            ]
-            if not alive_active:
-                raise InvalidOperationError(
-                    "改局后当前在场必须至少保留 1 名存活角色"
+            if scene.status != "ACTIVE":
+                raise OperationConflictError(
+                    f"场景 {scene_id} 已结算，只有进行中的场景可以挂起"
                 )
-
-            # ADR-V16-02 物理隔离不变量：
-            # 只要在场名单发生变化（无论是新角色进场还是旧角色退场），先把
-            # 历史中 visible_to=None 的事件固化为变更前的在场名单 prev_active：
-            # - 退场角色保留离场前可见历史（含自己行动），后续新事件看不到；
-            # - 新进场/重返角色绝不会瞬间看到进场前错过的历史。
-            if next_active != prev_active:
-                frozen_events: list[SceneEvent] = []
-                for event in updated.events:
-                    if event.visible_to is None:
-                        frozen_events.append(
-                            event.model_copy(
-                                update={"visible_to": list(prev_active)}
-                            )
-                        )
-                    else:
-                        frozen_events.append(event)
-                updated.events = frozen_events
-                updated.participants = next_participants
-                updated.exited_participants = next_exited
-
-            if patch.location is not None:
-                updated.location = patch.location
-            if patch.clear_override_rules:
-                updated.override_rules = None
-            elif patch.override_rules is not None:
-                updated.override_rules = patch.override_rules
-            if patch.clear_hidden_truth:
-                updated.hidden_truth = None
-            elif patch.hidden_truth is not None:
-                updated.hidden_truth = patch.hidden_truth
-            if patch.secret_keywords is not None:
-                updated.secret_keywords = list(patch.secret_keywords)
-            if patch.local_state is not None:
-                updated.local_state = copy.deepcopy(patch.local_state)
-            if patch.ticking_clocks is not None:
-                normalized_clocks = []
-                for clock in patch.ticking_clocks:
-                    item = clock.model_copy(deep=True)
-                    if item.remaining_hours > 0 and item.expired_triggered:
-                        item.expired_triggered = False
-                    normalized_clocks.append(item)
-                updated.ticking_clocks = normalized_clocks
-            if patch.hidden_opportunities is not None:
-                triggered_ids = {
-                    event.triggered_opportunity_id
-                    for event in updated.events
-                    if event.triggered_opportunity_id is not None
-                }
-                old_by_id = {
-                    item.id: item for item in updated.hidden_opportunities
-                }
-                new_by_id = {
-                    item.id: item for item in patch.hidden_opportunities
-                }
-                missing_triggered = sorted(triggered_ids - set(new_by_id))
-                if missing_triggered:
-                    raise InvalidOperationError(
-                        f"不允许删除或修改已被触发的隐藏机缘：{missing_triggered}"
-                    )
-                for opp_id in sorted(triggered_ids):
-                    if old_by_id.get(opp_id) != new_by_id.get(opp_id):
-                        raise InvalidOperationError(
-                            f"不允许改写已被触发的隐藏机缘：{opp_id}"
-                        )
-                updated.hidden_opportunities = [
-                    item.model_copy(deep=True)
-                    for item in patch.hidden_opportunities
-                ]
-            if patch.participant_options is not None:
-                updated.participant_options = copy.deepcopy(
-                    patch.participant_options
-                )
-
-            try:
-                updated = Scene.model_validate(
-                    updated.model_dump(mode="python")
-                )
-            except ValidationError as exc:
-                raise InvalidOperationError(f"场景校验失败：{exc}") from exc
-
-            participants_map = self._load_participants(updated)
-            for cid, option in updated.participant_options.items():
-                if (
-                    option.persona_id is not None
-                    and participants_map[cid].persona_by_id(option.persona_id)
-                    is None
-                ):
-                    raise InvalidOperationError(
-                        f"角色 {cid} 不存在面具 {option.persona_id}"
-                    )
-
-            validate_scene_setup(
-                self._context,
-                self._state,
-                world,
-                updated,
-                exclude_scene_id=scene.scene_id,
-                repo=self._repo,
-                knowledge=self._knowledge,
-            )
-            other_scenes = [
-                item
-                for item in self._list_scenes()
-                if item.scene_id != scene.scene_id
-            ]
-            lorebook = self._state.load_lorebook()
-            self._lore.validate_entries(
-                world,
-                [*other_scenes, updated],
-                lorebook.entries,
-                [rumor.content for rumor in world.macro_state.public_rumors],
-                knowledge=self._knowledge,
-            )
-
-            truth_fact, delete_fact_ids = (
-                self._knowledge.sync_scene_truth_fact(updated)
-            )
-            updated_acqs = self._knowledge.sync_scene_acquaintances(
-                updated,
-                participants_map,
-            )
+            updated = scene.model_copy(update={"status": "SUSPENDED"})
             if self._history is not None:
                 self._history.ensure_repo()
-            self._state.commit(
-                StateWrites(
-                    scene=updated,
-                    characters=updated_acqs,
-                    facts=[truth_fact] if truth_fact is not None else (),
-                    delete_fact_ids=delete_fact_ids,
-                )
-            )
-            self._memory.invalidate_scene_cache(updated.scene_id)
+            world = self._load_world_fast()
+            self._state.commit(StateWrites(scene=updated))
             if self._history is not None:
                 self._history.commit(
-                    "patch_scene",
+                    "suspend_scene",
                     summary=updated.location,
                     scene_id=updated.scene_id,
                     day=world.clock.current_day,
                 )
             return updated
+
+    async def resume_scene(self, scene_id: str) -> Scene:
+        """将已挂起场景恢复为进行中。"""
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
+            scene = load_scene_or_404(self._state, scene_id)
+            if scene.status == "ACTIVE":
+                raise OperationConflictError(
+                    f"场景 {scene_id} 已在进行中，无需恢复"
+                )
+            if scene.status != "SUSPENDED":
+                raise OperationConflictError(
+                    f"场景 {scene_id} 已结算，只有已挂起的场景可以恢复"
+                )
+            other_open = [
+                item
+                for item in self._list_scenes()
+                if item.scene_id != scene_id
+                and item.status in {"ACTIVE", "SUSPENDED"}
+            ]
+            for other in other_open:
+                overlap = set(scene.participants) & set(other.participants)
+                if overlap:
+                    raise OperationConflictError(
+                        f"角色 {sorted(overlap)[0]} 已在未结算场景 "
+                        f"{other.scene_id} 中，无法恢复当前场景"
+                    )
+            updated = scene.model_copy(update={"status": "ACTIVE"})
+            if self._history is not None:
+                self._history.ensure_repo()
+            world = self._load_world_fast()
+            self._state.commit(StateWrites(scene=updated))
+            if self._history is not None:
+                self._history.commit(
+                    "resume_scene",
+                    summary=updated.location,
+                    scene_id=updated.scene_id,
+                    day=world.clock.current_day,
+                )
+            return updated
+
+    # ------------------------------------------------------------------ 动态改局
+    async def patch_scene(self, scene_id: str, patch: ScenePatch) -> Scene:
+        """在 ACTIVE 场景进行中动态改局（进退场、布景、倒计时、机缘）。"""
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
+            return await self._patch_scene_locked(scene_id, patch)
+
+    async def _patch_scene_locked(
+        self, scene_id: str, patch: ScenePatch
+    ) -> Scene:
+        scene = load_scene_or_404(self._state, scene_id)
+        ensure_scene_active(scene)
+        world = self._state.load_world()
+        updated = scene.model_copy(deep=True)
+
+        prev_active = list(updated.active_participants())
+        next_participants = list(updated.participants)
+        next_exited = list(updated.exited_participants)
+
+        other_open_scenes = [
+            item
+            for item in self._list_scenes()
+            if item.scene_id != scene_id
+            and item.status in {"ACTIVE", "SUSPENDED"}
+        ]
+        for character_id in patch.add_participants:
+            character = load_character_or_404(self._state, character_id)
+            ensure_alive(character, label="进场角色")
+            for other in other_open_scenes:
+                if character_id in other.participants:
+                    raise OperationConflictError(
+                        f"角色 {character.immutable_core.name}（{character_id}）"
+                        f"已在未结算场景 {other.scene_id}（{other.status}）中，"
+                        "不能同时加入多个舞台"
+                    )
+            if character_id not in next_participants:
+                next_participants.append(character_id)
+            if character_id in next_exited:
+                next_exited.remove(character_id)
+
+        for character_id in patch.remove_participants:
+            if character_id not in prev_active:
+                raise InvalidOperationError(
+                    f"角色 {character_id} 当前不在舞台上，无法退场"
+                )
+            if character_id not in next_exited:
+                next_exited.append(character_id)
+
+        next_active = [
+            cid for cid in next_participants if cid not in next_exited
+        ]
+        if len(next_active) > MAX_ACTIVE_PARTICIPANTS:
+            raise InvalidOperationError(
+                f"单场同时在场角色最多 {MAX_ACTIVE_PARTICIPANTS} 人"
+            )
+        alive_active = [
+            cid
+            for cid in next_active
+            if load_character_or_404(self._state, cid).status.alive
+        ]
+        if not alive_active:
+            raise InvalidOperationError(
+                "改局后当前在场必须至少保留 1 名存活角色"
+            )
+
+        # ADR-V16-02 物理隔离不变量：
+        # 只要在场名单发生变化（无论是新角色进场还是旧角色退场），先把
+        # 历史中 visible_to=None 的事件固化为变更前的在场名单 prev_active：
+        # - 退场角色保留离场前可见历史（含自己行动），后续新事件看不到；
+        # - 新进场/重返角色绝不会瞬间看到进场前错过的历史。
+        if next_active != prev_active:
+            frozen_events: list[SceneEvent] = []
+            for event in updated.events:
+                if event.visible_to is None:
+                    frozen_events.append(
+                        event.model_copy(
+                            update={"visible_to": list(prev_active)}
+                        )
+                    )
+                else:
+                    frozen_events.append(event)
+            updated.events = frozen_events
+            updated.participants = next_participants
+            updated.exited_participants = next_exited
+
+        if patch.location is not None:
+            updated.location = patch.location
+        if patch.clear_override_rules:
+            updated.override_rules = None
+        elif patch.override_rules is not None:
+            updated.override_rules = patch.override_rules
+        if patch.clear_hidden_truth:
+            updated.hidden_truth = None
+        elif patch.hidden_truth is not None:
+            updated.hidden_truth = patch.hidden_truth
+        if patch.secret_keywords is not None:
+            updated.secret_keywords = list(patch.secret_keywords)
+        if patch.local_state is not None:
+            updated.local_state = copy.deepcopy(patch.local_state)
+        if patch.ticking_clocks is not None:
+            normalized_clocks = []
+            for clock in patch.ticking_clocks:
+                item = clock.model_copy(deep=True)
+                if item.remaining_hours > 0 and item.expired_triggered:
+                    item.expired_triggered = False
+                normalized_clocks.append(item)
+            updated.ticking_clocks = normalized_clocks
+        if patch.hidden_opportunities is not None:
+            triggered_ids = {
+                event.triggered_opportunity_id
+                for event in updated.events
+                if event.triggered_opportunity_id is not None
+            }
+            old_by_id = {
+                item.id: item for item in updated.hidden_opportunities
+            }
+            new_by_id = {
+                item.id: item for item in patch.hidden_opportunities
+            }
+            missing_triggered = sorted(triggered_ids - set(new_by_id))
+            if missing_triggered:
+                raise InvalidOperationError(
+                    f"不允许删除或修改已被触发的隐藏机缘：{missing_triggered}"
+                )
+            for opp_id in sorted(triggered_ids):
+                if old_by_id.get(opp_id) != new_by_id.get(opp_id):
+                    raise InvalidOperationError(
+                        f"不允许改写已被触发的隐藏机缘：{opp_id}"
+                    )
+            updated.hidden_opportunities = [
+                item.model_copy(deep=True)
+                for item in patch.hidden_opportunities
+            ]
+        if patch.participant_options is not None:
+            updated.participant_options = copy.deepcopy(
+                patch.participant_options
+            )
+
+        try:
+            updated = Scene.model_validate(
+                updated.model_dump(mode="python")
+            )
+        except ValidationError as exc:
+            raise InvalidOperationError(f"场景校验失败：{exc}") from exc
+
+        participants_map = self._load_participants(updated)
+        for cid, option in updated.participant_options.items():
+            if (
+                option.persona_id is not None
+                and participants_map[cid].persona_by_id(option.persona_id)
+                is None
+            ):
+                raise InvalidOperationError(
+                    f"角色 {cid} 不存在面具 {option.persona_id}"
+                )
+
+        validate_scene_setup(
+            self._context,
+            self._state,
+            world,
+            updated,
+            exclude_scene_id=scene.scene_id,
+            repo=self._repo,
+            knowledge=self._knowledge,
+        )
+        other_scenes = [
+            item
+            for item in self._list_scenes()
+            if item.scene_id != scene.scene_id
+        ]
+        lorebook = self._state.load_lorebook()
+        self._lore.validate_entries(
+            world,
+            [*other_scenes, updated],
+            lorebook.entries,
+            [rumor.content for rumor in world.macro_state.public_rumors],
+            knowledge=self._knowledge,
+        )
+
+        truth_fact, delete_fact_ids = (
+            self._knowledge.sync_scene_truth_fact(updated)
+        )
+        updated_acqs = self._knowledge.sync_scene_acquaintances(
+            updated,
+            participants_map,
+        )
+        if self._history is not None:
+            self._history.ensure_repo()
+        self._state.commit(
+            StateWrites(
+                scene=updated,
+                characters=updated_acqs,
+                facts=[truth_fact] if truth_fact is not None else (),
+                delete_fact_ids=delete_fact_ids,
+            )
+        )
+        self._memory.invalidate_scene_cache(updated.scene_id)
+        if self._history is not None:
+            self._history.commit(
+                "patch_scene",
+                summary=updated.location,
+                scene_id=updated.scene_id,
+                day=world.clock.current_day,
+            )
+        return updated
 
     # ------------------------------------------------------------------ 干预
     async def inject(
@@ -433,236 +528,254 @@ class StageService:
         use_fate_dice: bool = False,
         fate_dice_seed: int | None = None,
     ) -> SceneEvent:
-        async with self._locks.write_lock():
-            scene = load_scene_or_404(self._state, scene_id)
-            ensure_scene_active(scene)
-            if self._history is not None:
-                self._history.ensure_repo()
-            validate_visible_to(scene, visible_to, active_only=True)
-            world = self._state.load_world()
-            reveals = self._normalize_reveals(reveal_phrases, event_text)
-
-            explicit_facts: dict[str, Fact] = {}
-            for fact_id in reveal_fact_ids:
-                try:
-                    loaded = (
-                        self._repo.get_fact(fact_id)
-                        if self._repo is not None
-                        else self._state.load_fact(fact_id)
-                    )
-                except FileNotFoundError as exc:
-                    raise ResourceNotFoundError(f"事实不存在：{fact_id}") from exc
-                explicit_facts[loaded.id] = loaded
-
-            extra_allowed_fact_phrases: list[str] = [
-                *self._knowledge.public_fact_phrases()
-            ]
-            for fact in explicit_facts.values():
-                extra_allowed_fact_phrases.extend(split_fact_clauses(fact.content))
-                extra_allowed_fact_phrases.extend(fact.keywords)
-                if fact.identity_target_character_id is not None:
-                    target = self._load_character_safe(
-                        fact.identity_target_character_id
-                    )
-                    if target is not None:
-                        extra_allowed_fact_phrases.append(
-                            target.true_persona().display_name
-                        )
-
-            if self._repo is not None:
-                forbidden_thoughts = self._repo.all_other_private_thoughts()
-            else:
-                forbidden_thoughts = list(
-                    dict.fromkeys(
-                        thought
-                        for other_scene in self._state.list_scenes()
-                        for thought in self._context.other_private_thoughts(
-                            other_scene
-                        )
-                    )
-                )
-            self._validate_inject_event(
-                scene,
-                world,
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
+            return await self._inject_locked(
+                scene_id,
                 event_text,
-                reveals,
-                forbidden_thoughts,
-                extra_allowed=extra_allowed_fact_phrases,
+                visible_to,
+                reveal_phrases,
+                reveal_fact_ids,
+                use_fate_dice=use_fate_dice,
+                fate_dice_seed=fate_dice_seed,
             )
 
-            turn = self._next_turn(scene)
-            active = scene.active_participants()
-            event_visible_to: list[str] | None
-            if visible_to is not None:
-                event_visible_to = list(visible_to)
-            elif scene.exited_participants:
-                event_visible_to = list(active)
-            else:
-                event_visible_to = None
+    async def _inject_locked(
+        self,
+        scene_id: str,
+        event_text: str,
+        visible_to: Sequence[str] | None = None,
+        reveal_phrases: Sequence[str] = (),
+        reveal_fact_ids: Sequence[str] = (),
+        *,
+        use_fate_dice: bool = False,
+        fate_dice_seed: int | None = None,
+    ) -> SceneEvent:
+        scene = load_scene_or_404(self._state, scene_id)
+        ensure_scene_active(scene)
+        if self._history is not None:
+            self._history.ensure_repo()
+        validate_visible_to(scene, visible_to, active_only=True)
+        world = self._state.load_world()
+        reveals = self._normalize_reveals(reveal_phrases, event_text)
 
-            fate_dice = (
-                self._rules.roll_divine_fate_dice(seed=fate_dice_seed)
-                if use_fate_dice
-                else None
-            )
-            event = SceneEvent(
-                turn=turn,
-                type="DIVINE_INJECT",
-                referee_result=event_text,
-                visible_to=event_visible_to,
-                revealed_phrases=reveals,
-                fate_dice=fate_dice,
-            )
-            recipients = (
-                list(active) if visible_to is None else list(visible_to)
-            )
-            updated_characters: dict[str, Character] = {}
-            before_characters: dict[str, Character] = {}
-
-            def ensure_char(cid: str) -> Character:
-                if cid not in updated_characters:
-                    loaded = load_character_or_404(self._state, cid)
-                    before_characters[cid] = loaded.model_copy(deep=True)
-                    updated_characters[cid] = loaded
-                return updated_characters[cid]
-
-            if reveals:
-                for character_id in recipients:
-                    character = ensure_char(character_id)
-                    for phrase in reveals:
-                        if phrase not in character.revealed_phrases:
-                            character.revealed_phrases.append(phrase)
-
-            # 同步更新关联事实账本的 known_by 与 secrecy，并做轮前快照
-            candidate_facts: dict[str, Fact] = dict(explicit_facts)
-            if reveals:
-                scene_facts = (
-                    self._repo.facts_for_scene(scene.scene_id)
+        explicit_facts: dict[str, Fact] = {}
+        for fact_id in reveal_fact_ids:
+            try:
+                loaded = (
+                    self._repo.get_fact(fact_id)
                     if self._repo is not None
-                    else [
-                        item
-                        for item in self._state.list_facts()
-                        if item.scope_scene_id == scene.scene_id
-                    ]
+                    else self._state.load_fact(fact_id)
                 )
-                for scene_fact in scene_facts:
-                    if any(
-                        phrase in scene_fact.content
-                        or phrase in scene_fact.keywords
-                        for phrase in reveals
-                    ):
-                        candidate_facts[scene_fact.id] = scene_fact
+            except FileNotFoundError as exc:
+                raise ResourceNotFoundError(f"事实不存在：{fact_id}") from exc
+            explicit_facts[loaded.id] = loaded
 
-            previous_facts: list[Fact] = []
-            updated_facts: list[Fact] = []
-            for fact in candidate_facts.values():
-                before_fact = fact.model_copy(deep=True)
-                next_fact = fact.model_copy(deep=True)
-                fact_changed = False
-                for cid in recipients:
-                    if cid not in next_fact.known_by:
-                        next_fact.known_by.append(cid)
-                        fact_changed = True
-                if next_fact.secrecy == "secret" and (
-                    recipients or fact.id in explicit_facts
+        extra_allowed_fact_phrases: list[str] = [
+            *self._knowledge.public_fact_phrases()
+        ]
+        for fact in explicit_facts.values():
+            extra_allowed_fact_phrases.extend(split_fact_clauses(fact.content))
+            extra_allowed_fact_phrases.extend(fact.keywords)
+            if fact.identity_target_character_id is not None:
+                target = self._load_character_safe(
+                    fact.identity_target_character_id
+                )
+                if target is not None:
+                    extra_allowed_fact_phrases.append(
+                        target.true_persona().display_name
+                    )
+
+        if self._repo is not None:
+            forbidden_thoughts = self._repo.all_other_private_thoughts()
+        else:
+            forbidden_thoughts = list(
+                dict.fromkeys(
+                    thought
+                    for other_scene in self._state.list_scenes()
+                    for thought in self._context.other_private_thoughts(
+                        other_scene
+                    )
+                )
+            )
+        self._validate_inject_event(
+            scene,
+            world,
+            event_text,
+            reveals,
+            forbidden_thoughts,
+            extra_allowed=extra_allowed_fact_phrases,
+        )
+
+        turn = self._next_turn(scene)
+        active = scene.active_participants()
+        event_visible_to: list[str] | None
+        if visible_to is not None:
+            event_visible_to = list(visible_to)
+        elif scene.exited_participants:
+            event_visible_to = list(active)
+        else:
+            event_visible_to = None
+
+        fate_dice = (
+            self._rules.roll_divine_fate_dice(seed=fate_dice_seed)
+            if use_fate_dice
+            else None
+        )
+        event = SceneEvent(
+            turn=turn,
+            type="DIVINE_INJECT",
+            referee_result=event_text,
+            visible_to=event_visible_to,
+            revealed_phrases=reveals,
+            fate_dice=fate_dice,
+        )
+        recipients = list(active) if visible_to is None else list(visible_to)
+        updated_characters: dict[str, Character] = {}
+        before_characters: dict[str, Character] = {}
+
+        def ensure_char(cid: str) -> Character:
+            if cid not in updated_characters:
+                loaded = load_character_or_404(self._state, cid)
+                before_characters[cid] = loaded.model_copy(deep=True)
+                updated_characters[cid] = loaded
+            return updated_characters[cid]
+
+        if reveals:
+            for character_id in recipients:
+                character = ensure_char(character_id)
+                for phrase in reveals:
+                    if phrase not in character.revealed_phrases:
+                        character.revealed_phrases.append(phrase)
+
+        # 同步更新关联事实账本的 known_by 与 secrecy，并做轮前快照
+        candidate_facts: dict[str, Fact] = dict(explicit_facts)
+        if reveals:
+            scene_facts = (
+                self._repo.facts_for_scene(scene.scene_id)
+                if self._repo is not None
+                else [
+                    item
+                    for item in self._state.list_facts()
+                    if item.scope_scene_id == scene.scene_id
+                ]
+            )
+            for scene_fact in scene_facts:
+                if any(
+                    phrase in scene_fact.content
+                    or phrase in scene_fact.keywords
+                    for phrase in reveals
                 ):
-                    next_fact.secrecy = "restricted"
-                    fact_changed = True
-                if fact_changed:
-                    previous_facts.append(before_fact)
-                    updated_facts.append(next_fact)
-                    if next_fact.identity_target_character_id is not None:
-                        target_id = next_fact.identity_target_character_id
-                        target_char = self._load_character_safe(target_id)
-                        if target_char is not None:
-                            true_psn = target_char.true_persona()
-                            for cid in recipients:
-                                if cid == target_id:
-                                    continue
-                                ch = ensure_char(cid)
-                                cur_acq = ch.acquaintances.get(target_id)
-                                if cur_acq is None or not cur_acq.knows_true_identity:
-                                    ch.acquaintances[target_id] = Acquaintance(
-                                        persona_id=(
-                                            cur_acq.persona_id
-                                            if cur_acq is not None
-                                            else true_psn.id
-                                        ),
-                                        knows_true_identity=True,
-                                    )
+                    candidate_facts[scene_fact.id] = scene_fact
 
-            modified_before = [
-                before_characters[cid]
-                for cid, ch in updated_characters.items()
-                if ch != before_characters[cid]
-            ]
-            modified_chars = [
-                ch
-                for cid, ch in updated_characters.items()
-                if ch != before_characters[cid]
-            ]
-            snapshot = TurnSnapshot(
-                turn=turn,
-                event_type="DIVINE_INJECT",
-                previous_characters=modified_before,
-                previous_local_state=copy.deepcopy(scene.local_state),
-                previous_ticking_clocks=[
-                    clock.model_copy(deep=True)
-                    for clock in scene.ticking_clocks
-                ],
-                added_rumor_ids=[],
-                previous_facts=previous_facts,
-                previous_proposal_count=len(scene.pending_rule_proposals),
-                extra_event_count=0,
+        previous_facts: list[Fact] = []
+        updated_facts: list[Fact] = []
+        for fact in candidate_facts.values():
+            before_fact = fact.model_copy(deep=True)
+            next_fact = fact.model_copy(deep=True)
+            fact_changed = False
+            for cid in recipients:
+                if cid not in next_fact.known_by:
+                    next_fact.known_by.append(cid)
+                    fact_changed = True
+            if next_fact.secrecy == "secret" and (
+                recipients or fact.id in explicit_facts
+            ):
+                next_fact.secrecy = "restricted"
+                fact_changed = True
+            if fact_changed:
+                previous_facts.append(before_fact)
+                updated_facts.append(next_fact)
+                if next_fact.identity_target_character_id is not None:
+                    target_id = next_fact.identity_target_character_id
+                    target_char = self._load_character_safe(target_id)
+                    if target_char is not None:
+                        true_psn = target_char.true_persona()
+                        for cid in recipients:
+                            if cid == target_id:
+                                continue
+                            ch = ensure_char(cid)
+                            cur_acq = ch.acquaintances.get(target_id)
+                            if cur_acq is None or not cur_acq.knows_true_identity:
+                                ch.acquaintances[target_id] = Acquaintance(
+                                    persona_id=(
+                                        cur_acq.persona_id
+                                        if cur_acq is not None
+                                        else true_psn.id
+                                    ),
+                                    knows_true_identity=True,
+                                )
+
+        modified_before = [
+            before_characters[cid]
+            for cid, ch in updated_characters.items()
+            if ch != before_characters[cid]
+        ]
+        modified_chars = [
+            ch
+            for cid, ch in updated_characters.items()
+            if ch != before_characters[cid]
+        ]
+        snapshot = TurnSnapshot(
+            turn=turn,
+            event_type="DIVINE_INJECT",
+            previous_characters=modified_before,
+            previous_local_state=copy.deepcopy(scene.local_state),
+            previous_ticking_clocks=[
+                clock.model_copy(deep=True) for clock in scene.ticking_clocks
+            ],
+            added_rumor_ids=[],
+            previous_facts=previous_facts,
+            previous_proposal_count=len(scene.pending_rule_proposals),
+            extra_event_count=0,
+        )
+        scene.turn_snapshots = [*scene.turn_snapshots, snapshot][
+            -MAX_TURN_SNAPSHOTS:
+        ]
+        scene.events = [*scene.events, event]
+        divine_visible = (
+            list(event.visible_to)
+            if event.visible_to is not None
+            else list(scene.active_participants())
+        )
+        divine_tags: list[str] = [scene.scene_id, *divine_visible]
+        if scene.location_id is not None:
+            divine_tags.append(scene.location_id)
+        divine_event = WorldEvent(
+            id=self._memory.new_event_id("evt_div"),
+            day=world.clock.current_day,
+            kind="divine",
+            summary=event.referee_result or event_text.strip(),
+            location_id=scene.location_id,
+            participant_ids=divine_visible,
+            entity_tags=divine_tags,
+            importance=4,
+            visible_to=event.visible_to,
+            fact_ids=list(explicit_facts),
+            source_scene_id=scene.scene_id,
+        )
+        event_chunks = self._memory.prepare_append_events([divine_event])
+        # 天道揭示、事实更新、轮前快照与场景事件必须一起生效。
+        self._state.commit(
+            StateWrites(
+                characters=modified_chars,
+                facts=updated_facts,
+                event_chunks=event_chunks,
+                scene=scene,
             )
-            scene.turn_snapshots = [*scene.turn_snapshots, snapshot][
-                -MAX_TURN_SNAPSHOTS:
-            ]
-            scene.events = [*scene.events, event]
-            divine_visible = (
-                list(event.visible_to)
-                if event.visible_to is not None
-                else list(scene.active_participants())
-            )
-            divine_tags: list[str] = [scene.scene_id, *divine_visible]
-            if scene.location_id is not None:
-                divine_tags.append(scene.location_id)
-            divine_event = WorldEvent(
-                id=self._memory.new_event_id("evt_div"),
+        )
+        if self._history is not None:
+            self._history.commit(
+                "inject",
+                summary=event_text.strip().splitlines()[0][:60],
+                scene_id=scene.scene_id,
                 day=world.clock.current_day,
-                kind="divine",
-                summary=event.referee_result or event_text.strip(),
-                location_id=scene.location_id,
-                participant_ids=divine_visible,
-                entity_tags=divine_tags,
-                importance=4,
-                visible_to=event.visible_to,
-                fact_ids=list(explicit_facts),
-                source_scene_id=scene.scene_id,
             )
-            event_chunks = self._memory.prepare_append_events([divine_event])
-            # 天道揭示、事实更新、轮前快照与场景事件必须一起生效。
-            self._state.commit(
-                StateWrites(
-                    characters=modified_chars,
-                    facts=updated_facts,
-                    event_chunks=event_chunks,
-                    scene=scene,
-                )
-            )
-            if self._history is not None:
-                self._history.commit(
-                    "inject",
-                    summary=event_text.strip().splitlines()[0][:60],
-                    scene_id=scene.scene_id,
-                    day=world.clock.current_day,
-                )
-            return event
+        return event
 
     # ------------------------------------------------------------------ 撤回
     async def undo_turn(self, scene_id: str) -> UndoTurnPayload:
         """撤销最后一轮（支持 CHARACTER_TURN 与 DIVINE_INJECT），精确还原状态。"""
-        async with self._locks.write_lock():
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
             scene = load_scene_or_404(self._state, scene_id)
             ensure_scene_active(scene)
             snapshot, pop_count = self._resolve_latest_snapshot(scene)
@@ -673,7 +786,9 @@ class StageService:
             extra_events = removed_events[1:]
 
             updated_scene, updated_world, restored_map, restored_facts = (
-                self._restore_from_snapshot(scene, world, snapshot, pop_count)
+                self._restore_from_snapshot(
+                    scene, world, snapshot, pop_count
+                )
             )
 
             if self._history is not None:
@@ -721,7 +836,7 @@ class StageService:
         """推进一轮，依次产出 actor_picked -> char_delta* -> char_acted
         -> referee_delta* -> turn_done。
         """
-        async with self._locks.write_lock():
+        async with self._locks.scene_lock(scene_id):
             scene = self._load_scene_fast(scene_id)
             ensure_scene_active(scene)
             world = self._load_world_fast()
@@ -752,7 +867,7 @@ class StageService:
         fate_dice_seed: int | None = None,
     ) -> AsyncIterator[StageEvent]:
         """重骰最后一轮角色演出（ADR-V16-07：内存还原推演，全通过再原子覆写）。"""
-        async with self._locks.write_lock():
+        async with self._locks.scene_lock(scene_id):
             scene = load_scene_or_404(self._state, scene_id)
             ensure_scene_active(scene)
             snapshot, pop_count = self._resolve_latest_snapshot(scene)
@@ -791,6 +906,8 @@ class StageService:
                 allow_immutable_core_change=True,
                 use_fate_dice=resolved_use_dice,
                 fate_dice_seed=fate_dice_seed,
+                is_regenerate=True,
+                removed_rumor_ids=tuple(snapshot.added_rumor_ids),
             ):
                 yield stage_event
 
@@ -801,232 +918,242 @@ class StageService:
         proposal_id: str,
         decision: Literal["approve", "reject"],
     ) -> ResolveRuleProposalResponse:
-        async with self._locks.write_lock():
-            scene = load_scene_or_404(self._state, scene_id)
-            world = self._load_world_fast()
-            updated_scene = scene.model_copy(deep=True)
-            target_idx = next(
-                (
-                    idx
-                    for idx, item in enumerate(
-                        updated_scene.pending_rule_proposals
-                    )
-                    if item.id == proposal_id
-                ),
-                None,
+        async with self._locks.scene_lock(scene_id), self._locks.world_lock():
+            return await self._resolve_rule_proposal_locked(
+                scene_id, proposal_id, decision
             )
-            if target_idx is None:
-                raise ResourceNotFoundError(f"提案不存在：{proposal_id}")
-            proposal = updated_scene.pending_rule_proposals[target_idx]
-            if proposal.status != "pending":
-                raise InvalidOperationError("该提案已处理，无法重复操作")
 
-            if decision == "reject":
-                next_prop = proposal.model_copy(update={"status": "rejected"})
-                updated_scene.pending_rule_proposals[target_idx] = next_prop
-                self._state.commit(StateWrites(scene=updated_scene))
-                return ResolveRuleProposalResponse(
-                    proposal=next_prop,
-                    scene=updated_scene,
+    async def _resolve_rule_proposal_locked(
+        self,
+        scene_id: str,
+        proposal_id: str,
+        decision: Literal["approve", "reject"],
+    ) -> ResolveRuleProposalResponse:
+        scene = load_scene_or_404(self._state, scene_id)
+        world = self._load_world_fast()
+        updated_scene = scene.model_copy(deep=True)
+        target_idx = next(
+            (
+                idx
+                for idx, item in enumerate(
+                    updated_scene.pending_rule_proposals
                 )
+                if item.id == proposal_id
+            ),
+            None,
+        )
+        if target_idx is None:
+            raise ResourceNotFoundError(f"提案不存在：{proposal_id}")
+        proposal = updated_scene.pending_rule_proposals[target_idx]
+        if proposal.status != "pending":
+            raise InvalidOperationError("该提案已处理，无法重复操作")
 
-            modified_chars: list[Character] = []
-            modified_items: list[Item] = []
-            new_events: list[WorldEvent] = []
+        if decision == "reject":
+            next_prop = proposal.model_copy(update={"status": "rejected"})
+            updated_scene.pending_rule_proposals[target_idx] = next_prop
+            self._state.commit(StateWrites(scene=updated_scene))
+            return ResolveRuleProposalResponse(
+                proposal=next_prop,
+                scene=updated_scene,
+            )
 
-            if proposal.kind == "death":
-                if proposal.character_id is None:
-                    raise InvalidOperationError("死亡提案缺少 character_id")
-                char = load_character_or_404(
-                    self._state, proposal.character_id
-                ).model_copy(deep=True)
-                char.status.alive = False
-                char.status.hp = "已死亡"
-                modified_chars.append(char)
-                tags: list[str] = [char.id, *char.faction_ids]
-                if char.location_id is not None:
-                    tags.append(char.location_id)
-                new_events.append(
-                    WorldEvent(
-                        id=self._memory.new_event_id("evt_die"),
-                        day=world.clock.current_day,
-                        kind="death",
-                        summary=(
-                            f"{char.immutable_core.name}身死道消"
-                            + (
-                                f"（{proposal.reason}）"
-                                if proposal.reason
-                                else ""
-                            )
-                        ),
-                        location_id=char.location_id,
-                        participant_ids=[char.id],
-                        entity_tags=tags,
-                        importance=5,
-                        visible_to=None,
-                        source_scene_id=scene.scene_id,
-                    )
-                )
+        modified_chars: list[Character] = []
+        modified_items: list[Item] = []
+        new_events: list[WorldEvent] = []
 
-            elif proposal.kind == "item_transfer":
-                if proposal.item_id is None:
-                    raise InvalidOperationError("易主提案缺少 item_id")
-                try:
-                    item = (
-                        self._repo.get_item(proposal.item_id)
-                        if self._repo is not None
-                        else self._state.load_item(proposal.item_id)
-                    )
-                except FileNotFoundError as exc:
-                    raise ResourceNotFoundError(
-                        f"物品不存在：{proposal.item_id}"
-                    ) from exc
-                if item.holder_character_id != proposal.from_character_id:
-                    raise InvalidOperationError(
-                        f"物品「{item.name}」当前持有状态已变化，提案已失效"
-                    )
-                updated_item = item.model_copy(
-                    update={
-                        "holder_character_id": proposal.to_character_id,
-                        "location_id": proposal.to_location_id,
-                    }
-                )
-                touched_chars: dict[str, Character] = {}
-                participants: list[str] = []
-                if proposal.from_character_id is not None:
-                    old_char = load_character_or_404(
-                        self._state, proposal.from_character_id
-                    ).model_copy(deep=True)
-                    old_char.item_ids = [
-                        iid
-                        for iid in old_char.item_ids
-                        if iid != updated_item.id
-                    ]
-                    touched_chars[old_char.id] = old_char
-                    participants.append(old_char.id)
-                if proposal.to_character_id is not None:
-                    new_char = touched_chars.get(
-                        proposal.to_character_id
-                    ) or load_character_or_404(
-                        self._state, proposal.to_character_id
-                    ).model_copy(deep=True)
-                    if updated_item.id not in new_char.item_ids:
-                        new_char.item_ids.append(updated_item.id)
-                    touched_chars[new_char.id] = new_char
-                    if new_char.id not in participants:
-                        participants.append(new_char.id)
-
-                note = proposal.summary
-                evt = WorldEvent(
-                    id=self._memory.new_event_id("evt_itm"),
+        if proposal.kind == "death":
+            if proposal.character_id is None:
+                raise InvalidOperationError("死亡提案缺少 character_id")
+            char = load_character_or_404(
+                self._state, proposal.character_id
+            ).model_copy(deep=True)
+            char.status.alive = False
+            char.status.hp = "已死亡"
+            modified_chars.append(char)
+            tags: list[str] = [char.id, *char.faction_ids]
+            if char.location_id is not None:
+                tags.append(char.location_id)
+            new_events.append(
+                WorldEvent(
+                    id=self._memory.new_event_id("evt_die"),
                     day=world.clock.current_day,
-                    kind="item_transfer",
-                    summary=note,
-                    location_id=updated_item.location_id or scene.location_id,
-                    participant_ids=participants,
-                    entity_tags=[updated_item.id, *participants],
-                    importance=4,
-                    visible_to=None,
-                    source_scene_id=scene.scene_id,
-                )
-                new_events.append(evt)
-                updated_item = updated_item.model_copy(
-                    update={
-                        "provenance_event_ids": [
-                            *updated_item.provenance_event_ids,
-                            evt.id,
-                        ]
-                    }
-                )
-                for char in touched_chars.values():
-                    char.memories.append(
-                        MemoryRef(
-                            event_id=evt.id,
-                            note=note,
-                            importance=4,
-                            pinned=False,
+                    kind="death",
+                    summary=(
+                        f"{char.immutable_core.name}身死道消"
+                        + (
+                            f"（{proposal.reason}）"
+                            if proposal.reason
+                            else ""
                         )
-                    )
-                modified_chars.extend(touched_chars.values())
-                modified_items.append(updated_item)
-
-            elif proposal.kind == "breakthrough":
-                if (
-                    proposal.character_id is None
-                    or proposal.target_realm_id is None
-                ):
-                    raise InvalidOperationError("破境提案缺少角色或目标境界")
-                ps = (
-                    self._repo.get_power_system()
-                    if self._repo is not None
-                    else self._state.load_power_system()
-                )
-                if (
-                    ps is None
-                    or ps.realm_by_id(proposal.target_realm_id) is None
-                ):
-                    raise InvalidOperationError("目标境界不存在，提案已失效")
-                char = load_character_or_404(
-                    self._state, proposal.character_id
-                ).model_copy(deep=True)
-                label = ps.format_realm_label(
-                    proposal.target_realm_id, proposal.target_stage_index
-                )
-                char.progression = char.progression.model_copy(
-                    update={
-                        "realm_id": proposal.target_realm_id,
-                        "stage_index": proposal.target_stage_index,
-                        "tier": label,
-                        "exp_progress": 0,
-                        "bottleneck": char.progression.bottleneck.model_copy(
-                            update={"locked": False}
-                        ),
-                    }
-                )
-                tags_brk: list[str] = [char.id, *char.faction_ids]
-                if char.location_id is not None:
-                    tags_brk.append(char.location_id)
-                evt = WorldEvent(
-                    id=self._memory.new_event_id("evt_brk"),
-                    day=world.clock.current_day,
-                    kind="breakthrough",
-                    summary=f"{char.immutable_core.name}跨阶突破至「{label}」",
+                    ),
                     location_id=char.location_id,
                     participant_ids=[char.id],
-                    entity_tags=tags_brk,
+                    entity_tags=tags,
                     importance=5,
                     visible_to=None,
                     source_scene_id=scene.scene_id,
                 )
-                new_events.append(evt)
-                pinned_cnt = sum(1 for m in char.memories if m.pinned)
+            )
+
+        elif proposal.kind == "item_transfer":
+            if proposal.item_id is None:
+                raise InvalidOperationError("易主提案缺少 item_id")
+            try:
+                item = (
+                    self._repo.get_item(proposal.item_id)
+                    if self._repo is not None
+                    else self._state.load_item(proposal.item_id)
+                )
+            except FileNotFoundError as exc:
+                raise ResourceNotFoundError(
+                    f"物品不存在：{proposal.item_id}"
+                ) from exc
+            if item.holder_character_id != proposal.from_character_id:
+                raise InvalidOperationError(
+                    f"物品「{item.name}」当前持有状态已变化，提案已失效"
+                )
+            updated_item = item.model_copy(
+                update={
+                    "holder_character_id": proposal.to_character_id,
+                    "location_id": proposal.to_location_id,
+                }
+            )
+            touched_chars: dict[str, Character] = {}
+            participants: list[str] = []
+            if proposal.from_character_id is not None:
+                old_char = load_character_or_404(
+                    self._state, proposal.from_character_id
+                ).model_copy(deep=True)
+                old_char.item_ids = [
+                    iid
+                    for iid in old_char.item_ids
+                    if iid != updated_item.id
+                ]
+                touched_chars[old_char.id] = old_char
+                participants.append(old_char.id)
+            if proposal.to_character_id is not None:
+                new_char = touched_chars.get(
+                    proposal.to_character_id
+                ) or load_character_or_404(
+                    self._state, proposal.to_character_id
+                ).model_copy(deep=True)
+                if updated_item.id not in new_char.item_ids:
+                    new_char.item_ids.append(updated_item.id)
+                touched_chars[new_char.id] = new_char
+                if new_char.id not in participants:
+                    participants.append(new_char.id)
+
+            note = proposal.summary
+            evt = WorldEvent(
+                id=self._memory.new_event_id("evt_itm"),
+                day=world.clock.current_day,
+                kind="item_transfer",
+                summary=note,
+                location_id=updated_item.location_id or scene.location_id,
+                participant_ids=participants,
+                entity_tags=[updated_item.id, *participants],
+                importance=4,
+                visible_to=None,
+                source_scene_id=scene.scene_id,
+            )
+            new_events.append(evt)
+            updated_item = updated_item.model_copy(
+                update={
+                    "provenance_event_ids": [
+                        *updated_item.provenance_event_ids,
+                        evt.id,
+                    ]
+                }
+            )
+            for char in touched_chars.values():
                 char.memories.append(
                     MemoryRef(
                         event_id=evt.id,
-                        note=evt.summary,
-                        importance=5,
-                        pinned=(pinned_cnt < MAX_PINNED_MEMORIES),
+                        note=note,
+                        importance=4,
+                        pinned=False,
                     )
                 )
-                modified_chars.append(char)
+            modified_chars.extend(touched_chars.values())
+            modified_items.append(updated_item)
 
-            next_prop = proposal.model_copy(update={"status": "approved"})
-            updated_scene.pending_rule_proposals[target_idx] = next_prop
-            event_chunks = self._memory.prepare_append_events(new_events)
-            self._state.commit(
-                StateWrites(
-                    scene=updated_scene,
-                    characters=modified_chars,
-                    items=modified_items,
-                    event_chunks=event_chunks,
+        elif proposal.kind == "breakthrough":
+            if (
+                proposal.character_id is None
+                or proposal.target_realm_id is None
+            ):
+                raise InvalidOperationError("破境提案缺少角色或目标境界")
+            ps = (
+                self._repo.get_power_system()
+                if self._repo is not None
+                else self._state.load_power_system()
+            )
+            if (
+                ps is None
+                or ps.realm_by_id(proposal.target_realm_id) is None
+            ):
+                raise InvalidOperationError("目标境界不存在，提案已失效")
+            char = load_character_or_404(
+                self._state, proposal.character_id
+            ).model_copy(deep=True)
+            label = ps.format_realm_label(
+                proposal.target_realm_id, proposal.target_stage_index
+            )
+            char.progression = char.progression.model_copy(
+                update={
+                    "realm_id": proposal.target_realm_id,
+                    "stage_index": proposal.target_stage_index,
+                    "tier": label,
+                    "exp_progress": 0,
+                    "bottleneck": char.progression.bottleneck.model_copy(
+                        update={"locked": False}
+                    ),
+                }
+            )
+            tags_brk: list[str] = [char.id, *char.faction_ids]
+            if char.location_id is not None:
+                tags_brk.append(char.location_id)
+            evt = WorldEvent(
+                id=self._memory.new_event_id("evt_brk"),
+                day=world.clock.current_day,
+                kind="breakthrough",
+                summary=f"{char.immutable_core.name}跨阶突破至「{label}」",
+                location_id=char.location_id,
+                participant_ids=[char.id],
+                entity_tags=tags_brk,
+                importance=5,
+                visible_to=None,
+                source_scene_id=scene.scene_id,
+            )
+            new_events.append(evt)
+            pinned_cnt = sum(1 for m in char.memories if m.pinned)
+            char.memories.append(
+                MemoryRef(
+                    event_id=evt.id,
+                    note=evt.summary,
+                    importance=5,
+                    pinned=(pinned_cnt < MAX_PINNED_MEMORIES),
                 )
             )
-            return ResolveRuleProposalResponse(
-                proposal=next_prop,
+            modified_chars.append(char)
+
+        next_prop = proposal.model_copy(update={"status": "approved"})
+        updated_scene.pending_rule_proposals[target_idx] = next_prop
+        event_chunks = self._memory.prepare_append_events(new_events)
+        self._state.commit(
+            StateWrites(
                 scene=updated_scene,
                 characters=modified_chars,
                 items=modified_items,
+                event_chunks=event_chunks,
             )
+        )
+        return ResolveRuleProposalResponse(
+            proposal=next_prop,
+            scene=updated_scene,
+            characters=modified_chars,
+            items=modified_items,
+        )
 
     # ------------------------------------------------------------------ 内部核心
     async def _execute_turn_locked(
@@ -1042,6 +1169,8 @@ class StageService:
         allow_immutable_core_change: bool,
         use_fate_dice: bool = False,
         fate_dice_seed: int | None = None,
+        is_regenerate: bool = False,
+        removed_rumor_ids: Sequence[str] = (),
     ) -> AsyncIterator[StageEvent]:
         cleaned_note = director_note.strip() if director_note else None
         if cleaned_note:
@@ -1211,6 +1340,7 @@ class StageService:
             max_rule_retries = 2
             rule_warnings: list[str] = []
             validation = RulesValidationResult(sanitized_diff=referee.state_diff)
+            raw_diff_for_commit = referee.state_diff
             for attempt in range(max_rule_retries + 1):
                 referee = self._normalize_repeat_opportunity(scene, referee)
                 validate_triggered_opportunity(
@@ -1223,8 +1353,9 @@ class StageService:
                     referee,
                     actor=actor,
                 )
+                raw_diff_for_commit = referee.state_diff
                 validation = self._rules.validate_state_diff(
-                    referee.state_diff,
+                    raw_diff_for_commit,
                     scene,
                     characters,
                     turn=turn,
@@ -1255,208 +1386,281 @@ class StageService:
                         update={"state_diff": validation.sanitized_diff}
                     )
 
-            (
-                updated_world,
-                updated_characters,
-                updated_scene,
-            ) = apply_referee_state_diff(
-                world,
-                characters,
-                scene,
-                validation.sanitized_diff,
-            )
-            for cid, target_loc in validation.direct_location_moves:
-                if cid in updated_characters:
-                    updated_characters[cid].location_id = target_loc.id
-                    updated_characters[cid].location = target_loc.name
-
-            stage_events_to_log: list[WorldEvent] = []
-            for cid, next_idx, next_tier in validation.direct_stage_changes:
-                if cid in updated_characters:
-                    ch = updated_characters[cid]
-                    ch.progression = ch.progression.model_copy(
-                        update={
-                            "stage_index": next_idx,
-                            "tier": next_tier,
-                        }
+            # 提交阶段短暂获取 world_lock（严格遵守 scene_lock -> world_lock），
+            # 吸收在途期间并发场景提交的最新状态并重新校验跨场景冲突。
+            async with self._locks.world_lock():
+                latest_world = self._load_world_fast()
+                effective_world = latest_world.model_copy(deep=True)
+                rumor_removed = False
+                if removed_rumor_ids:
+                    remove_set = set(removed_rumor_ids)
+                    filtered_rumors = [
+                        r
+                        for r in effective_world.macro_state.public_rumors
+                        if r.id not in remove_set
+                    ]
+                    rumor_removed = len(filtered_rumors) != len(
+                        effective_world.macro_state.public_rumors
                     )
-                    stage_events_to_log.append(
-                        WorldEvent(
-                            id=self._memory.new_event_id("evt_brk"),
-                            day=world.clock.current_day,
-                            kind="breakthrough",
-                            summary=(
-                                f"{ch.immutable_core.name}在场景中晋升至「{next_tier}」"
-                            ),
-                            location_id=ch.location_id or scene.location_id,
-                            participant_ids=[ch.id],
-                            entity_tags=[ch.id, scene.scene_id],
-                            importance=4,
-                            visible_to=None,
-                            source_scene_id=scene.scene_id,
-                        )
-                    )
+                    effective_world.macro_state.public_rumors = filtered_rumors
 
-            before_rumor_ids = {
-                rumor.id for rumor in world.macro_state.public_rumors
-            }
-            added_rumor_ids = [
-                rumor.id
-                for rumor in updated_world.macro_state.public_rumors
-                if rumor.id not in before_rumor_ids
-            ]
+                if is_regenerate:
+                    # 保留轮前快照角色状态，但同步外部并发事务已更新的实体系引用。
+                    fresh_chars = self._load_participants(scene)
+                    commit_characters: dict[str, Character] = {}
+                    for cid, base_ch in characters.items():
+                        fresh_ch = fresh_chars.get(cid)
+                        if fresh_ch is not None:
+                            commit_characters[cid] = base_ch.model_copy(
+                                update={
+                                    "item_ids": list(fresh_ch.item_ids),
+                                    "faction_ids": list(fresh_ch.faction_ids),
+                                    "status": (
+                                        fresh_ch.status.model_copy(deep=True)
+                                        if not fresh_ch.status.alive
+                                        else base_ch.status.model_copy(deep=True)
+                                    ),
+                                }
+                            )
+                        else:
+                            commit_characters[cid] = base_ch.model_copy(
+                                deep=True
+                            )
+                else:
+                    commit_characters = self._load_participants(scene)
 
-            active_ids = updated_scene.active_participants()
-            is_hidden_actor = updated_scene.is_hidden_presence(actor.id)
-            if is_hidden_actor:
-                aware = updated_scene.hidden_aware_ids(actor.id)
-                event_visible_to: list[str] | None = [
-                    cid for cid in active_ids if cid == actor.id or cid in aware
-                ]
-            elif updated_scene.exited_participants:
-                event_visible_to = list(active_ids)
-            else:
-                event_visible_to = None
-            clock_visible_to: list[str] | None = (
-                list(active_ids) if updated_scene.exited_participants else None
-            )
-            event = SceneEvent(
-                turn=turn,
-                type="CHARACTER_TURN",
-                actor_id=actor.id,
-                actor_name=actor_display_name,
-                private_thought=action.thought,
-                action_intent=action.action_intent,
-                speech=action.speech,
-                referee_result=referee.referee_result,
-                visible_to=event_visible_to,
-                state_diff=validation.sanitized_diff,
-                triggered_opportunity_id=referee.triggered_opportunity_id,
-                fate_dice=fate_dice,
-                rule_warnings=rule_warnings,
-            )
-            if referee.triggered_opportunity_id is not None:
-                opportunity = updated_scene.opportunity(
-                    referee.triggered_opportunity_id
+                commit_validation = self._rules.validate_state_diff(
+                    raw_diff_for_commit,
+                    scene,
+                    commit_characters,
+                    turn=turn,
                 )
-                if opportunity is not None:
-                    # 本场广播的机缘名只进入当前在场角色的持久知识表，
-                    # 已退场角色未亲历该轮，不得自动获得授权。
-                    for character_id in active_ids:
-                        character = updated_characters[character_id]
-                        if opportunity.name not in character.revealed_phrases:
-                            character.revealed_phrases.append(opportunity.name)
+                if commit_validation.errors:
+                    for err in commit_validation.errors:
+                        msg = f"规则冲突已拦截：{err}"
+                        if msg not in rule_warnings:
+                            rule_warnings.append(msg)
+                validation = commit_validation
 
-            # V1.6 副本倒计时逐轮流逝与归零自动触发危机钩子。
-            referee_clock_ids = set(referee.state_diff.ticking_clocks.keys())
-            triggered_clocks: list[ExpiredClockNotice] = []
-            extra_events: list[SceneEvent] = []
-            next_extra_turn = turn + 1
-            for clock in updated_scene.ticking_clocks:
-                if (
-                    clock.id not in referee_clock_ids
-                    and clock.remaining_hours > 0
-                    and clock.hours_per_turn > 0
-                ):
-                    clock.remaining_hours = max(
-                        0, clock.remaining_hours - clock.hours_per_turn
-                    )
-                if clock.remaining_hours == 0 and not clock.expired_triggered:
-                    clock.expired_triggered = True
-                    triggered_clocks.append(
-                        ExpiredClockNotice(
-                            clock_id=clock.id,
-                            name=clock.name,
-                            expiry_hook=clock.expiry_hook,
+                (
+                    updated_world,
+                    updated_characters,
+                    updated_scene,
+                ) = apply_referee_state_diff(
+                    effective_world,
+                    commit_characters,
+                    scene,
+                    validation.sanitized_diff,
+                )
+                for cid, target_loc in validation.direct_location_moves:
+                    if cid in updated_characters:
+                        updated_characters[cid].location_id = target_loc.id
+                        updated_characters[cid].location = target_loc.name
+
+                stage_events_to_log: list[WorldEvent] = []
+                for cid, next_idx, next_tier in validation.direct_stage_changes:
+                    if cid in updated_characters:
+                        ch = updated_characters[cid]
+                        ch.progression = ch.progression.model_copy(
+                            update={
+                                "stage_index": next_idx,
+                                "tier": next_tier,
+                            }
                         )
-                    )
-                    if clock.expiry_hook:
-                        extra_events.append(
-                            SceneEvent(
-                                turn=next_extra_turn,
-                                type="DIVINE_INJECT",
-                                referee_result=(
-                                    f"【倒计时归零 · {clock.name}】"
-                                    f"{clock.expiry_hook}"
+                        stage_events_to_log.append(
+                            WorldEvent(
+                                id=self._memory.new_event_id("evt_brk"),
+                                day=effective_world.clock.current_day,
+                                kind="breakthrough",
+                                summary=(
+                                    f"{ch.immutable_core.name}在场景中晋升至「{next_tier}」"
                                 ),
-                                visible_to=clock_visible_to,
+                                location_id=ch.location_id or scene.location_id,
+                                participant_ids=[ch.id],
+                                entity_tags=[ch.id, scene.scene_id],
+                                importance=4,
+                                visible_to=None,
+                                source_scene_id=scene.scene_id,
                             )
                         )
-                        next_extra_turn += 1
 
-            modified_before = [
-                characters[character_id].model_copy(deep=True)
-                for character_id in scene.participants
-                if updated_characters[character_id] != characters[character_id]
-            ]
-            snapshot = TurnSnapshot(
-                turn=turn,
-                event_type="CHARACTER_TURN",
-                previous_characters=modified_before,
-                previous_local_state=copy.deepcopy(scene.local_state),
-                previous_ticking_clocks=[
-                    clock.model_copy(deep=True)
-                    for clock in scene.ticking_clocks
-                ],
-                added_rumor_ids=added_rumor_ids,
-                previous_proposal_count=len(scene.pending_rule_proposals),
-                extra_event_count=len(extra_events),
-            )
-            updated_scene.turn_snapshots = [
-                *updated_scene.turn_snapshots,
-                snapshot,
-            ][-MAX_TURN_SNAPSHOTS:]
-            updated_scene.events = [
-                *updated_scene.events,
-                event,
-                *extra_events,
-            ]
-            if validation.proposals:
-                updated_scene.pending_rule_proposals = [
-                    *updated_scene.pending_rule_proposals,
-                    *validation.proposals,
+                before_rumor_ids = {
+                    rumor.id
+                    for rumor in effective_world.macro_state.public_rumors
+                }
+                added_rumor_ids = [
+                    rumor.id
+                    for rumor in updated_world.macro_state.public_rumors
+                    if rumor.id not in before_rumor_ids
                 ]
+                world_changed = rumor_removed or bool(added_rumor_ids)
 
-            if git_commit_op is not None and self._history is not None:
-                self._history.ensure_repo()
-
-            turn_event_chunks = self._memory.prepare_append_events(
-                stage_events_to_log
-            )
-            # 角色、世界与场景作为单个事务落盘；崩溃会回滚到本轮之前。
-            self._state.commit(
-                StateWrites(
-                    world=updated_world,
-                    characters=list(updated_characters.values()),
-                    scene=updated_scene,
-                    event_chunks=turn_event_chunks,
-                    allow_immutable_core_change=allow_immutable_core_change,
-                )
-            )
-            if git_commit_op is not None and self._history is not None:
-                self._history.commit(
-                    git_commit_op,
-                    summary=f"turn {turn}",
-                    scene_id=updated_scene.scene_id,
-                    day=updated_world.clock.current_day,
-                )
-
-            payload = NextTurnPayload(
-                event=event,
-                scene=updated_scene,
-                characters=[
-                    updated_characters[character_id]
-                    for character_id in updated_scene.participants
-                ],
-                triggered_clocks=triggered_clocks,
-                rule_warnings=rule_warnings,
-                rule_proposals=validation.proposals,
-                usage=(
-                    self._usage.summary_for(handle)
-                    if self._usage is not None and handle is not None
+                active_ids = updated_scene.active_participants()
+                is_hidden_actor = updated_scene.is_hidden_presence(actor.id)
+                if is_hidden_actor:
+                    aware = updated_scene.hidden_aware_ids(actor.id)
+                    event_visible_to: list[str] | None = [
+                        cid
+                        for cid in active_ids
+                        if cid == actor.id or cid in aware
+                    ]
+                elif updated_scene.exited_participants:
+                    event_visible_to = list(active_ids)
+                else:
+                    event_visible_to = None
+                clock_visible_to: list[str] | None = (
+                    list(active_ids)
+                    if updated_scene.exited_participants
                     else None
-                ),
-            )
+                )
+                event = SceneEvent(
+                    turn=turn,
+                    type="CHARACTER_TURN",
+                    actor_id=actor.id,
+                    actor_name=actor_display_name,
+                    private_thought=action.thought,
+                    action_intent=action.action_intent,
+                    speech=action.speech,
+                    referee_result=referee.referee_result,
+                    visible_to=event_visible_to,
+                    state_diff=validation.sanitized_diff,
+                    triggered_opportunity_id=referee.triggered_opportunity_id,
+                    fate_dice=fate_dice,
+                    rule_warnings=rule_warnings,
+                )
+                if referee.triggered_opportunity_id is not None:
+                    opportunity = updated_scene.opportunity(
+                        referee.triggered_opportunity_id
+                    )
+                    if opportunity is not None:
+                        # 本场广播的机缘名只进入当前在场角色的持久知识表，
+                        # 已退场角色未亲历该轮，不得自动获得授权。
+                        for character_id in active_ids:
+                            character = updated_characters[character_id]
+                            if (
+                                opportunity.name
+                                not in character.revealed_phrases
+                            ):
+                                character.revealed_phrases.append(
+                                    opportunity.name
+                                )
+
+                # V1.6 副本倒计时逐轮流逝与归零自动触发危机钩子。
+                referee_clock_ids = set(
+                    validation.sanitized_diff.ticking_clocks.keys()
+                )
+                triggered_clocks: list[ExpiredClockNotice] = []
+                extra_events: list[SceneEvent] = []
+                next_extra_turn = turn + 1
+                for clock in updated_scene.ticking_clocks:
+                    if (
+                        clock.id not in referee_clock_ids
+                        and clock.remaining_hours > 0
+                        and clock.hours_per_turn > 0
+                    ):
+                        clock.remaining_hours = max(
+                            0, clock.remaining_hours - clock.hours_per_turn
+                        )
+                    if (
+                        clock.remaining_hours == 0
+                        and not clock.expired_triggered
+                    ):
+                        clock.expired_triggered = True
+                        triggered_clocks.append(
+                            ExpiredClockNotice(
+                                clock_id=clock.id,
+                                name=clock.name,
+                                expiry_hook=clock.expiry_hook,
+                            )
+                        )
+                        if clock.expiry_hook:
+                            extra_events.append(
+                                SceneEvent(
+                                    turn=next_extra_turn,
+                                    type="DIVINE_INJECT",
+                                    referee_result=(
+                                        f"【倒计时归零 · {clock.name}】"
+                                        f"{clock.expiry_hook}"
+                                    ),
+                                    visible_to=clock_visible_to,
+                                )
+                            )
+                            next_extra_turn += 1
+
+                modified_before = [
+                    commit_characters[character_id].model_copy(deep=True)
+                    for character_id in scene.participants
+                    if updated_characters[character_id]
+                    != commit_characters[character_id]
+                ]
+                snapshot = TurnSnapshot(
+                    turn=turn,
+                    event_type="CHARACTER_TURN",
+                    previous_characters=modified_before,
+                    previous_local_state=copy.deepcopy(scene.local_state),
+                    previous_ticking_clocks=[
+                        clock.model_copy(deep=True)
+                        for clock in scene.ticking_clocks
+                    ],
+                    added_rumor_ids=added_rumor_ids,
+                    previous_proposal_count=len(scene.pending_rule_proposals),
+                    extra_event_count=len(extra_events),
+                )
+                updated_scene.turn_snapshots = [
+                    *updated_scene.turn_snapshots,
+                    snapshot,
+                ][-MAX_TURN_SNAPSHOTS:]
+                updated_scene.events = [
+                    *updated_scene.events,
+                    event,
+                    *extra_events,
+                ]
+                if validation.proposals:
+                    updated_scene.pending_rule_proposals = [
+                        *updated_scene.pending_rule_proposals,
+                        *validation.proposals,
+                    ]
+
+                if git_commit_op is not None and self._history is not None:
+                    self._history.ensure_repo()
+
+                turn_event_chunks = self._memory.prepare_append_events(
+                    stage_events_to_log
+                )
+                # 角色、世界与场景作为单个事务落盘；崩溃会回滚到本轮之前。
+                self._state.commit(
+                    StateWrites(
+                        world=updated_world if world_changed else None,
+                        characters=list(updated_characters.values()),
+                        scene=updated_scene,
+                        event_chunks=turn_event_chunks,
+                        allow_immutable_core_change=allow_immutable_core_change,
+                    )
+                )
+                if git_commit_op is not None and self._history is not None:
+                    self._history.commit(
+                        git_commit_op,
+                        summary=f"turn {turn}",
+                        scene_id=updated_scene.scene_id,
+                        day=updated_world.clock.current_day,
+                    )
+
+                payload = NextTurnPayload(
+                    event=event,
+                    scene=updated_scene,
+                    characters=[
+                        updated_characters[character_id]
+                        for character_id in updated_scene.participants
+                    ],
+                    triggered_clocks=triggered_clocks,
+                    rule_warnings=rule_warnings,
+                    rule_proposals=validation.proposals,
+                    usage=(
+                        self._usage.summary_for(handle)
+                        if self._usage is not None and handle is not None
+                        else None
+                    ),
+                )
         finally:
             if self._usage is not None and handle is not None:
                 await self._usage.finish_operation(handle)

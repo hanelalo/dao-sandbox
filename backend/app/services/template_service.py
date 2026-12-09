@@ -406,11 +406,12 @@ class TemplateService:
         active = [
             scene
             for scene in self._state.list_scenes()
-            if scene.status == "ACTIVE"
+            if scene.status in {"ACTIVE", "SUSPENDED"}
         ]
         if active:
             raise OperationConflictError(
-                f"存在进行中的场景 {active[0].scene_id}，请先喊卡结算"
+                f"存在未结算的场景 {active[0].scene_id}（{active[0].status}），"
+                "请先喊卡结算"
             )
         files = self._read_template_files(template_id)
         manifest = self._validate_template_files(

@@ -21,7 +21,7 @@ import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import { selectAnySceneBusy, useSandboxStore } from '@/store/sandbox-store'
 import type {
   PromptDetail,
   PromptInfo,
@@ -31,11 +31,9 @@ import type {
 export function PromptEditorDialog() {
   const open = useSandboxStore((state) => state.promptEditorOpen)
   const setOpen = useSandboxStore((state) => state.setPromptEditorOpen)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy = isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
 
   const [prompts, setPrompts] = useState<PromptInfo[]>([])
   const [selected, setSelected] = useState<string | null>(null)

@@ -28,7 +28,7 @@ from app.schemas.scene import Scene
 from app.schemas.world import World
 from app.services.errors import InvalidOperationError
 from app.services.guards import (
-    ensure_scene_active,
+    ensure_scene_open,
     load_character_or_404,
     load_scene_or_404,
     validate_evolution_targets,
@@ -88,11 +88,9 @@ class SettleService:
         scene_id: str,
         trigger_evolution_ids: Sequence[str] = (),
     ) -> SettlePayload:
-        async with self._locks.write_lock():
+        async with self._locks.scene_lock(scene_id):
             scene = load_scene_or_404(self._state, scene_id)
-            ensure_scene_active(scene)
-            if self._history is not None:
-                self._history.ensure_repo()
+            ensure_scene_open(scene)
             handle: OperationHandle | None = None
             if self._usage is not None:
                 handle = self._usage.start_operation(
@@ -100,10 +98,16 @@ class SettleService:
                     scene_id=scene_id,
                 )
             try:
-                world = self._state.load_world()
+                world = (
+                    self._repo.get_world()
+                    if self._repo is not None
+                    else self._state.load_world()
+                )
                 characters = {
-                    character_id: load_character_or_404(
-                        self._state, character_id
+                    character_id: (
+                        self._repo.get_character(character_id)
+                        if self._repo is not None
+                        else load_character_or_404(self._state, character_id)
                     )
                     for character_id in scene.participants
                 }
@@ -173,19 +177,21 @@ class SettleService:
                 ) = await self._aftermath(world, scene, characters)
                 self._validate_aftermath(world, scene, aftermath)
 
-                updated_characters = {
+                # 先在 scene_lock 内完成事件构造与可能调用 FAST_MODEL 的阶段摘要，
+                # 绝不在持有 world_lock 期间执行任何 LLM 调用。
+                pre_characters = {
                     character_id: character.model_copy(deep=True)
                     for character_id, character in characters.items()
                 }
                 scene_summary_event, beat_events = self._build_scene_events(
                     world,
                     scene,
-                    updated_characters,
+                    pre_characters,
                     aftermath,
                     scene_beats,
                 )
                 self._apply_reflections(
-                    updated_characters,
+                    pre_characters,
                     alive_ids,
                     reflections,
                     summary_event_id=scene_summary_event.id,
@@ -194,7 +200,7 @@ class SettleService:
                     *[
                         self._memory.maybe_summarize_character(
                             world,
-                            updated_characters[character_id],
+                            pre_characters[character_id],
                             scene=scene,
                         )
                         for character_id in alive_ids
@@ -206,44 +212,76 @@ class SettleService:
                 summary_events = [
                     pair[1] for pair in summary_results if pair is not None
                 ]
-                event_chunks = self._memory.prepare_append_events(
-                    [scene_summary_event, *beat_events, *summary_events]
-                )
-                queued_proposals = self._build_unified_proposals(
-                    world=world,
-                    scene=scene,
-                    characters=updated_characters,
-                    scene_summary_event_id=scene_summary_event.id,
-                    evolution_proposals=evolution_proposals,
-                    progression_proposals=progression_proposals,
-                    fact_reveal_proposals=fact_reveal_proposals,
-                )
 
-                # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
-                # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
-                # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
-                scene.status = "SETTLED"
-                scene.override_rules = None
-                scene.turn_snapshots = []
-                scene.aftermath = aftermath
-                # 角色复盘、事件库、提案与场景状态必须一起生效，避免半提交。
-                self._state.commit(
-                    StateWrites(
-                        characters=list(updated_characters.values()),
+                # 提交期短暂获取 world_lock（严格遵守 scene_lock -> world_lock），
+                # 吸收在途期间并发场景提交的最新角色/世界时钟与事件分块状态。
+                async with self._locks.world_lock():
+                    if self._history is not None:
+                        self._history.ensure_repo()
+                    latest_world = (
+                        self._repo.get_world()
+                        if self._repo is not None
+                        else self._state.load_world()
+                    )
+                    updated_characters: dict[str, Character] = {}
+                    for character_id in scene.participants:
+                        fresh_char = load_character_or_404(
+                            self._state, character_id
+                        )
+                        pre_char = pre_characters[character_id]
+                        updated_characters[character_id] = pre_char.model_copy(
+                            update={
+                                "item_ids": list(fresh_char.item_ids),
+                                "faction_ids": list(fresh_char.faction_ids),
+                                "status": (
+                                    fresh_char.status.model_copy(deep=True)
+                                    if not fresh_char.status.alive
+                                    else pre_char.status.model_copy(deep=True)
+                                ),
+                            }
+                        )
+                    event_chunks = self._memory.prepare_append_events(
+                        [scene_summary_event, *beat_events, *summary_events]
+                    )
+                    queued_proposals = self._build_unified_proposals(
+                        world=latest_world,
                         scene=scene,
-                        event_chunks=event_chunks,
-                        summaries=new_summaries,
-                        proposals=queued_proposals,
+                        characters=updated_characters,
+                        scene_summary_event_id=scene_summary_event.id,
+                        evolution_proposals=evolution_proposals,
+                        progression_proposals=progression_proposals,
+                        fact_reveal_proposals=fact_reveal_proposals,
                     )
-                )
-                self._memory.invalidate_scene_cache(scene_id)
-                if self._history is not None:
-                    self._history.commit(
-                        "settle",
-                        summary=f"{scene.location} · {scene.initial_conflict[:24]}",
-                        scene_id=scene.scene_id,
-                        day=world.clock.current_day,
+
+                    # 同步落盘阶段：所有输出已校验通过后才写入磁盘。
+                    # 余波传闻不在此处写入 world：按 PRD/前端流程，用户确认后
+                    # 通过 PATCH /api/world 写入，避免用户取消审批时无法撤销。
+                    scene.status = "SETTLED"
+                    scene.end_day = max(
+                        latest_world.clock.current_day,
+                        scene.start_day or 1,
                     )
+                    scene.override_rules = None
+                    scene.turn_snapshots = []
+                    scene.aftermath = aftermath
+                    # 角色复盘、事件库、提案与场景状态必须一起生效，避免半提交。
+                    self._state.commit(
+                        StateWrites(
+                            characters=list(updated_characters.values()),
+                            scene=scene,
+                            event_chunks=event_chunks,
+                            summaries=new_summaries,
+                            proposals=queued_proposals,
+                        )
+                    )
+                    self._memory.invalidate_scene_cache(scene_id)
+                    if self._history is not None:
+                        self._history.commit(
+                            "settle",
+                            summary=f"{scene.location} · {scene.initial_conflict[:24]}",
+                            scene_id=scene.scene_id,
+                            day=latest_world.clock.current_day,
+                        )
 
                 return SettlePayload(
                     scene=scene,

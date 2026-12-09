@@ -42,8 +42,17 @@ def load_character_or_404(state: StateManager, character_id: str) -> Character:
 
 
 def ensure_scene_active(scene: Scene) -> None:
+    if scene.status == "SUSPENDED":
+        raise OperationConflictError(
+            f"场景 {scene.scene_id} 已挂起，请先恢复后再继续推演"
+        )
     if scene.status != "ACTIVE":
         raise OperationConflictError(f"场景 {scene.scene_id} 已结算，无法继续推演")
+
+
+def ensure_scene_open(scene: Scene) -> None:
+    if scene.status not in {"ACTIVE", "SUSPENDED"}:
+        raise OperationConflictError(f"场景 {scene.scene_id} 已结算，无法执行此操作")
 
 
 def ensure_participant(scene: Scene, character_id: str, *, label: str) -> None:

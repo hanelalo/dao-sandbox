@@ -138,6 +138,7 @@ export function CreateSceneDialog() {
   const prefill = useSandboxStore((state) => state.createScenePrefill)
   const closeCreateScene = useSandboxStore((state) => state.closeCreateScene)
   const characters = useSandboxStore((state) => state.characters)
+  const scenes = useSandboxStore((state) => state.scenes)
   const locations = useSandboxStore((state) => state.locations)
   const addCharacter = useSandboxStore((state) => state.addCharacter)
   const scenePresets = useSandboxStore((state) => state.scenePresets)
@@ -176,13 +177,29 @@ export function CreateSceneDialog() {
     Math.min(8, maxParticipants),
   )
 
+  // M22：统计所有未结算场景（ACTIVE / SUSPENDED）占用的角色，不可重复入台。
+  const occupiedByChar = new Map<string, (typeof scenes)[number]>()
+  for (const sc of scenes) {
+    if (sc.status !== 'ACTIVE' && sc.status !== 'SUSPENDED') continue
+    for (const pid of sc.participants) {
+      occupiedByChar.set(pid, sc)
+    }
+  }
+
   useEffect(() => {
     if (!open) return
     const snapshot = useSandboxStore.getState()
     const roster = snapshot.characters
+    const occupiedIds = new Set(
+      snapshot.scenes
+        .filter((sc) => sc.status === 'ACTIVE' || sc.status === 'SUSPENDED')
+        .flatMap((sc) => sc.participants),
+    )
     const fallbackLocation = prefill?.location || ''
-    const aliveIds = prefill?.participants?.filter((id) =>
-      roster.some((char) => char.id === id && char.status.alive),
+    const aliveIds = prefill?.participants?.filter(
+      (id) =>
+        !occupiedIds.has(id) &&
+        roster.some((char) => char.id === id && char.status.alive),
     )
     const nextMin = Math.min(8, Math.max(1, prefill?.minParticipants ?? 2))
     const nextMax = Math.max(
@@ -559,19 +576,27 @@ export function CreateSceneDialog() {
               {characters.map((character) => {
                 const active = participants.includes(character.id)
                 const dead = !character.status.alive
+                const occupiedScene = occupiedByChar.get(character.id)
+                const occupied = Boolean(occupiedScene)
+                const disabled = dead || occupied
                 return (
                   <button
                     key={character.id}
                     type="button"
-                    disabled={dead}
+                    disabled={disabled}
                     onClick={() => toggleParticipant(character.id)}
                     className={cn(
                       'flex items-center gap-2 rounded-sm border px-2.5 py-1.5 text-left transition-colors',
                       active
                         ? 'border-gold/45 bg-gold/[0.07]'
                         : 'border-border/60 hover:border-border',
-                      dead && 'cursor-not-allowed opacity-40',
+                      disabled && 'cursor-not-allowed opacity-40',
                     )}
+                    title={
+                      occupiedScene
+                        ? `已在舞台「${occupiedScene.location}」（${occupiedScene.status === 'ACTIVE' ? '进行中' : '已挂起'}）`
+                        : undefined
+                    }
                   >
                     <span
                       className={cn(
@@ -583,9 +608,21 @@ export function CreateSceneDialog() {
                     >
                       {active ? <Check className="size-2.5" /> : null}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[12px] text-foreground/85">
-                        {character.immutable_core.name}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-[12px] text-foreground/85">
+                        <span className="truncate">
+                          {character.immutable_core.name}
+                        </span>
+                        {occupiedScene ? (
+                          <Badge
+                            variant="outline"
+                            className="shrink-0 px-1 py-0 text-[8.5px]"
+                          >
+                            {occupiedScene.status === 'ACTIVE'
+                              ? `已在舞台·${occupiedScene.location}`
+                              : `挂起中·${occupiedScene.location}`}
+                          </Badge>
+                        ) : null}
                       </span>
                       <span className="block text-[9px] tracking-wide text-muted-foreground/50">
                         {character.progression.tier} ·{' '}

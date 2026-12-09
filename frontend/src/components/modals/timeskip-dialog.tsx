@@ -182,6 +182,19 @@ export function TimeskipDialog({ onConfirm }: TimeskipDialogProps) {
             </div>
           ) : null}
 
+          {preview &&
+          preview.suspended_scene_ids &&
+          preview.suspended_scene_ids.length > 0 ? (
+            <div className="flex items-start gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+              <div>
+                存在 {preview.suspended_scene_ids.length} 个已挂起舞台（
+                {preview.suspended_scene_ids.join('、')}
+                ）：其参与者（已归入 L0 冻结）与副本倒计时将在快进期间保持冻结。
+              </div>
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-3 gap-2 rounded-sm border border-border/70 bg-white/[0.02] p-3">
             <div>
               <div className="text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground/60">

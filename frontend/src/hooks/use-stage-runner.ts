@@ -4,7 +4,9 @@ import { api, ApiError } from '@/lib/api'
 import { streamNextTurn, streamRegenerateTurn } from '@/lib/sse'
 import {
   getSandboxState,
-  selectCurrentScene,
+  isRuntimeBusy,
+  selectAnySceneBusy,
+  selectSceneRuntime,
   useSandboxStore,
   type StageFailure,
 } from '@/store/sandbox-store'
@@ -53,42 +55,35 @@ function notifyExpiredClocks(notices: ExpiredClockNotice[] | undefined): void {
 }
 
 export function useStageRunner() {
-  const scene = useSandboxStore(selectCurrentScene)
-  const isAutoPlaying = useSandboxStore((state) => state.isAutoPlaying)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
-  const isUndoing = useSandboxStore((state) => state.isUndoing)
+  const scenes = useSandboxStore((state) => state.scenes)
+  const sceneStates = useSandboxStore((state) => state.sceneStates)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const isBusy =
-    isGenerating || isSettling || isInjecting || isUndoing || isTimeskipping
-  const runTurnRef = useRef<() => Promise<void>>(async () => {})
+  const runTurnRef = useRef<(sceneId?: string) => Promise<void>>(async () => {})
+  const timersRef = useRef<Map<string, number>>(new Map())
 
   const executeInject = useCallback(
     async (sceneId: string, payload: InjectRequest): Promise<boolean> => {
       const state = getSandboxState()
-      if (state.currentSceneId !== sceneId) {
-        state.setPendingInject(null)
-        toast.info('当前场景已切换，排队的天道事件已取消')
+      const target = state.scenes.find((item) => item.scene_id === sceneId)
+      if (!target || target.status !== 'ACTIVE') {
+        state.setScenePendingInject(sceneId, null)
         return false
       }
 
-      state.setInjecting(true)
-      state.setStageError(null)
+      state.setSceneInjecting(sceneId, true)
+      state.setSceneError(sceneId, null)
       try {
         const event = await api.inject(sceneId, payload)
         const latest = getSandboxState()
-        const target = latest.scenes.find(
-          (item) => item.scene_id === sceneId,
-        )
-        if (target) {
+        const curScene = latest.scenes.find((item) => item.scene_id === sceneId)
+        if (curScene) {
           latest.updateScene({
-            ...target,
-            events: [...target.events, event],
+            ...curScene,
+            events: [...curScene.events, event],
           })
         }
-        if (latest.pendingInject?.sceneId === sceneId) {
-          latest.setPendingInject(null)
+        if (selectSceneRuntime(latest, sceneId).pendingInject?.sceneId === sceneId) {
+          latest.setScenePendingInject(sceneId, null)
         }
         // 同步角色（revealed_phrases）与场景（turn_snapshots），保证立刻可撤回。
         const overview = await api.getWorld()
@@ -103,7 +98,7 @@ export function useStageRunner() {
         return true
       } catch (error) {
         const stageError = toStageError(error, 'inject', payload)
-        getSandboxState().setStageError(stageError)
+        getSandboxState().setSceneError(sceneId, stageError)
         if (
           stageError.status_code === 422 &&
           stageError.code === 'SECRET_REVEAL_REQUIRED' &&
@@ -121,203 +116,187 @@ export function useStageRunner() {
         }
         return false
       } finally {
-        getSandboxState().setInjecting(false)
+        getSandboxState().setSceneInjecting(sceneId, false)
       }
     },
     [],
   )
 
   const submitInject = useCallback(
-    async (payload: InjectRequest): Promise<boolean> => {
+    async (
+      payload: InjectRequest,
+      targetSceneId?: string,
+    ): Promise<boolean> => {
       const state = getSandboxState()
-      const sceneId = state.currentSceneId
+      const sceneId = targetSceneId ?? state.currentSceneId
       if (!sceneId) return false
-      if (state.isSettling || state.isTimeskipping || state.isUndoing) {
-        toast.info('当前有操作在进行，暂不能降下天道事件')
+      const target = state.scenes.find((item) => item.scene_id === sceneId)
+      if (!target || target.status !== 'ACTIVE') return false
+      const rt = selectSceneRuntime(state, sceneId)
+      if (
+        rt.isSettling ||
+        rt.isUndoing ||
+        rt.isTogglingStatus ||
+        state.isTimeskipping
+      ) {
+        toast.info('当前场景有操作在进行，暂不能降下天道事件')
         return false
       }
-      if (state.isInjecting) return false
-      // 天道事件优先于自动播放：先停表，再等待当前轮落盘后发送。
-      state.setAutoPlaying(false)
-      if (state.isGenerating) {
-        state.setPendingInject({ sceneId, payload })
+      if (rt.isInjecting) return false
+      // 天道事件仅作用于当前场景：先停该场景自动播放，再等待本场 turn_done 后发送。
+      state.setSceneAutoPlaying(sceneId, false)
+      if (rt.isGenerating) {
+        state.setScenePendingInject(sceneId, { sceneId, payload })
         toast.info('本轮推演进行中，结束后自动降下天道')
         return true
       }
-      if (state.pendingInject) {
-        state.setPendingInject(null)
+      if (rt.pendingInject) {
+        state.setScenePendingInject(sceneId, null)
       }
       return executeInject(sceneId, payload)
     },
     [executeInject],
   )
 
-  const runTurn = useCallback(async () => {
-    const state = getSandboxState()
-    const sceneId = state.currentSceneId
-    if (
-      !sceneId ||
-      state.isGenerating ||
-      state.isSettling ||
-      state.isInjecting ||
-      state.isUndoing ||
-      state.isTimeskipping
-    ) {
-      return
-    }
-    const current = state.scenes.find((item) => item.scene_id === sceneId)
-    if (!current || current.status !== 'ACTIVE') return
+  const runTurn = useCallback(
+    async (targetSceneId?: string) => {
+      const state = getSandboxState()
+      const sceneId = targetSceneId ?? state.currentSceneId
+      if (!sceneId || state.isTimeskipping) return
+      const rt = selectSceneRuntime(state, sceneId)
+      if (isRuntimeBusy(rt)) return
 
-    const forcedForTurn = state.forcedNextActorId
-    const diceForTurn = state.useFateDice
+      const current = state.scenes.find((item) => item.scene_id === sceneId)
+      if (!current || current.status !== 'ACTIVE') return
 
-    state.setGenerating(true)
-    state.setStageError(null)
-    state.clearLiveDrafts()
+      const forcedForTurn = rt.forcedNextActorId
+      const diceForTurn = rt.useFateDice
 
-    let finished: NextTurnPayload | null = null
-    let streamError: StageFailure | null = null
+      state.setSceneGenerating(sceneId, true)
+      state.setSceneError(sceneId, null)
+      state.clearSceneLiveDrafts(sceneId)
 
-    const discardQueuedInject = (reason: string) => {
-      const queued = getSandboxState().pendingInject
-      if (!queued || queued.sceneId !== sceneId) return
-      getSandboxState().setPendingInject(null)
-      toast.info(`排队的天道事件已取消：${reason}`)
-    }
+      let finished: NextTurnPayload | null = null
+      let streamError: StageFailure | null = null
 
-    const flushCurrentSceneQueue = async () => {
-      const queued = getSandboxState().pendingInject
-      if (!queued || queued.sceneId !== getSandboxState().currentSceneId) {
+      const discardQueuedInject = (reason: string) => {
+        const latest = getSandboxState()
+        const queued = selectSceneRuntime(latest, sceneId).pendingInject
+        if (!queued || queued.sceneId !== sceneId) return
+        latest.setScenePendingInject(sceneId, null)
+        toast.info(`排队的天道事件已取消：${reason}`)
+      }
+
+      try {
+        await streamNextTurn(sceneId, {
+          forcedActorId: forcedForTurn,
+          useFateDice: diceForTurn,
+          onEvent: (event) => {
+            const store = getSandboxState()
+            switch (event.name) {
+              case 'actor_picked':
+                store.setScenePendingActor(sceneId, event.data)
+                break
+              case 'char_delta':
+                store.appendSceneCharDelta(sceneId, event.data)
+                break
+              case 'char_acted':
+                store.setSceneLiveEvent(sceneId, event.data)
+                break
+              case 'referee_delta':
+                store.appendSceneRefereeDelta(sceneId, event.data)
+                break
+              case 'turn_done':
+                finished = event.data
+                store.applyTurn(event.data)
+                notifyExpiredClocks(event.data.triggered_clocks)
+                if (
+                  event.data.rule_warnings &&
+                  event.data.rule_warnings.length > 0
+                ) {
+                  toast.warning(event.data.rule_warnings[0])
+                }
+                break
+              case 'error':
+                streamError = { ...event.data, source: 'turn' }
+                store.clearSceneLiveDrafts(sceneId)
+                store.setSceneError(sceneId, streamError)
+                break
+            }
+          },
+        })
+      } catch (error) {
+        streamError = toStageError(error, 'turn')
+        const store = getSandboxState()
+        store.setSceneError(sceneId, streamError)
+        store.setSceneGenerating(sceneId, false)
+        store.setSceneAutoPlaying(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
+        discardQueuedInject('本轮推演失败')
+        if (store.currentSceneId === sceneId) toast.error(streamError.message)
         return
       }
-      getSandboxState().setPendingInject(null)
-      await executeInject(queued.sceneId, queued.payload)
-    }
 
-    try {
-      await streamNextTurn(sceneId, {
-        forcedActorId: forcedForTurn,
-        useFateDice: diceForTurn,
-        onEvent: (event) => {
-          const store = getSandboxState()
-          const stillCurrent = store.currentSceneId === sceneId
-          switch (event.name) {
-            case 'actor_picked':
-              if (stillCurrent) store.setPendingActor(event.data)
-              break
-            case 'char_delta':
-              if (stillCurrent) store.appendCharDelta(event.data)
-              break
-            case 'char_acted':
-              if (stillCurrent) store.setLiveEvent(event.data)
-              break
-            case 'referee_delta':
-              if (stillCurrent) store.appendRefereeDelta(event.data)
-              break
-            case 'turn_done':
-              finished = event.data
-              store.applyTurn(event.data)
-              notifyExpiredClocks(event.data.triggered_clocks)
-              if (
-                event.data.rule_warnings &&
-                event.data.rule_warnings.length > 0
-              ) {
-                toast.warning(event.data.rule_warnings[0])
-              }
-              break
-            case 'error':
-              streamError = { ...event.data, source: 'turn' }
-              if (stillCurrent) {
-                store.clearLiveDrafts()
-                store.setStageError(streamError)
-              }
-              break
-          }
-        },
-      })
-    } catch (error) {
-      streamError = toStageError(error, 'turn')
-      const store = getSandboxState()
-      const stillCurrent = store.currentSceneId === sceneId
-      if (stillCurrent) store.setStageError(streamError)
-      store.setGenerating(false)
-      if (stillCurrent) store.setAutoPlaying(false)
-      store.clearLiveDrafts()
-      discardQueuedInject('本轮推演失败')
-      if (stillCurrent) toast.error(streamError.message)
-      await flushCurrentSceneQueue()
-      return
-    }
-
-    if (streamError) {
-      const store = getSandboxState()
-      const stillCurrent = store.currentSceneId === sceneId
-      store.setGenerating(false)
-      if (stillCurrent) store.setAutoPlaying(false)
-      store.clearLiveDrafts()
-      discardQueuedInject('本轮推演失败')
-      if (stillCurrent) {
-        toast.error(store.stageError?.message ?? '本轮推演失败，请重试')
+      if (streamError) {
+        const store = getSandboxState()
+        store.setSceneGenerating(sceneId, false)
+        store.setSceneAutoPlaying(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
+        discardQueuedInject('本轮推演失败')
+        if (store.currentSceneId === sceneId) {
+          toast.error(
+            selectSceneRuntime(store, sceneId).stageError?.message ??
+              '本轮推演失败，请重试',
+          )
+        }
+        return
       }
-      await flushCurrentSceneQueue()
-      return
-    }
 
-    if (!finished) {
-      const error: StageFailure = {
-        message: 'SSE 数据流意外中断，本轮未确认落盘；请重试本轮',
-        error_type: 'StreamInterrupted',
-        status_code: 502,
-        source: 'turn',
+      if (!finished) {
+        const error: StageFailure = {
+          message: 'SSE 数据流意外中断，本轮未确认落盘；请重试本轮',
+          error_type: 'StreamInterrupted',
+          status_code: 502,
+          source: 'turn',
+        }
+        const store = getSandboxState()
+        store.setSceneError(sceneId, error)
+        store.setSceneGenerating(sceneId, false)
+        store.setSceneAutoPlaying(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
+        discardQueuedInject('本轮推演未确认落盘')
+        if (store.currentSceneId === sceneId) toast.error(error.message)
+        return
       }
+
       const store = getSandboxState()
-      const stillCurrent = store.currentSceneId === sceneId
-      if (stillCurrent) store.setStageError(error)
-      store.setGenerating(false)
-      if (stillCurrent) store.setAutoPlaying(false)
-      store.clearLiveDrafts()
-      discardQueuedInject('本轮推演未确认落盘')
-      if (stillCurrent) toast.error(error.message)
-      await flushCurrentSceneQueue()
-      return
-    }
+      store.setSceneGenerating(sceneId, false)
+      const latestRt = selectSceneRuntime(store, sceneId)
+      if (latestRt.forcedNextActorId === forcedForTurn) {
+        store.setSceneForcedNextActorId(sceneId, null)
+      }
 
-    const store = getSandboxState()
-    store.setGenerating(false)
-    if (store.forcedNextActorId === forcedForTurn) {
-      store.setForcedNextActorId(null)
-    }
-
-    const queuedInject = store.pendingInject
-    if (queuedInject) {
-      store.setPendingInject(null)
-      if (queuedInject.sceneId === getSandboxState().currentSceneId) {
+      const queuedInject = selectSceneRuntime(store, sceneId).pendingInject
+      if (queuedInject && queuedInject.sceneId === sceneId) {
+        store.setScenePendingInject(sceneId, null)
         await executeInject(queuedInject.sceneId, queuedInject.payload)
-      } else {
-        toast.info('当前场景已切换，排队的天道事件已取消')
       }
-    }
-  }, [executeInject])
+    },
+    [executeInject],
+  )
 
-  const undoLastTurn = useCallback(async () => {
+  const undoLastTurn = useCallback(async (targetSceneId?: string) => {
     const state = getSandboxState()
-    const sceneId = state.currentSceneId
-    if (
-      !sceneId ||
-      state.isGenerating ||
-      state.isSettling ||
-      state.isInjecting ||
-      state.isUndoing ||
-      state.isTimeskipping
-    ) {
-      return
-    }
+    const sceneId = targetSceneId ?? state.currentSceneId
+    if (!sceneId || state.isTimeskipping) return
+    const rt = selectSceneRuntime(state, sceneId)
+    if (isRuntimeBusy(rt)) return
     const current = state.scenes.find((item) => item.scene_id === sceneId)
     if (!current || current.status !== 'ACTIVE') return
 
-    state.setAutoPlaying(false)
-    state.setUndoing(true)
-    state.setStageError(null)
+    state.setSceneAutoPlaying(sceneId, false)
+    state.setSceneUndoing(sceneId, true)
+    state.setSceneError(sceneId, null)
     try {
       const payload = await api.undoTurn(sceneId)
       getSandboxState().applyUndo(payload)
@@ -329,37 +308,33 @@ export function useStageRunner() {
       )
     } catch (error) {
       const stageError = toStageError(error, 'undo')
-      getSandboxState().setStageError(stageError)
+      getSandboxState().setSceneError(sceneId, stageError)
       toast.error(stageError.message)
     } finally {
-      getSandboxState().setUndoing(false)
+      getSandboxState().setSceneUndoing(sceneId, false)
     }
   }, [])
 
   const regenerateLastTurn = useCallback(
-    async (options?: {
-      forcedActorId?: string | null
-      directorNote?: string | null
-    }) => {
+    async (
+      options?: {
+        forcedActorId?: string | null
+        directorNote?: string | null
+      },
+      targetSceneId?: string,
+    ) => {
       const state = getSandboxState()
-      const sceneId = state.currentSceneId
-      if (
-        !sceneId ||
-        state.isGenerating ||
-        state.isSettling ||
-        state.isInjecting ||
-        state.isUndoing ||
-        state.isTimeskipping
-      ) {
-        return
-      }
+      const sceneId = targetSceneId ?? state.currentSceneId
+      if (!sceneId || state.isTimeskipping) return
+      const rt = selectSceneRuntime(state, sceneId)
+      if (isRuntimeBusy(rt)) return
       const current = state.scenes.find((item) => item.scene_id === sceneId)
       if (!current || current.status !== 'ACTIVE') return
 
-      state.setAutoPlaying(false)
-      state.setGenerating(true)
-      state.setStageError(null)
-      state.clearLiveDrafts()
+      state.setSceneAutoPlaying(sceneId, false)
+      state.setSceneGenerating(sceneId, true)
+      state.setSceneError(sceneId, null)
+      state.clearSceneLiveDrafts(sceneId)
 
       let finished: NextTurnPayload | null = null
       let streamError: StageFailure | null = null
@@ -370,19 +345,18 @@ export function useStageRunner() {
           directorNote: options?.directorNote ?? null,
           onEvent: (event) => {
             const store = getSandboxState()
-            const stillCurrent = store.currentSceneId === sceneId
             switch (event.name) {
               case 'actor_picked':
-                if (stillCurrent) store.setPendingActor(event.data)
+                store.setScenePendingActor(sceneId, event.data)
                 break
               case 'char_delta':
-                if (stillCurrent) store.appendCharDelta(event.data)
+                store.appendSceneCharDelta(sceneId, event.data)
                 break
               case 'char_acted':
-                if (stillCurrent) store.setLiveEvent(event.data)
+                store.setSceneLiveEvent(sceneId, event.data)
                 break
               case 'referee_delta':
-                if (stillCurrent) store.appendRefereeDelta(event.data)
+                store.appendSceneRefereeDelta(sceneId, event.data)
                 break
               case 'turn_done':
                 finished = event.data
@@ -391,10 +365,8 @@ export function useStageRunner() {
                 break
               case 'error':
                 streamError = { ...event.data, source: 'turn' }
-                if (stillCurrent) {
-                  store.clearLiveDrafts()
-                  store.setStageError(streamError)
-                }
+                store.clearSceneLiveDrafts(sceneId)
+                store.setSceneError(sceneId, streamError)
                 break
             }
           },
@@ -402,34 +374,33 @@ export function useStageRunner() {
       } catch (error) {
         streamError = toStageError(error, 'turn')
         const store = getSandboxState()
-        const stillCurrent = store.currentSceneId === sceneId
-        if (stillCurrent) store.setStageError(streamError)
-        store.setGenerating(false)
-        store.clearLiveDrafts()
-        if (stillCurrent) toast.error(streamError.message)
+        store.setSceneError(sceneId, streamError)
+        store.setSceneGenerating(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
+        toast.error(streamError.message)
         return
       }
 
       if (streamError) {
         const store = getSandboxState()
-        const stillCurrent = store.currentSceneId === sceneId
-        store.setGenerating(false)
-        store.clearLiveDrafts()
-        if (stillCurrent) {
-          toast.error(store.stageError?.message ?? '重骰本轮失败，原轮未受影响')
-        }
+        store.setSceneGenerating(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
+        toast.error(
+          selectSceneRuntime(store, sceneId).stageError?.message ??
+            '重骰本轮失败，原轮未受影响',
+        )
         return
       }
 
       if (!finished) {
         const store = getSandboxState()
-        store.setGenerating(false)
-        store.clearLiveDrafts()
+        store.setSceneGenerating(sceneId, false)
+        store.clearSceneLiveDrafts(sceneId)
         toast.error('重骰流意外中断，原轮未确认覆盖')
         return
       }
 
-      getSandboxState().setGenerating(false)
+      getSandboxState().setSceneGenerating(sceneId, false)
       // 重骰可能移除了旧轮写入的传闻，顺带同步一次世界公告板。
       try {
         const overview = await api.getWorld()
@@ -444,87 +415,143 @@ export function useStageRunner() {
 
   runTurnRef.current = runTurn
 
+  // M22：每个处于 ACTIVE && isAutoPlaying 的舞台 Tab 拥有独立 1.5s 调度定时器，互不干扰。
   useEffect(() => {
-    if (!isAutoPlaying || isBusy) return
-    if (!scene || scene.status !== 'ACTIVE') return
-    const timer = window.setTimeout(() => {
-      void runTurnRef.current()
-    }, 1500)
-    return () => window.clearTimeout(timer)
-  }, [isAutoPlaying, isBusy, scene])
+    const timers = timersRef.current
+    const activeIds = new Set<string>()
+    for (const sc of scenes) {
+      const rt = sceneStates[sc.scene_id]
+      const shouldSchedule =
+        sc.status === 'ACTIVE' &&
+        Boolean(rt?.isAutoPlaying) &&
+        !isTimeskipping &&
+        !(rt && isRuntimeBusy(rt))
+      if (!shouldSchedule) continue
+      activeIds.add(sc.scene_id)
+      if (!timers.has(sc.scene_id)) {
+        const sid = sc.scene_id
+        const handle = window.setTimeout(() => {
+          timers.delete(sid)
+          void runTurnRef.current(sid)
+        }, 1500)
+        timers.set(sid, handle)
+      }
+    }
+    for (const [sid, handle] of Array.from(timers.entries())) {
+      if (!activeIds.has(sid)) {
+        window.clearTimeout(handle)
+        timers.delete(sid)
+      }
+    }
+  }, [scenes, sceneStates, isTimeskipping])
 
-  const toggleAutoPlay = useCallback(() => {
+  useEffect(() => {
+    const timers = timersRef.current
+    return () => {
+      for (const handle of timers.values()) {
+        window.clearTimeout(handle)
+      }
+      timers.clear()
+    }
+  }, [])
+
+  const toggleAutoPlay = useCallback((targetSceneId?: string) => {
     const store = getSandboxState()
-    if (store.isAutoPlaying) {
-      store.setAutoPlaying(false)
+    const sceneId = targetSceneId ?? store.currentSceneId
+    if (!sceneId) return
+    const rt = selectSceneRuntime(store, sceneId)
+    if (rt.isAutoPlaying) {
+      store.setSceneAutoPlaying(sceneId, false)
       return
     }
-    if (
-      store.isGenerating ||
-      store.isSettling ||
-      store.isInjecting ||
-      store.isUndoing ||
-      store.isTimeskipping
-    ) {
-      toast.info('当前有操作在进行，请稍后再开始自动播放')
+    if (isRuntimeBusy(rt) || store.isTimeskipping) {
+      toast.info('当前场景有操作在进行，请稍后再开始自动播放')
       return
     }
-    const current = store.scenes.find(
-      (item) => item.scene_id === store.currentSceneId,
-    )
+    const current = store.scenes.find((item) => item.scene_id === sceneId)
     if (!current || current.status !== 'ACTIVE') {
-      toast.error('当前场景已结算，无法自动播放')
+      toast.error('只有进行中的场景可以开启自动播放')
       return
     }
-    store.setAutoPlaying(true)
+    store.setSceneAutoPlaying(sceneId, true)
   }, [])
 
-  const settleScene = useCallback(async (triggerEvolutionIds: string[]) => {
+  const suspendScene = useCallback(async (targetSceneId?: string) => {
     const store = getSandboxState()
-    const sceneId = store.currentSceneId
-    if (
-      !sceneId ||
-      store.isSettling ||
-      store.isGenerating ||
-      store.isInjecting ||
-      store.isUndoing ||
-      store.isTimeskipping
-    ) {
+    const sceneId = targetSceneId ?? store.currentSceneId
+    if (!sceneId) return
+    const rt = selectSceneRuntime(store, sceneId)
+    if (isRuntimeBusy(rt) || store.isTimeskipping) {
+      toast.info('当前场景有操作在进行，请等待落盘后再挂起')
       return
     }
-    store.setSettling(true)
-    store.setAutoPlaying(false)
-    store.setStageError(null)
+    store.setSceneAutoPlaying(sceneId, false)
+    store.setSceneTogglingStatus(sceneId, true)
     try {
-      const payload = await api.settle(sceneId, {
-        trigger_evolution_ids: triggerEvolutionIds,
-      })
-      store.updateScene(payload.scene)
-      store.mergeCharacters(payload.updated_characters)
-      store.openSettle(payload)
-      toast.success('已喊卡，软着陆结算完成')
+      const updated = await api.suspendScene(sceneId)
+      getSandboxState().updateScene(updated)
+      toast.success(`已挂起舞台「${updated.location}」，参与者与倒计时已冻结`)
     } catch (error) {
-      const stageError = toStageError(error, 'settle')
-      store.setStageError(stageError)
-      toast.error(stageError.message)
+      toast.error(error instanceof Error ? error.message : '挂起场景失败')
     } finally {
-      store.setSettling(false)
+      getSandboxState().setSceneTogglingStatus(sceneId, false)
     }
   }, [])
+
+  const resumeScene = useCallback(async (targetSceneId?: string) => {
+    const store = getSandboxState()
+    const sceneId = targetSceneId ?? store.currentSceneId
+    if (!sceneId) return
+    const rt = selectSceneRuntime(store, sceneId)
+    if (isRuntimeBusy(rt) || store.isTimeskipping) {
+      toast.info('当前有操作在进行，请稍后再恢复演戏')
+      return
+    }
+    store.setSceneTogglingStatus(sceneId, true)
+    try {
+      const updated = await api.resumeScene(sceneId)
+      getSandboxState().updateScene(updated)
+      toast.success(`已恢复舞台「${updated.location}」`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '恢复场景失败')
+    } finally {
+      getSandboxState().setSceneTogglingStatus(sceneId, false)
+    }
+  }, [])
+
+  const settleScene = useCallback(
+    async (triggerEvolutionIds: string[], targetSceneId?: string) => {
+      const store = getSandboxState()
+      const sceneId = targetSceneId ?? store.currentSceneId
+      if (!sceneId || store.isTimeskipping) return
+      const rt = selectSceneRuntime(store, sceneId)
+      if (isRuntimeBusy(rt)) return
+      store.setSceneSettling(sceneId, true)
+      store.setSceneAutoPlaying(sceneId, false)
+      store.setSceneError(sceneId, null)
+      try {
+        const payload = await api.settle(sceneId, {
+          trigger_evolution_ids: triggerEvolutionIds,
+        })
+        store.updateScene(payload.scene)
+        store.mergeCharacters(payload.updated_characters)
+        store.openSettle(payload)
+        toast.success('已喊卡，软着陆结算完成')
+      } catch (error) {
+        const stageError = toStageError(error, 'settle')
+        store.setSceneError(sceneId, stageError)
+        toast.error(stageError.message)
+      } finally {
+        store.setSceneSettling(sceneId, false)
+      }
+    },
+    [],
+  )
 
   const runTimeskip = useCallback(async (days: number) => {
     const store = getSandboxState()
-    if (
-      store.isTimeskipping ||
-      store.isGenerating ||
-      store.isInjecting ||
-      store.isUndoing ||
-      store.isSettling
-    ) {
-      return
-    }
+    if (store.isTimeskipping || selectAnySceneBusy(store)) return
     store.setTimeskipping(true)
-    store.setStageError(null)
     const previousCharacters = new Map(
       store.characters.map((character) => [character.id, character]),
     )
@@ -554,7 +581,6 @@ export function useStageRunner() {
       }
     } catch (error) {
       const stageError = toStageError(error, 'timeskip')
-      store.setStageError(stageError)
       toast.error(stageError.message)
     } finally {
       getSandboxState().setTimeskipping(false)
@@ -564,17 +590,8 @@ export function useStageRunner() {
   const runSimTimeskip = useCallback(
     async (request: WorldSimTimeskipRequest): Promise<boolean> => {
       const store = getSandboxState()
-      if (
-        store.isTimeskipping ||
-        store.isGenerating ||
-        store.isInjecting ||
-        store.isUndoing ||
-        store.isSettling
-      ) {
-        return false
-      }
+      if (store.isTimeskipping || selectAnySceneBusy(store)) return false
       store.setTimeskipping(true)
-      store.setStageError(null)
       try {
         const payload = await api.simTimeskip(request)
         store.setWorld(payload.world)
@@ -604,7 +621,6 @@ export function useStageRunner() {
         return true
       } catch (error) {
         const stageError = toStageError(error, 'timeskip')
-        store.setStageError(stageError)
         toast.error(stageError.message)
         return false
       } finally {
@@ -619,6 +635,8 @@ export function useStageRunner() {
     undoLastTurn,
     regenerateLastTurn,
     toggleAutoPlay,
+    suspendScene,
+    resumeScene,
     submitInject,
     settleScene,
     runTimeskip,

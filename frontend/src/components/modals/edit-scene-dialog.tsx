@@ -25,6 +25,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import {
+  DEFAULT_SCENE_RUNTIME,
+  isRuntimeBusy,
   selectCurrentScene,
   useSandboxStore,
 } from '@/store/sandbox-store'
@@ -77,15 +79,15 @@ export function EditSceneDialog() {
   const open = useSandboxStore((state) => state.editSceneOpen)
   const setOpen = useSandboxStore((state) => state.setEditSceneOpen)
   const scene = useSandboxStore(selectCurrentScene)
+  const scenes = useSandboxStore((state) => state.scenes)
+  const sceneStates = useSandboxStore((state) => state.sceneStates)
   const characters = useSandboxStore((state) => state.characters)
   const updateScene = useSandboxStore((state) => state.updateScene)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isUndoing = useSandboxStore((state) => state.isUndoing)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy =
-    isGenerating || isInjecting || isSettling || isUndoing || isTimeskipping
+  const currentRt = scene
+    ? (sceneStates[scene.scene_id] ?? DEFAULT_SCENE_RUNTIME)
+    : DEFAULT_SCENE_RUNTIME
+  const busy = isTimeskipping || isRuntimeBusy(currentRt)
 
   const [location, setLocation] = useState('')
   const [activeIds, setActiveIds] = useState<string[]>([])
@@ -143,6 +145,14 @@ export function EditSceneDialog() {
 
   const exitedSet = new Set(scene.exited_participants ?? [])
   const currentActive = scene.participants.filter((id) => !exitedSet.has(id))
+  const occupiedOtherByChar = new Map<string, (typeof scenes)[number]>()
+  for (const sc of scenes) {
+    if (sc.scene_id === scene.scene_id) continue
+    if (sc.status !== 'ACTIVE' && sc.status !== 'SUSPENDED') continue
+    for (const pid of sc.participants) {
+      occupiedOtherByChar.set(pid, sc)
+    }
+  }
 
   const toggleCharacter = (id: string) => {
     setActiveIds((current) => {
@@ -288,8 +298,9 @@ export function EditSceneDialog() {
                 const wasInScene = scene.participants.includes(character.id)
                 const wasExited = exitedSet.has(character.id)
                 const dead = !character.status.alive
-                // 死亡角色若已在场可勾选退场，但不可新拉入。
-                const disabled = dead && !active
+                const otherScene = occupiedOtherByChar.get(character.id)
+                // 死亡角色若已在场可勾选退场，但不可新拉入；已在其他未结算舞台的角色不可拉入。
+                const disabled = (dead && !active) || Boolean(otherScene && !active)
                 return (
                   <button
                     key={character.id}
@@ -319,7 +330,14 @@ export function EditSceneDialog() {
                         <span className="truncate">
                           {character.immutable_core.name}
                         </span>
-                        {wasExited && !active ? (
+                        {otherScene ? (
+                          <Badge
+                            variant="outline"
+                            className="px-1 py-0 text-[8.5px]"
+                          >
+                            已在·{otherScene.location}
+                          </Badge>
+                        ) : wasExited && !active ? (
                           <Badge
                             variant="outline"
                             className="px-1 py-0 text-[8.5px]"

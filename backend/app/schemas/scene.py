@@ -23,7 +23,7 @@ from app.schemas.rules import FateDiceRoll, RuleProposal
 from app.schemas.world import TickingClock
 
 SceneMode = Literal["NORMAL", "DUNGEON"]
-SceneStatus = Literal["ACTIVE", "SETTLED"]
+SceneStatus = Literal["ACTIVE", "SUSPENDED", "SETTLED"]
 SceneEventType = Literal["CHARACTER_TURN", "DIVINE_INJECT"]
 MAX_TURN_SNAPSHOTS = 5
 
@@ -125,6 +125,8 @@ class Scene(StrictModel):
     scene_id: SceneId
     mode: SceneMode
     status: SceneStatus = "ACTIVE"
+    start_day: int | None = Field(default=None, ge=1)
+    end_day: int | None = Field(default=None, ge=1)
     location: NonEmptyStr
     location_id: LocationId | None = None
     participants: list[CharacterId] = Field(min_length=1)
@@ -217,6 +219,12 @@ class Scene(StrictModel):
                 ):
                     raise ValueError("角色自己的行动必须对其本人可见")
 
+        if self.end_day is not None:
+            if self.status != "SETTLED":
+                raise ValueError("只有已结算场景才能记录 end_day")
+            if self.start_day is not None and self.end_day < self.start_day:
+                raise ValueError("end_day 不能早于 start_day")
+
         if self.aftermath is not None:
             if self.status != "SETTLED":
                 raise ValueError("只有已结算场景才能携带 aftermath")
@@ -228,6 +236,10 @@ class Scene(StrictModel):
                     f"余波单包含非在场角色：{sorted(unknown_notes)}"
                 )
         return self
+
+    def is_open(self) -> bool:
+        """未结算场景（进行中或已挂起）均视为开放舞台。"""
+        return self.status in {"ACTIVE", "SUSPENDED"}
 
     def active_participants(self) -> list[str]:
         """返回当前仍在舞台上的角色 ID 列表（排除已退场角色）。"""

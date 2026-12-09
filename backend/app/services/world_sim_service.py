@@ -161,6 +161,7 @@ class WorldSimService:
             days=request.days,
             blocked_reason=plan["blocked_reason"],
             active_scene_ids=plan["active_scene_ids"],
+            suspended_scene_ids=plan["suspended_scene_ids"],
             l0_character_ids=plan["l0_ids"],
             l1_character_ids=plan["l1_ids"],
             l1_batches=plan["l1_batches"],
@@ -252,10 +253,11 @@ class WorldSimService:
                 actual_calls = 0
 
                 # ---------------- 阶段 1：确定性阶段（零 LLM）----------------
+                l0_set = set(plan["l0_ids"])
                 exp_gained_map: dict[str, int] = {}
                 moved_character_ids: set[str] = set()
                 for char in char_map.values():
-                    if not char.status.alive:
+                    if not char.status.alive or char.id in l0_set:
                         continue
                     exp_gained_map[char.id] = _grow_experience(
                         char, request.days
@@ -704,6 +706,7 @@ class WorldSimService:
                     moved_ids=moved_character_ids,
                     char_item_interests=char_item_interests,
                     end_day=end_day,
+                    frozen_ids=l0_set,
                 )
 
                 sim_stats = SimStats(
@@ -1072,6 +1075,7 @@ class WorldSimService:
     ) -> dict[str, Any]:
         budget = max_calls or self._settings.timeskip_max_calls
         active_scenes = [sc for sc in scenes if sc.status == "ACTIVE"]
+        suspended_scenes = [sc for sc in scenes if sc.status == "SUSPENDED"]
         active_scene_ids = [sc.scene_id for sc in active_scenes]
         blocked_reason = (
             f"存在进行中的场景 {', '.join(active_scene_ids)}，"
@@ -1080,10 +1084,11 @@ class WorldSimService:
             else None
         )
 
+        # 挂起场景中的参与者同样视为镜头内冻结（L0），不参与快进推演或冲突检测。
         on_stage_ids = {
             pid
-            for sc in active_scenes
-            for pid in sc.active_participants()
+            for sc in (*active_scenes, *suspended_scenes)
+            for pid in sc.participants
         }
         include_set = set(include_ids)
         exclude_set = set(exclude_ids)
@@ -1154,6 +1159,7 @@ class WorldSimService:
         return {
             "blocked_reason": blocked_reason,
             "active_scene_ids": active_scene_ids,
+            "suspended_scene_ids": [sc.scene_id for sc in suspended_scenes],
             "l0_ids": sorted(l0_ids),
             "l1_ids": l1_ids,
             "l1_batches": l1_batches,
@@ -1854,6 +1860,7 @@ class WorldSimService:
         moved_ids: set[str],
         char_item_interests: Mapping[str, str],
         end_day: int,
+        frozen_ids: set[str] | frozenset[str] = frozenset(),
     ) -> list[ConflictHook]:
         hooks: list[ConflictHook] = []
         seen_keys: set[tuple[Any, ...]] = set()
@@ -1880,9 +1887,14 @@ class WorldSimService:
         for item in items.values():
             if not item.unique:
                 continue
-            contenders = list(interested_by_item.get(item.id, ()))
+            contenders = [
+                cid
+                for cid in interested_by_item.get(item.id, ())
+                if cid not in frozen_ids
+            ]
             if (
                 item.holder_character_id is not None
+                and item.holder_character_id not in frozen_ids
                 and item.holder_character_id in char_map
                 and char_map[item.holder_character_id].status.alive
                 and contenders
@@ -1936,7 +1948,11 @@ class WorldSimService:
         # 2. 同地势力敌对 / 对峙
         alive_by_loc: dict[str, list[Character]] = {}
         for char in char_map.values():
-            if char.status.alive and char.location_id is not None:
+            if (
+                char.status.alive
+                and char.id not in frozen_ids
+                and char.location_id is not None
+            ):
                 alive_by_loc.setdefault(char.location_id, []).append(char)
 
         for loc_id, chars_here in alive_by_loc.items():

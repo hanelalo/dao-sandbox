@@ -4,7 +4,7 @@
  */
 
 export type SceneMode = 'NORMAL' | 'DUNGEON'
-export type SceneStatus = 'ACTIVE' | 'SETTLED'
+export type SceneStatus = 'ACTIVE' | 'SUSPENDED' | 'SETTLED'
 export type SceneEventType = 'CHARACTER_TURN' | 'DIVINE_INJECT'
 export type ActiveView = 'MACRO' | 'MICRO'
 
@@ -559,6 +559,8 @@ export interface Scene {
   scene_id: string
   mode: SceneMode
   status: SceneStatus
+  start_day?: number | null
+  end_day?: number | null
   location: string
   location_id?: string | null
   participants: string[]
@@ -688,6 +690,7 @@ export interface TimeskipPreviewResponse {
   days: number
   blocked_reason?: string | null
   active_scene_ids: string[]
+  suspended_scene_ids?: string[]
   l0_character_ids: string[]
   l1_character_ids: string[]
   l1_batches: string[][]

@@ -1,5 +1,10 @@
 import { useEffect } from 'react'
-import { getSandboxState, useSandboxStore } from '@/store/sandbox-store'
+import {
+  getSandboxState,
+  isRuntimeBusy,
+  selectSceneRuntime,
+  useSandboxStore,
+} from '@/store/sandbox-store'
 
 interface UseHotkeysOptions {
   runTurn: () => Promise<void>
@@ -72,12 +77,8 @@ export function useHotkeys({
         return
       }
 
-      const busy =
-        state.isGenerating ||
-        state.isInjecting ||
-        state.isUndoing ||
-        state.isSettling ||
-        state.isTimeskipping
+      const currentRt = selectSceneRuntime(state, state.currentSceneId)
+      const busy = state.isTimeskipping || isRuntimeBusy(currentRt)
       const activeScene = state.scenes.find(
         (scene) =>
           scene.scene_id === state.currentSceneId && scene.status === 'ACTIVE',
@@ -86,7 +87,7 @@ export function useHotkeys({
       if (event.code === 'Space' || event.key === ' ') {
         if (state.activeView !== 'MICRO' || !activeScene) return
         event.preventDefault()
-        if (state.isAutoPlaying) {
+        if (currentRt.isAutoPlaying) {
           toggleAutoPlay()
         } else if (!busy) {
           void runTurn()
@@ -102,7 +103,7 @@ export function useHotkeys({
       }
 
       if (event.key === 'n' || event.key === 'N') {
-        if (busy || state.scenes.some((scene) => scene.status === 'ACTIVE')) {
+        if (state.isTimeskipping) {
           return
         }
         event.preventDefault()

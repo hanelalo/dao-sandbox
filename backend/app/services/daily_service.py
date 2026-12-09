@@ -92,10 +92,22 @@ class DailyService:
                     if self._repo is not None
                     else self._state.list_characters()
                 )
+                scenes = (
+                    self._repo.list_scenes()
+                    if self._repo is not None
+                    else self._state.list_scenes()
+                )
+                suspended_char_ids = {
+                    pid
+                    for sc in scenes
+                    if sc.status == "SUSPENDED"
+                    for pid in sc.participants
+                }
                 alive = [
                     character
                     for character in characters
                     if character.status.alive
+                    and character.id not in suspended_char_ids
                 ]
                 start_day = world.clock.current_day
                 end_day = start_day + days
@@ -110,11 +122,6 @@ class DailyService:
                     for rumor in world.macro_state.public_rumors
                     if rumor.expires_day >= end_day
                 ]
-                scenes = (
-                    self._repo.list_scenes()
-                    if self._repo is not None
-                    else self._state.list_scenes()
-                )
                 hidden_names = (
                     self._repo.all_scene_secret_phrases()
                     if self._repo is not None

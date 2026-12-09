@@ -27,7 +27,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, downloadBlob } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import { selectAnySceneBusy, useSandboxStore } from '@/store/sandbox-store'
 import type { TemplateSummary } from '@/types/api'
 
 type ConfirmState =
@@ -41,11 +41,9 @@ export function TemplateDialog() {
   const world = useSandboxStore((state) => state.world)
   const characters = useSandboxStore((state) => state.characters)
   const scenes = useSandboxStore((state) => state.scenes)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy = isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
 
   const [templates, setTemplates] = useState<TemplateSummary[]>([])
   const [loading, setLoading] = useState(false)

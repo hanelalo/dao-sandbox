@@ -371,10 +371,16 @@ class CreateSceneRequest(StrictModel):
             raise ValueError("ticking_clocks 中存在重复的 id")
         return self
 
-    def to_scene(self, scene_id: str) -> Scene:
+    def to_scene(
+        self,
+        scene_id: str,
+        *,
+        start_day: int | None = None,
+    ) -> Scene:
         return Scene(
             scene_id=scene_id,
             mode=self.mode,
+            start_day=start_day,
             location=self.location,
             location_id=self.location_id,
             participants=self.participants,

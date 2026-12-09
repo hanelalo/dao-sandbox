@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_CACHE_VERSION = 4
+_CACHE_VERSION = 5
 
 
 def _clause_split(text: str | None) -> tuple[str, ...]:
@@ -93,7 +93,9 @@ class WorldRepository:
         self.entities_by_tag: dict[str, set[str]] = {}
         self.name_to_entity_ids: dict[str, set[str]] = {}
         self.active_scene_ids: set[str] = set()
+        self.suspended_scene_ids: set[str] = set()
         self.scenes_by_participant: dict[str, set[str]] = {}
+        self.open_scene_by_participant: dict[str, str] = {}
         self.facts_by_subject: dict[str, set[str]] = {}
         self.facts_by_scene: dict[str, set[str]] = {}
         self.critical_fact_ids: set[str] = set()
@@ -226,9 +228,17 @@ class WorldRepository:
                 payload["name_to_entity_ids"]
             )
             self.active_scene_ids = set(payload["active_scene_ids"])
+            self.suspended_scene_ids = set(payload["suspended_scene_ids"])
             self.scenes_by_participant = _decode_set_map(
                 payload["scenes_by_participant"]
             )
+            raw_open_by_participant = payload["open_scene_by_participant"]
+            if not isinstance(raw_open_by_participant, dict):
+                return False
+            self.open_scene_by_participant = {
+                str(key): str(val)
+                for key, val in raw_open_by_participant.items()
+            }
             self.facts_by_subject = _decode_set_map(payload["facts_by_subject"])
             self.facts_by_scene = _decode_set_map(payload["facts_by_scene"])
             self.critical_fact_ids = set(payload["critical_fact_ids"])
@@ -291,7 +301,11 @@ class WorldRepository:
             "entities_by_tag": _encode_set_map(self.entities_by_tag),
             "name_to_entity_ids": _encode_set_map(self.name_to_entity_ids),
             "active_scene_ids": sorted(self.active_scene_ids),
+            "suspended_scene_ids": sorted(self.suspended_scene_ids),
             "scenes_by_participant": _encode_set_map(self.scenes_by_participant),
+            "open_scene_by_participant": dict(
+                sorted(self.open_scene_by_participant.items())
+            ),
             "facts_by_subject": _encode_set_map(self.facts_by_subject),
             "facts_by_scene": _encode_set_map(self.facts_by_scene),
             "critical_fact_ids": sorted(self.critical_fact_ids),
@@ -345,7 +359,9 @@ class WorldRepository:
         self.entities_by_tag = {}
         self.name_to_entity_ids = {}
         self.active_scene_ids = set()
+        self.suspended_scene_ids = set()
         self.scenes_by_participant = {}
+        self.open_scene_by_participant = {}
         self.disguised_character_ids = set()
         self._rebuild_fact_indexes()
         self._rebuild_event_and_summary_indexes()
@@ -398,10 +414,14 @@ class WorldRepository:
         for scene in self._scenes.values():
             if scene.status == "ACTIVE":
                 self.active_scene_ids.add(scene.scene_id)
+            elif scene.status == "SUSPENDED":
+                self.suspended_scene_ids.add(scene.scene_id)
             for pid in scene.participants:
                 self.scenes_by_participant.setdefault(pid, set()).add(
                     scene.scene_id
                 )
+                if scene.status in {"ACTIVE", "SUSPENDED"}:
+                    self.open_scene_by_participant[pid] = scene.scene_id
 
     def _rebuild_fact_indexes(self) -> None:
         self.facts_by_subject = {}
@@ -622,16 +642,25 @@ class WorldRepository:
                         bucket = self.scenes_by_participant.get(pid)
                         if bucket is not None:
                             bucket.discard(copied.scene_id)
+                        if self.open_scene_by_participant.get(pid) == copied.scene_id:
+                            self.open_scene_by_participant.pop(pid, None)
                 self._scenes[copied.scene_id] = copied
                 self._index_scene_secrets(copied)
                 for pid in copied.participants:
                     self.scenes_by_participant.setdefault(pid, set()).add(
                         copied.scene_id
                     )
+                    if copied.status in {"ACTIVE", "SUSPENDED"}:
+                        self.open_scene_by_participant[pid] = copied.scene_id
                 if copied.status == "ACTIVE":
                     self.active_scene_ids.add(copied.scene_id)
+                    self.suspended_scene_ids.discard(copied.scene_id)
+                elif copied.status == "SUSPENDED":
+                    self.suspended_scene_ids.add(copied.scene_id)
+                    self.active_scene_ids.discard(copied.scene_id)
                 else:
                     self.active_scene_ids.discard(copied.scene_id)
+                    self.suspended_scene_ids.discard(copied.scene_id)
 
             if entities_touched or char_touched:
                 self._rebuild_all_indexes()
@@ -673,16 +702,25 @@ class WorldRepository:
                     bucket = self.scenes_by_participant.get(pid)
                     if bucket is not None:
                         bucket.discard(copied.scene_id)
+                    if self.open_scene_by_participant.get(pid) == copied.scene_id:
+                        self.open_scene_by_participant.pop(pid, None)
             self._scenes[copied.scene_id] = copied
             self._index_scene_secrets(copied)
             for pid in copied.participants:
                 self.scenes_by_participant.setdefault(pid, set()).add(
                     copied.scene_id
                 )
+                if copied.status in {"ACTIVE", "SUSPENDED"}:
+                    self.open_scene_by_participant[pid] = copied.scene_id
             if copied.status == "ACTIVE":
                 self.active_scene_ids.add(copied.scene_id)
+                self.suspended_scene_ids.discard(copied.scene_id)
+            elif copied.status == "SUSPENDED":
+                self.suspended_scene_ids.add(copied.scene_id)
+                self.active_scene_ids.discard(copied.scene_id)
             else:
                 self.active_scene_ids.discard(copied.scene_id)
+                self.suspended_scene_ids.discard(copied.scene_id)
             self._revision = self._read_revision()
             self._write_cache_best_effort()
 
@@ -801,6 +839,33 @@ class WorldRepository:
                 for sid in sorted(self.active_scene_ids)
                 if sid in self._scenes
             ]
+
+    def suspended_scenes(self) -> list[Scene]:
+        with self._lock:
+            return [
+                self._scenes[sid].model_copy(deep=True)
+                for sid in sorted(self.suspended_scene_ids)
+                if sid in self._scenes
+            ]
+
+    def open_scenes(self) -> list[Scene]:
+        with self._lock:
+            open_ids = sorted(self.active_scene_ids | self.suspended_scene_ids)
+            return [
+                self._scenes[sid].model_copy(deep=True)
+                for sid in open_ids
+                if sid in self._scenes
+            ]
+
+    def open_scene_for_character(self, character_id: str) -> Scene | None:
+        with self._lock:
+            sid = self.open_scene_by_participant.get(character_id)
+            if sid is None:
+                return None
+            scene = self._scenes.get(sid)
+            if scene is None or scene.status not in {"ACTIVE", "SUSPENDED"}:
+                return None
+            return scene.model_copy(deep=True)
 
     def list_locations(self) -> list[Location]:
         with self._lock:

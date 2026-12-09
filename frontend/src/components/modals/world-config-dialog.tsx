@@ -124,7 +124,9 @@ export function WorldConfigDialog() {
   const [clearPresets, setClearPresets] = useState(true)
   const [resetting, setResetting] = useState(false)
 
-  const hasActiveScene = scenes.some((scene) => scene.status === 'ACTIVE')
+  const hasActiveScene = scenes.some(
+    (scene) => scene.status === 'ACTIVE' || scene.status === 'SUSPENDED',
+  )
 
   const fillFromWorld = (world: World) => {
     setTitle(world.meta.title)

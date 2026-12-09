@@ -1,7 +1,7 @@
 import { CheckCircle2, Circle, Compass, Plus, Settings2, Swords, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { useSandboxStore } from '@/store/sandbox-store'
+import { selectAnySceneBusy, useSandboxStore } from '@/store/sandbox-store'
 
 interface OnboardingGuideProps {
   onQuickTimeskip: (days: number) => void
@@ -22,12 +22,9 @@ export function OnboardingGuide({ onQuickTimeskip }: OnboardingGuideProps) {
   const setTemplateOpen = useSandboxStore((state) => state.setTemplateOpen)
   const setCreateCharOpen = useSandboxStore((state) => state.setCreateCharOpen)
   const openCreateScene = useSandboxStore((state) => state.openCreateScene)
-  const isGenerating = useSandboxStore((state) => state.isGenerating)
-  const isSettling = useSandboxStore((state) => state.isSettling)
-  const isInjecting = useSandboxStore((state) => state.isInjecting)
+  const anySceneBusy = useSandboxStore(selectAnySceneBusy)
   const isTimeskipping = useSandboxStore((state) => state.isTimeskipping)
-  const busy =
-    isGenerating || isSettling || isInjecting || isTimeskipping
+  const busy = isTimeskipping || anySceneBusy
 
   const shouldShow =
     !onboardingDismissed &&

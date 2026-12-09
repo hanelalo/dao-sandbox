@@ -72,8 +72,26 @@ async def create_scene(
     request: CreateSceneRequest,
     services: ServicesDep,
 ) -> Scene:
-    async with services.locks.write_lock():
+    async with services.locks.world_lock():
         return services.stage.create_scene(request)
+
+
+@router.post("/{scene_id}/suspend", response_model=Scene)
+async def suspend_scene(
+    scene_id: str,
+    services: ServicesDep,
+) -> Scene:
+    """将进行中场景挂起（冻结参与者与倒计时）。"""
+    return await services.stage.suspend_scene(scene_id)
+
+
+@router.post("/{scene_id}/resume", response_model=Scene)
+async def resume_scene(
+    scene_id: str,
+    services: ServicesDep,
+) -> Scene:
+    """将已挂起场景恢复为进行中。"""
+    return await services.stage.resume_scene(scene_id)
 
 
 @router.post("/{scene_id}/next_turn", response_model=NextTurnPayload)

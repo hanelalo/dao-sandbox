@@ -541,11 +541,43 @@ class Agenda(StrictModel):
 
 ## 11. Milestone 22：多舞台并行
 
-- `Scene.status` 扩展为 `ACTIVE | SUSPENDED | SETTLED`；新增 `start_day`，结算时写入 `end_day`。
-- **约束**：同一个角色同一时刻最多出现在一个 `ACTIVE` / `SUSPENDED` 场景中；快进要求所有场景为 `SETTLED` 或 `SUSPENDED`（挂起场景中的角色不参与模拟，倒计时按挂起前的状态冻结）。
-- **锁**：全局写锁拆分为 `scene_lock(scene_id)` + `world_lock`；单轮推演只持有本场景锁，`commit()` 中涉及世界级文件（角色、物品、事实、事件块）时短暂获取 `world_lock`，按固定顺序加锁防止死锁。
-- **跨场景影响**：A 场景的结果（例如某物品易主）在提交时立即对 B 场景生效；B 场景的下一轮通过仓储读到最新状态。若冲突（B 场景的裁判引用了已经不在场的物品），由 §9.2 的校验拦截。
-- **前端**：微观舞台顶部改为场景 Tab，每个 Tab 独立自动播放；"暂停"和"天道注入"只作用于当前 Tab，并仍然遵守等待本场 `turn_done` 的规则。
+### 11.1 场景状态机与时钟对齐
+
+- `Scene.status` 扩展为 `Literal["ACTIVE", "SUSPENDED", "SETTLED"]`；新增可选字段 `start_day: int | None`（开台时写入 `world.clock.current_day`）与 `end_day: int | None`（结算时写入 `max(world.clock.current_day, start_day or 1)`）。
+- 校验规则：只有 `SETTLED` 场景可以携带 `end_day`，且 `end_day >= start_day`；状态迁移仅允许 `ACTIVE ↔ SUSPENDED` 与 `(ACTIVE | SUSPENDED) → SETTLED`。
+- **角色占用约束**：同一角色同一时刻最多出现在一个 `ACTIVE | SUSPENDED` 场景的 `participants` 中；`create_scene`、`patch_scene`（拉入新角色）与 `StateManager.commit()` 共同守卫，冲突返回 `409 Conflict`。
+- **挂起冻结与快进前置**：
+  - 世界模拟快进（`WorldSimService`）要求无 `ACTIVE` 场景（允许存在 `SUSPENDED` 场景，否则返回 `409`）；`TimeskipPreviewResponse` 附带 `suspended_scene_ids`。
+  - `SUSPENDED` 场景的参与者归入 `l0_character_ids`，在快进期间完全冻结（跳过确定性经验增长、轻伤恢复、位移、L1/L3 模拟与冲突检测），场景自身的 `ticking_clocks` 保持挂起前状态冻结（包括旧版 `DailyService`）。
+  - 模板激活（`TemplateService.activate`）与重置世界（`POST /api/world/reset`）同样拒绝存在 `ACTIVE | SUSPENDED` 场景；删除角色禁止删除仍在 `ACTIVE | SUSPENDED` 场景中的角色。
+
+### 11.2 按场景加锁与固定锁顺序
+
+- 全局写锁拆分为按场景细粒度锁与世界级锁（`SceneLocks`）：
+  - **Level 1**：`scene_lock(scene_id)`（同时涉及多场景时必须通过 `scene_locks(scene_ids)` 按 `scene_id` 升序加锁）。
+  - **Level 2**：`world_lock()`（`write_lock()` 保留为 `world_lock()` 别名）。
+- 运行时按协程任务（`asyncio.current_task()`）追踪持锁栈：若持有 `world_lock` 时请求 `scene_lock`，或逆序/重复请求 `scene_lock` / `world_lock`，立即抛出 `RuntimeError` 防死锁。
+- `next_turn` / `regenerate_turn` / `settle` 在 LLM 调用期间**仅持有本场景的 `scene_lock(scene_id)`**，不同场景可真正并行推演；仅在落盘提交阶段短暂获取 `world_lock()`。
+- `UsageTracker` 通过 `contextvars` + `scene_id` 精确隔离并发舞台的遥测归属，避免双舞台并行记账串台。
+
+### 11.3 跨场景即时生效与提交期重校验
+
+- **即时生效**：A 场景提交后的角色、物品、传闻与事件块立即增量刷新 `WorldRepository`，B 场景下一轮或后续审批立即可读最新状态。
+- **提交期重校验**：在途 `next_turn` / `regenerate_turn` 进入 `world_lock()` 提交阶段时，基于最新 `WorldRepository` 与最新世界/角色状态（对于 `next_turn` 重读参与者；对于 `regenerate_turn` 保留轮前快照并同步外部 `item_ids / faction_ids / alive` 变更）对原始 `raw_diff` 重跑 `RulesService.validate_state_diff()`；若发现跨场景并发冲突（如 `unique` 物品已被他场移走），自动剥离非法部分、合并写入 `rule_warnings`（`"规则冲突已拦截：..."`）并继续安全提交，绝不破坏世界一致性。
+- `world` 合并策略：在 `world_lock()` 内读取最新 `world` 后仅合并本轮新产生的 `public_rumors`（或重骰移除的 `added_rumor_ids`），避免覆盖并发场景写入的传闻。
+
+### 11.4 M22 REST API
+
+- `POST /api/scenes/{scene_id}/suspend`：将 `ACTIVE` 场景挂起为 `SUSPENDED`（非 `ACTIVE` 返回 409）。
+- `POST /api/scenes/{scene_id}/resume`：将 `SUSPENDED` 场景恢复为 `ACTIVE`（非 `SUSPENDED` 返回 409）。
+- `POST /api/scenes/{scene_id}/settle`：支持直接结算 `ACTIVE` 或 `SUSPENDED` 场景。
+
+### 11.5 前端多舞台工作台
+
+- 微观舞台顶部升级为**多场景 Tab 栏**，展示全部 `ACTIVE` / `SUSPENDED` 场景及当前查看的 `SETTLED` 场景，支持一键新开舞台与 Tab 间无损切换。
+- 前端运行时状态按 `scene_id` 隔离（`sceneStates: Record<string, SceneRuntimeState>`），每个 Tab 拥有独立的 `isGenerating`、`isAutoPlaying`、流式草稿、排队天道事件、`forcedNextActorId`、`useFateDice` 与错误态；切换 Tab 不中断其他 Tab 的自动播放或流式推演。
+- 「安全暂停」「天道注入」「指定发言」「撤回/重骰」「挂起/恢复」仅作用于当前选中 Tab，并严格遵守等待本场 `turn_done` 落盘后再执行排队注入的规则。
+- 开台弹窗与改局弹窗标注已被其他 `ACTIVE | SUSPENDED` 场景占用的角色并禁止重选。
 
 ---
 
