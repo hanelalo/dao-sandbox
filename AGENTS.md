@@ -11,33 +11,34 @@
   5. `docs/05_V1.5_Design.md`（V1.5 唯一设计基线：时光机、usage、Lorebook、模板、Prompt 热更新及 ADR）
   6. `docs/06_V1.6_Design.md`（V1.6 唯一设计基线：M12–M16 自由创世、舞台导演手感、章节库与工作台质感及 ADR；其中 M15 已取消、M16 关系图谱已移至 M24，以 `docs/07` §2 为准）
   7. `docs/07_Grand_World_Design.md`（V1.7 / V2.0 唯一设计基线：M17–M25 大世界底座与活世界——实体化世界、事实账本与身份面具、事件库记忆召回、规则护栏、分级世界模拟、多舞台、叙事层及 ADR；项目最终目标为《斗破苍穹》量级长篇推演）
-  8. `backend/fixtures/initial/`（固定初始剧本基线；`backend/data/` 为运行时存档）
+  8. `backend/fixtures/`（4 套只读内置剧本基线：`initial`、`court_intrigue`、`fog_manor`、`grand_martial`；`backend/data/` 为运行时存档）
   9. `docs/tutorial/` 与 `docs/tutorial/manifest.json`（系统内置图文使用手册及源码改动影响映射清单）
-- **严格范围边界**：V1.0–V1.7（M1–M20，其中 M15 已取消）均已收口，当前开发 **V2.0**（M21–M25「活世界」）。在 V2.0 收口前严禁提前实现 V3.0 特性；数据库、向量检索、登录系统在所有已规划版本中均不做。
+- **严格范围边界**：V1.0–V2.0（M1–M25，其中 M15 已取消）均已正式收口，当前处于 **V2.0 稳定维护与体验打磨期**。未经用户明确确认规划前，严禁擅自引入 V3.0 特性；数据库、向量检索、后台常驻自动循环、登录系统在当前版本中均不做。
 
 ## 2. 技术栈与工程约定（最高优先级）
 - **Backend**：`Python 3.11+`、`FastAPI`、`Pydantic v2`、`Jinja2`、`openai`（AsyncOpenAI 客户端）。
-- **Storage**：**纯本地 JSON / Markdown 文件存储**（位于 `backend/data/`），严禁引入 SQLite、PostgreSQL、Redis 或任何向量库。仅 `StateManager` 允许读写 `data/` 文件。
+- **Storage**：**纯本地 JSON / Markdown 文件存储**（位于 `backend/data/`），严禁引入 SQLite、PostgreSQL、Redis 或任何向量库。仅 `StateManager` 允许读写 `data/` 文件；读查询与推演热路径必须走 `WorldRepository` 内存索引（派生缓存 `.cache/` 随事务增量更新、损坏可自动重建），禁止在推演热路径全量扫盘。
 - **Frontend**：**`TanStack Start` + `shadcn/ui` + `Tailwind CSS`**（TypeScript strict）。
   - **架构边界**：TanStack Start 仅作为前端应用层使用（文件路由 + 客户端状态管理 + UI 渲染），**严禁**在 TanStack Server Functions 中编写文件读写或 LLM 调用；所有数据交互统一请求 FastAPI（`http://localhost:9000/api/...`）。
   - UI 组件优先基于 `shadcn/ui` 构建（Drawer、Dialog、Tabs、Badge、Toast 等），保持三栏工作台克制质感。
 
 ## 3. 不可违背的工程红线
-1. **原子落盘防损坏**：
-   - 所有 JSON 写入必须先写 `.tmp` 文件再执行 `os.replace()` 原子替换，防止中途异常损坏存档。
-2. **绝对信息隔离（防上帝视角穿帮）**：
-   - `ContextBuilder` 组装角色上下文时，**绝对禁止**注入 `scene.hidden_truth`、`scene.hidden_opportunities`、`scene.secret_keywords`、该角色未参与的事件，以及其他角色的 `private_thought`。
-   - 此隔离逻辑必须有独立的 `pytest` 单元测试覆盖。
-3. **三层成长与防漂移机制**：
+1. **原子落盘与事务完整性防损坏**：
+   - 所有 JSON 写入必须先写 `.tmp` 文件再执行 `os.replace()` 原子替换；多文件变更统一通过 `StateManager.commit()` journal 事务提交并执行实体引用完整性校验，防止中途异常损坏存档。
+2. **绝对信息隔离（观察者安检，防上帝视角穿帮）**：
+   - `ContextBuilder` 与 `KnowledgeService` 组装角色上下文时，**绝对禁止**注入 `scene.hidden_truth`、`scene.hidden_opportunities`、`scene.secret_keywords`、该角色无权知晓的 `secret / restricted` 事实、未识破的化名真身、非知情者的 `hidden_presence`、未参与的事件，以及其他角色的 `private_thought`。
+   - 此隔离逻辑必须有独立的 `pytest` 负向单元测试覆盖，且 LLM 输出与 API 写入落盘前均须通过观察者安检。
+3. **三层成长、统一提案审批与防漂移机制**：
    - 角色数据严格区分 `immutable_core`（不可变内核）与 `evolving_profile`（可演化表层）。
-   - 普通场景结算（`reflect`）只更新记忆、认知卡与关系网，**严禁直接修改 `evolving_profile`**；仅在破境或用户手动触发蜕变时生成 `evolution_proposals` 建议单，经前端用户审批后方可通过 `PATCH` 落盘。
+   - 普通场景结算（`reflect`）只写入事件库记忆、认知卡与关系网，**严禁直接修改 `evolving_profile`**；破境、蜕变、死亡、关键物品易主、势力变动与事实公开化等高影响变更统一生成提案进入 `proposals/` 队列，经前端用户审批后方可单事务落盘。
 4. **LLM 网关与 Prompt Caching 优化**：
    - 通过 `.env` 读取 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`STRONG_MODEL`、`FAST_MODEL`，按 `docs/02_Architecture.md` 执行强/快模型分级路由。
    - 强制使用 Structured Outputs / JSON Mode 解析返回结果，Pydantic 校验失败时附带报错信息自动重试最多 2 次。
-   - 组装 Messages 严格遵循“静态/低频在前，动态/高频在后”，最大化命中模型前缀缓存。
-5. **无阻塞单步推演与并发安全**：
-   - 后端不跑长循环，每次 `POST /api/scenes/{id}/next_turn` 仅推进 1 轮，并通过 SSE 依次推送 `actor_picked` -> `char_acted` -> `turn_done`。
-   - 前端自动播放期间点击“暂停”或“投放天道事件”，必须等待当前轮 `turn_done` 落盘后再执行后续操作，避免状态写冲突。
+   - 组装 Messages 严格遵循“静态/低频在前，动态/高频在后”（场内记忆召回与静态设定前置、动态状态与 Lorebook 置底），最大化命中模型前缀缓存。
+5. **无阻塞单步推演与多舞台并发安全**：
+   - 后端不跑长循环，每次 `POST /api/scenes/{id}/next_turn` 仅推进 1 轮，并通过 SSE 依次推送 `actor_picked` ->（流式增量）-> `char_acted` -> `turn_done`。
+   - 支持多舞台（`ACTIVE / SUSPENDED`）并行，同一角色同时只允许存在于一个未结算舞台；锁获取严格遵循 `scene_lock(升序) -> world_lock` 顺序防死锁。
+   - 前端自动播放期间点击“暂停”或“投放天道事件”，必须等待当前场景该轮 `turn_done` 落盘后再执行后续操作，避免状态写冲突。
 
 ## 4. 常用开发与验证命令
 - **一键启动 / 停止**（在仓库根目录执行）：`./start.sh`（前台一起启停）；`./start.sh start|stop|status [all|backend|frontend]` 支持后台一起或单独管理前后端。端口默认后端 `9000`、前端 `9001`，可用 `BACKEND_PORT` / `FRONTEND_PORT` 在 `9000~9002` 内覆盖。

@@ -1,5 +1,7 @@
 # 天道沙盒（DaoSandbox）V1.0 详细设计方案
 
+> **历史基线提示**：本文件为 V1.0 详细设计基线。当前 V2.0 现行架构总览见 `docs/02_Architecture.md`，V1.5 / V1.6 / V1.7–V2.0 增量 Schema 与 API 契约详见 `docs/05_V1.5_Design.md`、`docs/06_V1.6_Design.md` 与 `docs/07_Grand_World_Design.md`。
+
 ## 1. 工程目录结构
 
 ```text
