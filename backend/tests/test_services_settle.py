@@ -614,3 +614,99 @@ async def test_settled_scene_cannot_settle_again(
 
     with pytest.raises(OperationConflictError, match="已结算"):
         await services.settle.settle(scene.scene_id)
+
+
+async def test_reflection_prompt_lists_present_others_whitelist(
+    temp_state: StateManager,
+    scene: Scene,
+) -> None:
+    # 只让 char_lin 与 char_zhao 参演，char_su 作为场外人物不应进入可评价白名单。
+    kept_events = [
+        ev.model_copy(update={"turn": idx, "visible_to": None})
+        for idx, ev in enumerate(
+            (ev for ev in scene.events if ev.actor_id != "char_su"),
+            start=1,
+        )
+    ]
+    two_person_scene = scene.model_copy(
+        update={
+            "participants": ["char_lin", "char_zhao"],
+            "events": kept_events,
+        }
+    )
+    _save_scene(temp_state, two_person_scene)
+    captured: list[str] = []
+
+    def inspect_reflection(messages: list[dict[str, str]]) -> ReflectionOutput:
+        captured.append(messages[0]["content"])
+        return _reflection(messages)
+
+    services, _ = _services(
+        temp_state,
+        {**_handlers(), ReflectionOutput: inspect_reflection},
+    )
+    await services.settle.settle(two_person_scene.scene_id)
+
+    assert len(captured) == 2
+    lin_prompt = next(p for p in captured if "以下是你（林渊）" in p)
+    assert "本场在场可评价角色" in lin_prompt
+    whitelist_section = (
+        lin_prompt.split("本场在场可评价角色", 1)[1]
+        .split("请以该角色的主观立场完成复盘", 1)[0]
+    )
+    assert "赵无极（char_zhao）" in whitelist_section
+    assert "char_su" not in whitelist_section
+    assert "char_lin" not in whitelist_section
+
+
+async def test_reflection_retries_when_returning_non_participant(
+    temp_state: StateManager,
+    scene: Scene,
+) -> None:
+    kept_events = [
+        ev.model_copy(update={"turn": idx, "visible_to": None})
+        for idx, ev in enumerate(
+            (ev for ev in scene.events if ev.actor_id != "char_su"),
+            start=1,
+        )
+    ]
+    two_person_scene = scene.model_copy(
+        update={
+            "participants": ["char_lin", "char_zhao"],
+            "events": kept_events,
+        }
+    )
+    _save_scene(temp_state, two_person_scene)
+    lin_attempts = 0
+    retry_prompts: list[str] = []
+
+    def flaky_reflection(messages: list[dict[str, str]]) -> ReflectionOutput:
+        nonlocal lin_attempts
+        first_prompt = messages[0]["content"]
+        if "以下是你（林渊）" not in first_prompt:
+            return _reflection(messages)
+        lin_attempts += 1
+        if lin_attempts == 1:
+            return ReflectionOutput(
+                memory_summary="我惦记着场外的苏晚。",
+                updated_worldview="宗门弟子果然不可信。",
+                updated_goal="先找出口。",
+                relationship_updates={
+                    "char_su": {"trust_delta": -5, "impression": "场外疑云"}
+                },
+                bottleneck_unlocked=False,
+            )
+        retry_prompts.append(messages[-1]["content"])
+        return _reflection(messages)
+
+    services, _ = _services(
+        temp_state,
+        {**_handlers(), ReflectionOutput: flaky_reflection},
+    )
+    result = await services.settle.settle(two_person_scene.scene_id)
+
+    assert result.scene.status == "SETTLED"
+    assert lin_attempts == 2
+    assert len(retry_prompts) == 1
+    assert "非在场角色：char_su" in retry_prompts[0]
+    assert "char_zhao" in retry_prompts[0]

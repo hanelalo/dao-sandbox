@@ -207,3 +207,63 @@ def test_pick_actor_prompt_only_renders_id_and_name(
     assert '"actor_id"' in text
     assert "SECRET-MEMORY" not in text
     assert "SECRET-GOAL" not in text
+
+
+def test_character_system_and_referee_prompts_respect_scene_mode(
+    context_builder: ContextBuilder,
+    world: World,
+    characters: dict[str, Character],
+) -> None:
+    lin = characters["char_lin"]
+    normal_char = context_builder.render(
+        "character_system.j2",
+        tone=world.meta.tone,
+        core=lin.immutable_core,
+        profile=lin.evolving_profile,
+        scene_mode="NORMAL",
+    )
+    dungeon_char = context_builder.render(
+        "character_system.j2",
+        tone=world.meta.tone,
+        core=lin.immutable_core,
+        profile=lin.evolving_profile,
+        scene_mode="DUNGEON",
+    )
+    assert "严禁把日常交锋强行演成草木皆兵的谍战算计" in normal_char
+    assert "当前为高压冲突舞台" in dungeon_char
+
+    ref_normal = context_builder.render(
+        "referee_resolve.j2",
+        world_rules=world.world_rules,
+        hidden_truth="无",
+        local_state={},
+        ticking_clocks=[],
+        hidden_opportunities=[],
+        triggered_opportunity_ids=[],
+        override_rules="无",
+        visible_history="无",
+        character_states={},
+        actor_name="林渊",
+        actor_id="char_lin",
+        action_intent="迈步走开",
+        scene_mode="NORMAL",
+        other_participants=["赵无极", "苏晚"],
+    )
+    assert "其他在场可控角色（严禁代其发言或代做决策）】赵无极、苏晚" in ref_normal
+    assert "当前为常规叙事场（NORMAL）" in ref_normal
+    assert "社交八卦写入 debuffs" in ref_normal
+
+    refl = context_builder.render(
+        "reflection.j2",
+        core=lin.immutable_core,
+        visible_log="林渊与赵无极对视。",
+        cognitive=lin.cognitive_card,
+        progression=lin.progression,
+        status=lin.status,
+        inventory=lin.inventory,
+        rels=lin.relationships,
+        known_names={"char_zhao": "赵无极"},
+        present_others=[{"id": "char_zhao", "name": "赵无极"}],
+    )
+    assert "本场在场可评价角色" in refl
+    assert "赵无极（char_zhao）" in refl

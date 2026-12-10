@@ -185,13 +185,13 @@ export function TemplateDialog() {
         </DialogHeader>
 
         {error ? (
-          <div className="rounded-sm border border-cinnabar/40 bg-cinnabar/[0.07] px-3 py-2 text-[11px] text-[hsl(var(--cinnabar-bright))]">
+          <div className="shrink-0 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.07] px-3 py-2 text-[11px] text-[hsl(var(--cinnabar-bright))]">
             {error}
           </div>
         ) : null}
 
         {confirm ? (
-          <div className="rounded-sm border border-cinnabar/40 bg-cinnabar/[0.06] px-3 py-2.5">
+          <div className="shrink-0 rounded-sm border border-cinnabar/40 bg-cinnabar/[0.06] px-3 py-2.5">
             <div className="flex items-center gap-1.5 text-[12px] text-[hsl(var(--cinnabar-bright))]">
               {confirm.kind === 'activate' ? (
                 <Play className="size-3.5" />
@@ -243,8 +243,8 @@ export function TemplateDialog() {
           </div>
         ) : null}
 
-        <Tabs defaultValue="current" className="min-h-0 flex-1">
-          <TabsList>
+        <Tabs defaultValue="current" className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="w-fit shrink-0">
             <TabsTrigger value="current">当前存档</TabsTrigger>
             <TabsTrigger value="mine">我的模板</TabsTrigger>
             <TabsTrigger value="import">导入</TabsTrigger>
@@ -252,7 +252,7 @@ export function TemplateDialog() {
 
           <TabsContent
             value="current"
-            className="min-h-0 space-y-3 overflow-y-auto pr-1"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
           >
             <div className="grid gap-2 md:grid-cols-4">
               <SummaryTile label="世界" value={world?.meta.title ?? '—'} />
@@ -352,7 +352,7 @@ export function TemplateDialog() {
 
           <TabsContent
             value="mine"
-            className="min-h-0 space-y-2 overflow-y-auto pr-1"
+            className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1"
           >
             {loading ? (
               <div className="flex items-center gap-1.5 px-2 py-4 text-[10px] text-muted-foreground/85">
@@ -445,7 +445,7 @@ export function TemplateDialog() {
 
           <TabsContent
             value="import"
-            className="min-h-0 space-y-3 overflow-y-auto pr-1"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1"
           >
             <div className="rounded-sm border border-dashed border-border/60 px-4 py-5">
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -489,7 +489,7 @@ export function TemplateDialog() {
         </Tabs>
 
         {busy ? (
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/85">
+          <div className="flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground/85">
             <Loader2 className="size-3 animate-spin" />
             推演 / 结算 / 注入 / 快进进行中，模板写操作已暂停
           </div>

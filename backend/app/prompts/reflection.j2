@@ -24,6 +24,14 @@
 {% else %}
   - 暂无
 {% endfor %}
+{% if present_others is defined %}
+- 本场在场可评价角色（relationship_updates 的键只允许使用下列 ID）：
+{% for other in present_others %}
+  - {{ other.name }}（{{ other.id }}）
+{% else %}
+  - 无其他在场角色（单人场景，relationship_updates 必须输出 {}）
+{% endfor %}
+{% endif %}
 
 请以该角色的主观立场完成复盘，只输出一个合法 JSON 对象，不要 Markdown 代码块或额外解释：
 {
@@ -37,7 +45,7 @@
 
 约束：
 - importance 为 1~5 的整数主观重要度（5 表示刻骨铭心，会自动钉住进入长期记忆）。
-- 只评价本场有实际互动的角色；无互动时 relationship_updates 输出空对象。
+- 只评价本场在场且有实际互动的其他角色；严禁在 relationship_updates 中填写角色自身或任何未入场的角色 ID（即便对话提及了场外人物，也只可写入 memory_summary 或 updated_goal）。无在场互动时 relationship_updates 输出 {}。
 - trust_delta 为 -100 至 100 的整数增量。
 - bottleneck_unlocked 仅在明确满足上方瓶颈条件时为 true。
 - 不得输出任何 evolving_profile 字段，也不得直接改写境界数值。

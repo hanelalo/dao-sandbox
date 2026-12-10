@@ -310,6 +310,9 @@ class PromptService:
                 "char_other": SimpleNamespace(trust=-20, impression="危险"),
             },
             "known_names": {"char_other": "示样他人"},
+            "present_others": [{"id": "char_other", "name": "示样他人"}],
+            "scene_mode": "DUNGEON",
+            "other_participants": ["示样他人"],
             "local_state_text": "- 环境：石室渗入毒瘴",
             "local_state": {"环境": "石室渗入毒瘴"},
             "ticking_clocks": [

@@ -2,7 +2,7 @@
   "character_system.j2": {
     "label": "角色系统人设",
     "description": "角色扮演的静态人设、铁律与 JSON 输出协议。",
-    "variables": ["tone", "core", "profile", "world_rules_summary"],
+    "variables": ["tone", "core", "profile", "world_rules_summary", "scene_mode"],
     "forbidden_variables": [
       "hidden_truth",
       "hidden_opportunities",
@@ -51,7 +51,9 @@
       "actor_disguise_note",
       "fate_dice_constraint",
       "action_intent",
-      "lore_entries"
+      "lore_entries",
+      "scene_mode",
+      "other_participants"
     ],
     "forbidden_variables": [],
     "required_tokens": [
@@ -72,6 +74,7 @@
       "inventory",
       "rels",
       "known_names",
+      "present_others",
       "lore_entries"
     ],
     "forbidden_variables": [

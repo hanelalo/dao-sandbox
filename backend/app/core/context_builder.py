@@ -178,6 +178,7 @@ class ContextBuilder:
             world_rules_summary=rules_summary,
             core=character.immutable_core,
             profile=character.evolving_profile,
+            scene_mode=scene.mode,
         )
         dynamic_tail = self.render(
             "character_tail.j2",

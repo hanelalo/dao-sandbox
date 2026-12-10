@@ -456,6 +456,18 @@ class SettleService:
             character,
             scene,
         )
+        present_others = [
+            {
+                "id": pid,
+                "name": known_names.get(pid, pid),
+            }
+            for pid in scene.participants
+            if pid != character.id
+            and (
+                not scene.is_hidden_presence(pid)
+                or character.id in scene.hidden_aware_ids(pid)
+            )
+        ]
         prompt = self._context.render(
             "reflection.j2",
             core=character.immutable_core,
@@ -466,6 +478,7 @@ class SettleService:
             inventory=character.inventory,
             rels=character.relationships,
             known_names=known_names,
+            present_others=present_others,
             lore_entries=lore_entries,
         )
         spec = self._knowledge.security_spec_for(character, scene=scene)
@@ -514,15 +527,50 @@ class SettleService:
             forbidden_private_thoughts=forbidden,
             location=f"{location} Prompt",
         )
-        output = await self._gateway.complete_structured(
-            [{"role": "user", "content": prompt}],
-            ReflectionOutput,
-            tier="fast",
-            temperature=0.4,
-            operation="reflect",
-            scene_id=scene.scene_id,
-            character_id=character.id,
+        allowed_other_ids = [item["id"] for item in present_others]
+        allowed_hint = (
+            ", ".join(allowed_other_ids) if allowed_other_ids else "无（必须输出 {}）"
         )
+        messages: list[dict[str, str]] = [{"role": "user", "content": prompt}]
+        output: ReflectionOutput | None = None
+        for attempt in range(3):
+            candidate = await self._gateway.complete_structured(
+                messages,
+                ReflectionOutput,
+                tier="fast",
+                temperature=0.4,
+                operation="reflect",
+                scene_id=scene.scene_id,
+                character_id=character.id,
+            )
+            try:
+                validate_relationship_updates(
+                    character.id,
+                    scene,
+                    candidate.relationship_updates,
+                )
+            except InvalidOperationError as exc:
+                if attempt >= 2:
+                    raise
+                messages = [
+                    {"role": "user", "content": prompt},
+                    {
+                        "role": "assistant",
+                        "content": candidate.model_dump_json(),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"relationship_updates 校验失败：{exc}。"
+                            f"仅允许填写入场的其他角色 ID：{allowed_hint}；"
+                            "绝不允许填写自身或场外人物，请重新输出合法 JSON。"
+                        ),
+                    },
+                ]
+                continue
+            output = candidate
+            break
+        assert output is not None
         for label, text in (
             ("memory_summary", output.memory_summary),
             ("updated_worldview", output.updated_worldview),

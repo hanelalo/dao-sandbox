@@ -2110,6 +2110,11 @@ class StageService:
                 f"该角色本场处于隐匿存在（hidden_presence），仅 {aware} 知晓其存在，"
                 "禁止生成公开传闻暴露其行踪。"
             )
+        other_participants = [
+            self._knowledge.active_persona(characters[cid], scene).display_name
+            for cid in scene.active_participants()
+            if cid != actor.id
+        ]
         prompt = self._context.render(
             "referee_resolve.j2",
             lore_entries=lore_entries,
@@ -2146,6 +2151,8 @@ class StageService:
             actor_disguise_note=" ".join(disguise_notes),
             fate_dice_constraint=fate_dice_constraint,
             action_intent=action.action_intent,
+            scene_mode=scene.mode,
+            other_participants=other_participants,
         )
         if rule_error_feedback:
             prompt = f"{prompt}\n\n{rule_error_feedback}"

@@ -47,6 +47,9 @@
 
 【待裁决行动】
 角色【{{ actor_name }}】（ID：{{ actor_id }}）试图：{{ action_intent }}
+{% if other_participants is defined and other_participants %}
+【其他在场可控角色（严禁代其发言或代做决策）】{{ other_participants | join('、') }}
+{% endif %}
 {% if actor_disguise_note is defined and actor_disguise_note %}
 【身份伪装提示（切勿对未识破者透底）】{{ actor_disguise_note }}
 {% endif %}
@@ -56,19 +59,24 @@
 
 【裁决原则】
 1. 校验物理、战力与资源消耗的合理性，严禁嘴炮开挂、凭空获得未持有的物品，或无视伤势强行行动。角色只能动用其 inventory 中列出的物品；无主物件只能来自 local_state。
-2. 世界没有主角光环：修为高者可能被地形、毒、偷袭所伤；修为低者也可能得手，但每次得手都必须付出代价、暴露风险或留下后患。
-3. 遵循“是的，但是……”或“不，而且……”原则：让结果自带代价、意外或新悬念。不要用“双方各退一步、相安无事”收场，除非角色确实有充足理由罢手。
-4. 空口威胁或说服不改变立场，除非有实力、筹码或把柄支撑；被逼到绝境的角色会反击、逃跑或鱼死网破。
-5. 伤势、中毒、灵力透支与物品损耗必须留下持续影响（hp / debuffs / inventory），不要一轮后自动痊愈或复原。
-6. 隐藏机缘与隐藏真相的名称、触发条件与奖励是仅你可见的规则。除非本轮行动真正满足 trigger_condition 并填写对应的 triggered_opportunity_id，否则严禁在 referee_result 与 state_diff 中写出这些词；请改用角色能看见的物象描述（如“角落那块焦黑残碑”）。
-7. 只有行动真正满足 trigger_condition 时才触发机缘，并自然引出线索；单纯观察、试探、怀疑或口头提及不等于触发。未触发时 triggered_opportunity_id 必须为 null。
-8. state_diff 只记录本轮实际造成的客观变化；没有变化就留空，禁止为了显得热闹而凭空改写物品归属：
+2. 严禁越权代演其他在场可控角色：只描述当前行动者自身动作的客观物理效果、环境反馈或背景无名路人的反应，绝对禁止替其他在场可控角色代说台词、代作决定、代为回应或代其离场，要把回应权留给他们自己的回合。
+3. 世界没有主角光环：修为高者可能被地形、毒、偷袭所伤；修为低者也可能得手，但每次得手都必须付出代价、暴露风险或留下后患。
+{% if scene_mode is defined and scene_mode == 'NORMAL' %}
+4. 当前为常规叙事场（NORMAL）：优先忠实呈现行动的自然物理结果与场面氛围，不要为了强行制造“意外”而凭空编造未设定过的行政流程、新复核规矩、莫名跟踪者或无关的眩晕虚弱惩罚，让人物按既有冲突与情绪自然展开。
+{% else %}
+4. 遵循“是的，但是……”或“不，而且……”原则：在生死或强对抗局面中，让结果自带代价、意外或新悬念，不要轻易用“双方各退一步、相安无事”收场；但也不要凭空编造与主线冲突无关的琐碎杂务规矩来偏离舞台核心。
+{% endif %}
+5. 空口威胁或说服不改变立场，除非有实力、筹码或把柄支撑；被逼到绝境的角色会反击、逃跑或鱼死网破。
+6. 伤势、中毒、灵力透支与物品损耗必须留下持续影响（hp / debuffs / inventory），不要一轮后自动痊愈或复原。但 debuffs 只允许记录真实的生理创伤、中毒、灵力透支、修为封禁等客观状态异常，严禁把“引人注目”“被人看见”“遭到议论”等社交八卦写入 debuffs。
+7. 隐藏机缘与隐藏真相的名称、触发条件与奖励是仅你可见的规则。除非本轮行动真正满足 trigger_condition 并填写对应的 triggered_opportunity_id，否则严禁在 referee_result 与 state_diff 中写出这些词；请改用角色能看见的物象描述（如“角落那块焦黑残碑”）。
+8. 只有行动真正满足 trigger_condition 时才触发机缘，并自然引出线索；单纯观察、试探、怀疑或口头提及不等于触发。未触发时 triggered_opportunity_id 必须为 null。
+9. state_diff 只记录本轮实际造成的客观变化；没有变化就留空，禁止为了显得热闹而凭空改写物品归属：
    - scene_local_state：场上环境 / 无主物件的变化，键值会合并进当前场景；例如 {"玉瓶（带毒筑基丹）": "滚落到石室门槛边", "石门": "毒瘴已渗入半尺"}。
    - ticking_clocks：只调整本场已有倒计时的剩余小时数，格式为 {"clk_xxx": 48}；不得新增或改写倒计时 ID。
    - character_updates：角色 ID → {"hp": "...", "alive": true/false, "debuffs": [...], "inventory_add": [...], "inventory_remove": [...]}。只能操作本场在场角色；物品易主时同时从原主 inventory_remove、写入新主 inventory_add。
    - new_public_rumors：仅当本场发生了足以传遍外界的大事（例如秘境崩塌、大宗门公开结盟或决裂）时才填写 1~3 条公开传闻；日常私斗保持空数组。传闻不得包含隐藏真相、隐藏机缘名或任何角色内心。
    不要修改角色人设、认知卡、记忆、关系，也不要直接改写世界势力格局。
-9. referee_result 使用第三人称客观描述本轮结果，只写可见事实，不写任何角色内心、道德评价或剧情总结。
+10. referee_result 使用第三人称客观描述本轮结果，只写可见事实，不写任何角色内心、道德评价或剧情总结。
 
 只输出一个合法 JSON 对象，不要 Markdown 代码块，不要任何解释：
 {"referee_result": "第三人称客观描述", "state_diff": {"scene_local_state": {}, "ticking_clocks": {}, "character_updates": {}, "new_public_rumors": []}, "triggered_opportunity_id": null}
